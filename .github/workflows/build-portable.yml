@@ -38,6 +38,10 @@ jobs:
           node --check app/static/app.js
           node --check matter/bridge.mjs
           python -m py_compile app/server.py app/smart_features.py app/security.py app/storage.py app/update_signing.py desktop_app.py build_portable.py tools/sign_release.py
+      - name: JS protocol port matches Python byte for byte
+        run: |
+          python tools/gen_js_fixtures.py --check
+          node --test mobile/test/
 
   build:
     name: Build Portable (${{ matrix.label }})

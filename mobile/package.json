@@ -1,0 +1,15 @@
+{
+  "name": "loy-studio-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LOY Studio iPhone/Android app (Capacitor) with a direct-BLE JS port of the protocol",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "fixtures": "../.venv/bin/python ../tools/gen_js_fixtures.py",
+    "fixtures:check": "../.venv/bin/python ../tools/gen_js_fixtures.py --check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

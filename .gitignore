@@ -30,3 +30,9 @@ dist/
 *.spec
 LOY-Studio-Data/
 .DS_Store
+
+# Capacitor mobile app
+mobile/node_modules/
+mobile/ios/App/Pods/
+mobile/android/.gradle/
+mobile/www/
