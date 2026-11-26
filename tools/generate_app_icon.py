@@ -6,6 +6,10 @@ Generate the LOY Studio app icon across all platforms (zero external assets):
   - app/static/icon-512.png (PWA 512x512)
   - app/static/icon-192.png (PWA / Apple Touch Icon 192x192)
   - app/static/favicon.png  (Browser tab favicon 64x64)
+  - mobile/ios/.../AppIcon-512@2x.png (iPhone app, 1024x1024 full-bleed, no alpha)
+
+    python tools/generate_app_icon.py          # everything
+    python tools/generate_app_icon.py --ios    # only the iPhone icon
 """
 
 from __future__ import annotations
@@ -32,8 +36,12 @@ def _lerp_rgb(c1: Tuple[int, int, int], c2: Tuple[int, int, int], t: float) -> T
     )
 
 
-def render_master_icon(size: int = 1024) -> Image.Image:
-    """Render a crisp 1024x1024 macOS-style OLED LED-Matrix app icon."""
+def render_master_icon(size: int = 1024, *, full_bleed: bool = False) -> Image.Image:
+    """
+    Render a crisp 1024x1024 macOS-style OLED LED-Matrix app icon.
+    full_bleed=True paints the bezel gradient over the whole square with no shadow, rim or rounded
+    mask (iOS applies its own corner mask); the screen and LEDs are drawn exactly the same.
+    """
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
 
     # macOS Big Sur / Sequoia icon safe margin (~10% inset)
@@ -41,11 +49,12 @@ def render_master_icon(size: int = 1024) -> Image.Image:
     radius = int(size * 0.215)
 
     # 1. Soft drop shadow behind squircle
-    shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    sd.rounded_rectangle([pad, pad + 18, size - pad, size - pad + 18], radius=radius, fill=(0, 0, 0, 150))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=26))
-    img = Image.alpha_composite(img, shadow)
+    if not full_bleed:
+        shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shadow)
+        sd.rounded_rectangle([pad, pad + 18, size - pad, size - pad + 18], radius=radius, fill=(0, 0, 0, 150))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(radius=26))
+        img = Image.alpha_composite(img, shadow)
 
     # 2. Squircle outer bezel with subtle vertical metallic-slate gradient
     bezel = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -53,16 +62,19 @@ def render_master_icon(size: int = 1024) -> Image.Image:
     top_c, bot_c = (28, 34, 52), (10, 12, 20)
     grad = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     gd = ImageDraw.Draw(grad)
-    for y in range(pad, size - pad):
-        t = (y - pad) / max(1, (size - 2 * pad))
+    y0, y1, x0, x1 = (0, size, 0, size) if full_bleed else (pad, size - pad, pad, size - pad)
+    for y in range(y0, y1):
+        t = min(1.0, max(0.0, (y - pad) / max(1, (size - 2 * pad))))
         r, g, b = _lerp_rgb(top_c, bot_c, t)
-        gd.line([(pad, y), (size - pad, y)], fill=(r, g, b, 255))
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([pad, pad, size - pad, size - pad], radius=radius, fill=255)
-    bezel.paste(grad, (0, 0), mask)
-
-    # Crisp luminous rim highlight
-    bd.rounded_rectangle([pad, pad, size - pad, size - pad], radius=radius, outline=(90, 140, 235, 95), width=6)
+        gd.line([(x0, y), (x1, y)], fill=(r, g, b, 255))
+    if full_bleed:
+        bezel = grad
+    else:
+        mask = Image.new("L", (size, size), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([pad, pad, size - pad, size - pad], radius=radius, fill=255)
+        bezel.paste(grad, (0, 0), mask)
+        # Crisp luminous rim highlight
+        bd.rounded_rectangle([pad, pad, size - pad, size - pad], radius=radius, outline=(90, 140, 235, 95), width=6)
     img = Image.alpha_composite(img, bezel)
 
     # 3. Recessed OLED matrix screen frame
@@ -182,7 +194,34 @@ def save_icns(master: Image.Image, out_icns: Path) -> None:
     master.save(out_icns, format="ICNS")
 
 
+IOS_ICON = ROOT / "mobile" / "ios" / "App" / "App" / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon-512@2x.png"
+
+
+def render_ios_icon(size: int = 1024) -> Image.Image:
+    """
+    iOS app icon: the macOS master's bezel area, full bleed and opaque (iOS rejects alpha and draws
+    its own rounded mask). Rendered larger, then the bezel square is cropped, so the screen and LEDs
+    keep the exact proportions of the desktop icon.
+    """
+    big = round(size / (1 - 2 * 0.095))
+    pad = int(big * 0.095)
+    full = render_master_icon(big, full_bleed=True)
+    crop = full.crop((pad, pad, pad + size, pad + size))
+    return crop.convert("RGB")
+
+
+def save_ios_icon() -> Path:
+    IOS_ICON.parent.mkdir(parents=True, exist_ok=True)
+    render_ios_icon(1024).save(IOS_ICON, format="PNG", optimize=True)
+    return IOS_ICON
+
+
 def main() -> None:
+    if "--ios" in sys.argv:  # only the iPhone app icon; leaves the desktop/PWA icons untouched
+        p = save_ios_icon()
+        print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")
+        return
+
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -199,7 +238,9 @@ def main() -> None:
     master.resize((192, 192), Image.Resampling.LANCZOS).save(png192_path, format="PNG", optimize=True)
     master.resize((64, 64), Image.Resampling.LANCZOS).save(fav_path, format="PNG", optimize=True)
 
-    for p in (icns_path, ico_path, png512_path, png192_path, fav_path):
+    ios_path = save_ios_icon()
+
+    for p in (icns_path, ico_path, png512_path, png192_path, fav_path, ios_path):
         print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")
 
 
