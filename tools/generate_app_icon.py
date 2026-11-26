@@ -7,9 +7,10 @@ Generate the LOY Studio app icon across all platforms (zero external assets):
   - app/static/icon-192.png (PWA / Apple Touch Icon 192x192)
   - app/static/favicon.png  (Browser tab favicon 64x64)
   - mobile/ios/.../AppIcon-512@2x.png (iPhone app, 1024x1024 full-bleed, no alpha)
+  - mobile/ios/.../Splash.imageset    (iPhone launch screen, icon on the app background)
 
     python tools/generate_app_icon.py          # everything
-    python tools/generate_app_icon.py --ios    # only the iPhone icon
+    python tools/generate_app_icon.py --ios    # only the iPhone icon + splash
 """
 
 from __future__ import annotations
@@ -216,10 +217,49 @@ def save_ios_icon() -> Path:
     return IOS_ICON
 
 
+#: App background (app/static/style.css --bg). The launch screen and web view use it too, so the
+#: hand-off from splash to UI has no white flash.
+SPLASH_BG = (0x08, 0x09, 0x0D)
+SPLASH_DIR = ROOT / "mobile" / "ios" / "App" / "App" / "Assets.xcassets" / "Splash.imageset"
+#: Capacitor's launch storyboard shows this square image aspect-filled; the same file serves 1x/2x/3x.
+SPLASH_FILES = ("splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png")
+
+
+def render_ios_splash(size: int = 2732, icon_px: int = 600) -> Image.Image:
+    """
+    iOS launch image: the desktop icon (rounded bezel + soft shadow) centered on the app background,
+    with a faint cyan-violet glow. icon_px=600 shows the icon at ~150 pt on a 3x iPhone.
+    """
+    canvas = Image.new("RGBA", (size, size), (*SPLASH_BG, 255))
+
+    glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    gr = int(icon_px * 0.55)
+    c = size // 2
+    ImageDraw.Draw(glow).ellipse([c - gr, c - gr, c + gr, c + gr], fill=(70, 110, 255, 60))
+    canvas = Image.alpha_composite(canvas, glow.filter(ImageFilter.GaussianBlur(radius=icon_px * 0.25)))
+
+    icon = render_master_icon(icon_px)
+    off = (size - icon_px) // 2
+    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    layer.paste(icon, (off, off))
+    return Image.alpha_composite(canvas, layer).convert("RGB")
+
+
+def save_ios_splash() -> list[Path]:
+    SPLASH_DIR.mkdir(parents=True, exist_ok=True)
+    img = render_ios_splash()
+    out = []
+    for name in SPLASH_FILES:
+        p = SPLASH_DIR / name
+        img.save(p, format="PNG", optimize=True)
+        out.append(p)
+    return out
+
+
 def main() -> None:
-    if "--ios" in sys.argv:  # only the iPhone app icon; leaves the desktop/PWA icons untouched
-        p = save_ios_icon()
-        print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")
+    if "--ios" in sys.argv:  # only the iPhone icon + splash; leaves the desktop/PWA icons untouched
+        for p in (save_ios_icon(), *save_ios_splash()):
+            print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")
         return
 
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -238,9 +278,9 @@ def main() -> None:
     master.resize((192, 192), Image.Resampling.LANCZOS).save(png192_path, format="PNG", optimize=True)
     master.resize((64, 64), Image.Resampling.LANCZOS).save(fav_path, format="PNG", optimize=True)
 
-    ios_path = save_ios_icon()
+    ios_paths = [save_ios_icon(), *save_ios_splash()]
 
-    for p in (icns_path, ico_path, png512_path, png192_path, fav_path, ios_path):
+    for p in (icns_path, ico_path, png512_path, png192_path, fav_path, *ios_paths):
         print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")
 
 

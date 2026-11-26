@@ -2,6 +2,7 @@
   "appId": "io.github.wahdanz.loystudio",
   "appName": "LOY Studio",
   "webDir": "www",
+  "backgroundColor": "#08090d",
   "ios": {
     "contentInset": "never",
     "limitsNavigationsToAppBoundDomains": false
