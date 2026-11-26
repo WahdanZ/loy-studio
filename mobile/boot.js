@@ -1,0 +1,114 @@
+/**
+ * Phone app entry: start the in-page local API, install the shim, then load the unchanged UI.
+ *
+ * Page layout (dev server and the Capacitor bundle use the same URLs):
+ *   /static/...   app/static (UI)        /gifs/...   bundled GIF pack
+ *   /mobile/...   this folder            index.html loads /mobile/boot.js instead of /static/app.js
+ *
+ * BLE: pass a BleClient (@capacitor-community/bluetooth-le) to startLocalApp() in the native app;
+ * in a desktop/Android browser it falls back to Web Bluetooth; otherwise only the simulator works.
+ */
+
+import { createLocalServer } from './localapi/server.js';
+import { installLocalApi, localStorageStorage } from './localapi/shim.js';
+import { CapacitorBleAdapter, WebBluetoothAdapter } from './protocol/adapters.js';
+import { rgbaToRgb } from './protocol/imageCodec.js';
+
+const APP_SCRIPT = '/static/app.js?v=24';
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.json();
+}
+
+function blePlatform(BleClient) {
+  if (BleClient) {
+    const adapter = new CapacitorBleAdapter(BleClient);
+    return {
+      kind: 'capacitor',
+      scan: async ({ timeoutMs, includeAll }) =>
+        (await adapter.scan({ timeoutMs, includeAll })).map((d) => ({ name: d.name, address: d.deviceId, rssi: d.rssi, uuids: [] })),
+      createAdapter: () => adapter,
+    };
+  }
+  if (typeof navigator !== 'undefined' && navigator.bluetooth) {
+    // Web Bluetooth can only connect to the device the user picked, so scan and connect share one adapter.
+    const adapter = new WebBluetoothAdapter(navigator.bluetooth);
+    return {
+      kind: 'web-bluetooth',
+      scan: async () => {
+        const d = await adapter.requestDevice();
+        return [{ name: d.name, address: d.deviceId, rssi: 0, uuids: [] }];
+      },
+      createAdapter: () => adapter,
+    };
+  }
+  const unavailable = () => {
+    throw new Error('Bluetooth is not available here. Use the 64×64 Simulator, or open LOY Studio in the phone app.');
+  };
+  return { kind: 'none', scan: async () => unavailable(), createAdapter: unavailable };
+}
+
+async function decodeImage(bytes) {
+  const bitmap = await createImageBitmap(new Blob([bytes]));
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0);
+  const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  return [{ rgb: rgbaToRgb(data), width: bitmap.width, height: bitmap.height }];
+}
+
+function detectSource() {
+  const ua = (navigator.userAgent || '').toLowerCase();
+  if (ua.includes('iphone') || ua.includes('ipad')) return 'iPhone';
+  if (ua.includes('android')) return 'Android';
+  return 'Phone App';
+}
+
+export async function startLocalApp({ BleClient = null, appVersion = 'mobile' } = {}) {
+  const [catalog, hwClockBg] = await Promise.all([
+    fetchJson('/mobile/assets/catalog.json'),
+    fetchJson('/mobile/assets/hw_clock_bg.json'),
+  ]);
+  const ble = blePlatform(BleClient);
+  const server = createLocalServer({
+    storage: localStorageStorage(window),
+    platform: {
+      source: detectSource(),
+      appVersion,
+      catalog,
+      hwClockBg,
+      scan: ble.scan,
+      createAdapter: ble.createAdapter,
+      decodeImage,
+      loadGif: async (name) => {
+        const res = await fetch(`/gifs/${encodeURIComponent(name)}`);
+        return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+      },
+    },
+  });
+  installLocalApi(server, { win: window });
+  window.__loyLocal = { server, ble: ble.kind }; // for debugging from the console
+
+  await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = APP_SCRIPT;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error(`Could not load ${APP_SCRIPT}`));
+    document.body.appendChild(s);
+  });
+  return server;
+}
+
+// Plain-browser entry (dev server / PWA). The native app calls startLocalApp({ BleClient }) itself.
+if (!window.__LOY_NATIVE__) {
+  startLocalApp().catch((err) => {
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      `<pre style="color:#f87171;padding:16px;white-space:pre-wrap">LOY Studio failed to start: ${String(err.message || err)}</pre>`,
+    );
+  });
+}

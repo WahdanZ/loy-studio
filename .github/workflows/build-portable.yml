@@ -41,6 +41,7 @@ jobs:
       - name: JS protocol port matches Python byte for byte
         run: |
           python tools/gen_js_fixtures.py --check
+          python tools/gen_mobile_assets.py --check
           node --test mobile/test/
 
   build:
