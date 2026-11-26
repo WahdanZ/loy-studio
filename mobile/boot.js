@@ -3,8 +3,9 @@
  *
  * Page layout (dev server and the Capacitor bundle use the same URLs):
  *   /static/...   app/static (UI)        /gifs/...   bundled GIF pack
- *   /mobile/...   this folder            index.html loads /mobile/boot.js instead of /static/app.js
+ *   /mobile/...   this folder            index.html loads an entry module instead of /static/app.js
  *
+ * Entries: web-entry.js (dev server / browsers) and native-entry.js (Capacitor app, bundled with BleClient).
  * BLE: pass a BleClient (@capacitor-community/bluetooth-le) to startLocalApp() in the native app;
  * in a desktop/Android browser it falls back to Web Bluetooth; otherwise only the simulator works.
  */
@@ -103,12 +104,10 @@ export async function startLocalApp({ BleClient = null, appVersion = 'mobile' } 
   return server;
 }
 
-// Plain-browser entry (dev server / PWA). The native app calls startLocalApp({ BleClient }) itself.
-if (!window.__LOY_NATIVE__) {
-  startLocalApp().catch((err) => {
-    document.body.insertAdjacentHTML(
-      'afterbegin',
-      `<pre style="color:#f87171;padding:16px;white-space:pre-wrap">LOY Studio failed to start: ${String(err.message || err)}</pre>`,
-    );
-  });
+/** Show a startup failure on screen (there is no console on a phone). */
+export function showStartupError(err) {
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'color:#f87171;padding:16px;white-space:pre-wrap;position:relative;z-index:9999';
+  pre.textContent = `LOY Studio failed to start: ${String((err && err.message) || err)}`;
+  document.body.prepend(pre);
 }

@@ -6,10 +6,23 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/",
+    "build": "node scripts/build-www.mjs",
+    "ios": "node scripts/build-www.mjs && LANG=en_US.UTF-8 cap sync ios",
+    "ios:open": "cap open ios",
+    "dev": "node dev/serve.mjs",
     "fixtures": "../.venv/bin/python ../tools/gen_js_fixtures.py",
     "fixtures:check": "../.venv/bin/python ../tools/gen_js_fixtures.py --check"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "7.3.2",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/ios": "7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11",
+    "esbuild": "0.25.12"
   }
 }

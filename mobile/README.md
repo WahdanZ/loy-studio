@@ -8,7 +8,7 @@ iPhone / Android app that talks to the panel directly over BLE, with no Mac serv
 |---|---|
 | 1. JS port of `protocol/` | ✅ byte-for-byte with Python |
 | 2. Local `/api` layer so the unchanged `app/static/` UI runs with no server | ✅ core features (see below) |
-| 3. Capacitor iOS shell + real-panel test | ⏳ next |
+| 3. Capacitor iOS shell | 🟡 project + bundle ready; first build waits on the Xcode iOS platform download, then the real-panel test |
 | 4. Android + Web Bluetooth PWA | ⏳ |
 
 ## How it works
@@ -61,6 +61,33 @@ After changing `protocol/`, `app/catalog.py` or the clock code in `app/server.py
 ```
 
 CI fails when the fixtures or assets are stale.
+
+## Run on your iPhone
+
+The iOS Simulator has no Bluetooth, so it can only run the 64×64 Simulator mode. Real panels need a real iPhone.
+
+1. **Once, in Xcode:** Settings → Components → install the iOS platform that matches your Xcode. Xcode 26.3 needs iOS 26.2, about 8 GB. The terminal equivalent:
+   ```bash
+   xcodebuild -downloadPlatform iOS
+   ```
+2. **Build the web bundle and copy it into the iOS project:**
+   ```bash
+   cd mobile && npm install && npm run ios
+   ```
+3. **Open the project in Xcode:**
+   ```bash
+   npm run ios:open
+   ```
+   In Xcode: App target → Signing & Capabilities → Team → your Apple ID (Personal Team). If the bundle ID is already taken, change `io.github.wahdanz.loystudio` to something unique.
+4. **Run it on the phone:** plug in the iPhone, turn on Developer Mode (Settings → Privacy & Security), select the phone in Xcode, and press Run.
+5. **Trust the developer:** on the first launch, go to Settings → General → VPN & Device Management and trust your Apple ID.
+6. **Connect to the panel:** quit LOY Studio on the Mac first, because the panel accepts only one Bluetooth connection. Then in the app: Connect → Scan → Connect.
+
+With a free Apple ID, the app stops opening after 7 days. Run it from Xcode again to renew it.
+
+Debugging: connect the phone, then open Safari → Develop → [your iPhone] → LOY Studio. The console works, and `window.__loyLocal` exposes the local server.
+
+Capacitor 7 is used because this Mac runs Node 20; Capacitor 8 needs Node 22.
 
 ## Hardware rules carried over (CLAUDE.md)
 

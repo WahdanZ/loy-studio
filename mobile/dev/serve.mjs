@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PORT = Number(process.env.PORT || process.argv[2] || 18431);
 const APP_TAG = /<script src="\/static\/app\.js[^"]*"><\/script>/;
-const BOOT_TAG = '<script type="module" src="/mobile/boot.js"></script>';
+const BOOT_TAG = '<script type="module" src="/mobile/web-entry.js"></script>';
 
 const MOUNTS = [
   ['/static/', join(ROOT, 'app', 'static')],
@@ -44,7 +44,7 @@ export async function phoneIndexHtml() {
 }
 
 function resolveFile(pathname) {
-  if (pathname === '/mobile/boot.js') return join(ROOT, 'mobile', 'boot.js');
+  if (pathname === '/mobile/boot.js' || pathname === '/mobile/web-entry.js') return join(ROOT, 'mobile', pathname.slice(8));
   for (const [prefix, dir] of MOUNTS) {
     if (!pathname.startsWith(prefix)) continue;
     const full = normalize(join(dir, decodeURIComponent(pathname.slice(prefix.length))));
