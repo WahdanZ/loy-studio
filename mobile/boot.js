@@ -93,6 +93,7 @@ export async function startLocalApp({ BleClient = null, appVersion = 'mobile' } 
   });
   installLocalApi(server, { win: window });
   window.__loyLocal = { server, ble: ble.kind }; // for debugging from the console
+  console.info(`[LOY] local API ready · BLE: ${ble.kind} · page ${location.href}`);
 
   await new Promise((resolve, reject) => {
     const s = document.createElement('script');

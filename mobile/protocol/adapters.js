@@ -24,18 +24,51 @@ export function looksLikeDisplay(name, serviceUuids = []) {
 
 export class CapacitorBleAdapter {
   /** @param BleClient the `BleClient` export of @capacitor-community/bluetooth-le */
-  constructor(BleClient) {
+  constructor(BleClient, { initTimeoutMs = 5000 } = {}) {
     this.ble = BleClient;
     this.deviceId = null;
     this._connected = false;
     this._mtu = null;
-    this._initialized = false;
+    this._initPromise = null;
+    this._initTimeoutMs = initTimeoutMs;
   }
 
+  /**
+   * Initialize the plugin and make sure Bluetooth is usable, with a clear message when it is not.
+   * On iOS the plugin's initialize() never settles while CoreBluetooth reports "unknown" (e.g. the
+   * Simulator), and it RESOLVES when Bluetooth is switched off, so both cases are checked here.
+   */
   async _init() {
-    if (this._initialized) return;
-    await this.ble.initialize({ androidNeverForLocation: true });
-    this._initialized = true;
+    if (!this._initPromise) {
+      this._initPromise = (async () => {
+        let timer;
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Bluetooth is not available on this device. (The iOS Simulator has no Bluetooth: use the 64×64 Simulator.)')),
+            this._initTimeoutMs,
+          );
+        });
+        try {
+          await Promise.race([this.ble.initialize({ androidNeverForLocation: true }), timeout]);
+        } catch (err) {
+          const msg = String((err && err.message) || err);
+          if (/permission|unauthori[sz]ed|denied/i.test(msg)) {
+            throw new Error('Bluetooth permission is off for LOY Studio. Turn it on in Settings → LOY Studio → Bluetooth.');
+          }
+          if (/unsupported/i.test(msg)) throw new Error('This device does not support Bluetooth LE.');
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      })();
+      this._initPromise.catch(() => {
+        this._initPromise = null; // let the user retry after fixing it
+      });
+    }
+    await this._initPromise;
+    if (this.ble.isEnabled && !(await this.ble.isEnabled())) {
+      throw new Error('Bluetooth is turned off. Turn it on in Control Center, then scan again.');
+    }
   }
 
   get isConnected() {
@@ -62,8 +95,11 @@ export class CapacitorBleAdapter {
         rssi: typeof result.rssi === 'number' ? result.rssi : -100,
       });
     });
-    await new Promise((resolve) => setTimeout(resolve, timeoutMs));
-    await this.ble.stopLEScan();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, timeoutMs));
+    } finally {
+      await this.ble.stopLEScan().catch(() => {});
+    }
     return [...found.values()].sort((a, b) => b.rssi - a.rssi);
   }
 

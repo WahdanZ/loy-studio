@@ -375,3 +375,19 @@ test('concurrent uploads from two screens never share a slot', async () => {
   const results = await Promise.all(['a', 'b', 'c', 'd'].map((text) => call(server, 'POST', '/api/send_text', { text })));
   assert.deepEqual(results.map((r) => r.json.slot), [2, 1, 2, 1]);
 });
+
+// --- shim URL matching (Capacitor serves the page from capacitor://localhost) ---------------
+
+import { isLocalSocket } from '../localapi/shim.js';
+
+test('isLocalSocket: matches ws://<host>/ws for http and capacitor pages, nothing else', () => {
+  const page = (href) => ({ location: new URL(href) });
+  const cap = page('capacitor://localhost/');
+  assert.ok(isLocalSocket(cap, 'ws://localhost/ws'));
+  assert.ok(isLocalSocket(cap, 'ws://localhost/ws?token=abc'));
+  assert.ok(isLocalSocket(page('http://127.0.0.1:18431/'), 'ws://127.0.0.1:18431/ws'));
+  assert.ok(isLocalSocket(page('https://loy.local/'), 'wss://loy.local/ws'));
+  assert.ok(!isLocalSocket(cap, 'ws://example.com/ws'));
+  assert.ok(!isLocalSocket(cap, 'ws://localhost/other'));
+  assert.ok(!isLocalSocket(page('http://127.0.0.1:18431/'), 'ws://127.0.0.1:9999/ws'));
+});

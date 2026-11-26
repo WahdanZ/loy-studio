@@ -348,3 +348,35 @@ test('WebBluetoothAdapter: picker filters and GATT wiring', async () => {
 test('WebBluetoothAdapter: clear error when the browser has no Web Bluetooth', () => {
   assert.throws(() => new WebBluetoothAdapter(undefined), /not available/);
 });
+
+// --- CapacitorBleAdapter start-up failures (iOS plugin quirks) ---------------------------------
+
+test('CapacitorBleAdapter: initialize that never settles (iOS Simulator) fails fast with a clear message', async () => {
+  const ble = { ...fakeBleClient(), initialize: () => new Promise(() => {}) };
+  const adapter = new CapacitorBleAdapter(ble, { initTimeoutMs: 20 });
+  await assert.rejects(adapter.scan({ timeoutMs: 1 }), /Bluetooth is not available/);
+});
+
+test('CapacitorBleAdapter: Bluetooth switched off is reported, and a retry works once it is on', async () => {
+  let on = false;
+  const ble = { ...fakeBleClient(), isEnabled: async () => on };
+  const adapter = new CapacitorBleAdapter(ble);
+  await assert.rejects(adapter.scan({ timeoutMs: 1 }), /Bluetooth is turned off/);
+  on = true;
+  assert.equal((await adapter.scan({ timeoutMs: 1 })).length, 2);
+});
+
+test('CapacitorBleAdapter: denied permission gets a Settings hint; init can be retried', async () => {
+  let calls = 0;
+  const ble = {
+    ...fakeBleClient(),
+    initialize: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('BLE permission denied');
+    },
+  };
+  const adapter = new CapacitorBleAdapter(ble);
+  await assert.rejects(adapter.scan({ timeoutMs: 1 }), /Settings → LOY Studio → Bluetooth/);
+  assert.equal((await adapter.scan({ timeoutMs: 1 })).length, 2);
+  assert.equal(calls, 2);
+});

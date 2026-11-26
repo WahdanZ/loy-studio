@@ -51,6 +51,16 @@ function isLocalApi(win, url, prefix) {
   }
 }
 
+/** True for the app's own /ws socket (same host), whatever the page scheme. */
+export function isLocalSocket(win, url) {
+  try {
+    const u = new URL(String(url), win.location.href);
+    return /^wss?:$/.test(u.protocol) && u.host === win.location.host && u.pathname === '/ws';
+  } catch {
+    return false;
+  }
+}
+
 async function bodyToText(body) {
   if (body == null) return '';
   if (typeof body === 'string') return body;
@@ -80,8 +90,12 @@ export function installLocalApi(server, { win = window } = {}) {
   const RealWebSocket = win.WebSocket;
   class LocalSocket {
     constructor(url) {
-      const u = isLocalApi(win, String(url).replace(/^ws(s?):/, 'http$1:'), '/ws');
-      if (!u) return new RealWebSocket(url);
+      // Match on host + path, not origin: in the Capacitor app the page is capacitor://localhost but
+      // app.js builds ws://localhost/ws, so the schemes never match.
+      if (!isLocalSocket(win, url)) {
+        console.warn(`[LOY] WebSocket ${url} is not the local /ws (page ${win.location.href}); using the network`);
+        return new RealWebSocket(url);
+      }
       this.url = String(url);
       this.readyState = 0;
       this.onopen = this.onmessage = this.onclose = this.onerror = null;
