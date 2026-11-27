@@ -10,7 +10,9 @@ iPhone / Android app that talks to the panel directly over BLE, with no Mac serv
 | 2. Local `/api` layer so the unchanged `app/static/` UI runs with no server | ✅ core features (see below) |
 | 3. Capacitor iOS shell | ✅ runs in the iOS Simulator and on iPhone; real-panel test pending |
 | 4a. Capacitor Android shell | ✅ runs on the Android 14 emulator (UI, Simulator, BLE permission + scan); real-panel test pending |
-| 4b. Kotlin service: Home-screen widget, phone notifications → panel, app alerts | ⏳ |
+| 4b-1. Kotlin service: native protocol core + foreground service that holds the link | ✅ tested on the emulator (no panel there); real-panel test pending |
+| 4b-2. Home-screen widget | ⏳ |
+| 4b-3. Phone notifications → panel, app alerts | ⏳ |
 | 4c. Web Bluetooth PWA | ⏳ |
 
 ## How it works
@@ -113,6 +115,26 @@ Needs Android Studio (SDK 35) and **JDK 21 or newer** for Gradle; Capacitor 7 wo
 Android 12+ scans without the location permission (`neverForLocation`); Android 11 and older ask for location, because BLE scans need it there.
 
 Debugging: open `chrome://inspect` in Chrome on the Mac while the phone is plugged in.
+
+### How the Android link works
+
+On Android the panel connection belongs to the app, not the web page, so it survives closing the app and can be shared with the widget and phone alerts:
+
+```
+web UI (BleTransport, whole protocol in JS)          native jobs (notification buttons; widget, alerts next)
+        │ NativeDisplayAdapter + session                      │ StopAndWaitTransport (Kotlin protocol core)
+        ▼                                                      ▼
+LoyDisplayPlugin ───────────────►  DisplayHub: one GattLink + one session  ◄── DisplayService (foreground,
+                                                                               "Connected to YS…" notification)
+```
+
+- **One session at a time.** Every locked operation in `localapi/server.js` holds the native session, and native jobs wait for it, so frames never interleave mid-upload. A UI session that stops writing for 30 s (outside a plugin call) is released, so a frozen web view never blocks the widget.
+- **Slots stay consistent** (CLAUDE.md #3). The UI hands its live slot to the service when it releases the session and takes the service's slot when it acquires one, so an upload always goes to the hidden slot even if a native job switched slots while the app was closed.
+- **The link stays up when the app closes.** The page's `pagehide` no longer disconnects on Android. Disconnect from the app, or from the notification's **Disconnect** button. On launch, the app takes over a link the service still holds.
+- **Kotlin protocol core:** `android/app/src/main/java/.../protocol/` (framing, commands, decoder, stop-and-wait). It is byte-checked against the same Python fixtures as the JS port:
+  ```bash
+  cd mobile/android && ./gradlew testDebugUnitTest
+  ```
 
 The launcher icons and launch images come from `tools/generate_app_icon.py --android`.
 

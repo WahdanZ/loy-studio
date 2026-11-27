@@ -12,7 +12,12 @@
 
 import { createLocalServer } from './localapi/server.js';
 import { installLocalApi, localStorageStorage } from './localapi/shim.js';
-import { CapacitorBleAdapter, WebBluetoothAdapter } from './protocol/adapters.js';
+import {
+  CapacitorBleAdapter,
+  NativeDisplayAdapter,
+  WebBluetoothAdapter,
+  nativeDisplaySession,
+} from './protocol/adapters.js';
 import { rgbaToRgb } from './protocol/imageCodec.js';
 
 const APP_SCRIPT = '/static/app.js?v=24';
@@ -23,7 +28,19 @@ async function fetchJson(url) {
   return res.json();
 }
 
-function blePlatform(BleClient) {
+function blePlatform(BleClient, LoyDisplay) {
+  if (BleClient && LoyDisplay) {
+    // Android: the link lives in the native foreground service, shared with the widget/notifications.
+    const adapter = new NativeDisplayAdapter(BleClient, LoyDisplay);
+    return {
+      kind: 'android-service',
+      scan: async ({ timeoutMs, includeAll }) =>
+        (await adapter.scan({ timeoutMs, includeAll })).map((d) => ({ name: d.name, address: d.deviceId, rssi: d.rssi, uuids: [] })),
+      createAdapter: () => adapter,
+      session: nativeDisplaySession(LoyDisplay),
+      keepLinkOnShutdown: true,
+    };
+  }
   if (BleClient) {
     const adapter = new CapacitorBleAdapter(BleClient);
     return {
@@ -69,12 +86,21 @@ function detectSource() {
   return 'Phone App';
 }
 
-export async function startLocalApp({ BleClient = null, appVersion = 'mobile' } = {}) {
+/** Android: if the service kept the panel connected while the app was closed, take it over. */
+async function adoptNativeLink(server, session) {
+  const st = await session.status();
+  if (!st.connected || !st.deviceId || server.state.connected) return;
+  const body = { address: st.deviceId, name: st.name || st.deviceId };
+  const res = await server.request('POST', '/api/connect', JSON.stringify(body));
+  console.info(`[LOY] adopted the service's link to ${body.name}: HTTP ${res.status}`);
+}
+
+export async function startLocalApp({ BleClient = null, LoyDisplay = null, appVersion = 'mobile' } = {}) {
   const [catalog, hwClockBg] = await Promise.all([
     fetchJson('/mobile/assets/catalog.json'),
     fetchJson('/mobile/assets/hw_clock_bg.json'),
   ]);
-  const ble = blePlatform(BleClient);
+  const ble = blePlatform(BleClient, LoyDisplay);
   const server = createLocalServer({
     storage: localStorageStorage(window),
     platform: {
@@ -84,6 +110,8 @@ export async function startLocalApp({ BleClient = null, appVersion = 'mobile' } 
       hwClockBg,
       scan: ble.scan,
       createAdapter: ble.createAdapter,
+      session: ble.session,
+      keepLinkOnShutdown: Boolean(ble.keepLinkOnShutdown),
       decodeImage,
       loadGif: async (name) => {
         const res = await fetch(`/gifs/${encodeURIComponent(name)}`);
@@ -102,6 +130,7 @@ export async function startLocalApp({ BleClient = null, appVersion = 'mobile' } 
     s.onerror = () => reject(new Error(`Could not load ${APP_SCRIPT}`));
     document.body.appendChild(s);
   });
+  if (ble.session) adoptNativeLink(server, ble.session).catch((err) => console.warn('[LOY] could not adopt the link:', err));
   return server;
 }
 

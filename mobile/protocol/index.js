@@ -28,5 +28,11 @@ export {
   TransferCancelled,
   recommendProfile,
 } from './transport.js';
-export { CapacitorBleAdapter, WebBluetoothAdapter, looksLikeDisplay } from './adapters.js';
+export {
+  CapacitorBleAdapter,
+  NativeDisplayAdapter,
+  WebBluetoothAdapter,
+  looksLikeDisplay,
+  nativeDisplaySession,
+} from './adapters.js';
 export { fromHex, toHex } from './bytes.js';

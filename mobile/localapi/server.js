@@ -268,8 +268,52 @@ const NOT_ON_PHONE = {
  *   catalog:          mobile/assets/catalog.json
  *   hwClockBg:        mobile/assets/hw_clock_bg.json
  *   transportOptions: extra BleTransport options
+ *   session?:         display session shared with native jobs (Android; protocol/adapters.js
+ *                     nativeDisplaySession): { acquire() -> {id, state}, release(id, snapshot), publish(snapshot) }
+ *   keepLinkOnShutdown?: true when the link belongs to a native service that outlives the page
  * }
  */
+
+/** What the native side needs to know about the panel (DisplayState.kt keys). */
+export function nativeSnapshot(state) {
+  return {
+    name: state.deviceName || '',
+    width: state.width,
+    height: state.height,
+    activeSlot: state.activeSlot,
+    tempAlertActive: state.tempAlertActive,
+    powerOn: state.powerOn,
+    brightness: state.brightness,
+    nowPlaying: (state.nowPlaying && state.nowPlaying.title) || '',
+  };
+}
+
+/**
+ * The server lock, also holding the native display session (Android) so native jobs (widget,
+ * notification buttons) never interleave frames with an upload. Native jobs may have switched the
+ * live slot while the app was closed, so the slot is taken from the native state first (CLAUDE.md #3).
+ */
+function sharedLock(mutex, session, state) {
+  return {
+    run(fn) {
+      return mutex.run(async () => {
+        const lease = await session.acquire();
+        try {
+          const ns = lease.state || {};
+          if (ns.connected && LIVE_SLOTS.includes(ns.activeSlot) && ns.activeSlot !== state.activeSlot) {
+            state.activeSlot = ns.activeSlot;
+            state.tempAlertActive = Boolean(ns.tempAlertActive);
+            state.saveDisplayState();
+          }
+          return await fn();
+        } finally {
+          const snapshot = state.mode === 'ble' ? nativeSnapshot(state) : null;
+          await session.release(lease.id, snapshot).catch(() => {});
+        }
+      });
+    },
+  };
+}
 export function createLocalServer({ storage = memoryStorage(), platform }) {
   const listeners = new Set();
   const emit = (event, data) => {
@@ -283,7 +327,13 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
   };
   const source = platform.source || 'Phone';
   const state = new ControllerState(storage, emit, platform.appVersion || 'mobile');
-  const lock = new Mutex();
+  const lock = platform.session ? sharedLock(new Mutex(), platform.session, state) : new Mutex();
+  if (platform.session && platform.session.publish) {
+    // Keep the native notification/widget's "now playing" and screen state current.
+    listeners.add((event) => {
+      if (event === 'status_update' && state.mode === 'ble') platform.session.publish(nativeSnapshot(state)).catch(() => {});
+    });
+  }
   let scanning = false;
 
   const requireTransport = () => {
@@ -1019,6 +1069,7 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
     },
     /** Graceful BLE disconnect, e.g. when the app goes to the background (CLAUDE.md #5). */
     async shutdown() {
+      if (platform.keepLinkOnShutdown) return; // the native service keeps the panel connected
       if (state.transport) await disconnect();
     },
   };

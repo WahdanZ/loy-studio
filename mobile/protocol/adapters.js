@@ -1,7 +1,9 @@
 /**
  * Platform BLE adapters for BleTransport (see the interface in transport.js).
  *
- *   CapacitorBleAdapter  iPhone + Android app, via @capacitor-community/bluetooth-le (BleClient)
+ *   CapacitorBleAdapter  iPhone app, via @capacitor-community/bluetooth-le (BleClient)
+ *   NativeDisplayAdapter Android app: scan via BleClient, link held by the native LoyDisplay service
+ *                        (shared with the widget/notifications; see android/.../display/DisplayHub.kt)
  *   WebBluetoothAdapter  Chrome / Edge on Android, macOS, Windows (not iOS: Safari has no Web Bluetooth)
  *
  * Neither adapter imports its platform library: the caller passes BleClient / navigator.bluetooth in,
@@ -12,6 +14,19 @@ import { BLE_NOTIFY_CHAR_UUID, BLE_SERVICE_UUID, BLE_WRITE_CHAR_UUID, DEFAULT_DE
 
 const toDataView = (u8) => new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
 const fromDataView = (dv) => new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
+
+function bytesToB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return btoa(s);
+}
+
+function b64ToBytes(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
 
 /** True if an advertisement looks like a LOY panel (name prefix YS/TL, or the FFF0 service). */
 export function looksLikeDisplay(name, serviceUuids = []) {
@@ -141,6 +156,89 @@ export class CapacitorBleAdapter {
       this._connected = false;
     }
   }
+}
+
+/**
+ * Android: the BLE link lives in the native foreground service (LoyDisplay plugin), so it survives
+ * the app closing and is shared with native jobs. JS keeps the whole protocol (BleTransport); this
+ * adapter only moves bytes. Scanning and the Bluetooth permission still go through BleClient.
+ */
+export class NativeDisplayAdapter extends CapacitorBleAdapter {
+  /** @param LoyDisplay the registered `LoyDisplay` Capacitor plugin */
+  constructor(BleClient, LoyDisplay, options = {}) {
+    super(BleClient, options);
+    this.native = LoyDisplay;
+    this._onData = null;
+    this._onDisconnect = null;
+    this._listening = null;
+  }
+
+  _listen() {
+    if (!this._listening) {
+      this._listening = Promise.all([
+        this.native.addListener('notify', (e) => {
+          if (this._onData) this._onData(b64ToBytes(e.value));
+        }),
+        this.native.addListener('disconnected', () => {
+          const was = this._connected;
+          this._connected = false;
+          if (was && this._onDisconnect) this._onDisconnect();
+        }),
+      ]);
+    }
+    return this._listening;
+  }
+
+  async connect(deviceId, onDisconnect) {
+    await this._init(); // Bluetooth permission + "is Bluetooth on" checks
+    await this._listen();
+    this.deviceId = deviceId;
+    this._onDisconnect = onDisconnect;
+    const res = await this.native.connect({ deviceId });
+    this._connected = true;
+    this._mtu = typeof res.mtu === 'number' ? res.mtu : null;
+  }
+
+  async startNotifications(onData) {
+    this._onData = onData; // the service subscribed to FFF1 when it connected
+  }
+
+  async stopNotifications() {
+    this._onData = null;
+  }
+
+  async write(chunk, withResponse) {
+    await this.native.write({ value: bytesToB64(chunk), withResponse: Boolean(withResponse) });
+  }
+
+  async disconnect() {
+    this._onData = null;
+    this._connected = false;
+    await this.native.disconnect();
+  }
+}
+
+/**
+ * The display session shared with native jobs (platform.session in localapi/server.js): every locked
+ * server operation holds it, so the widget never cuts into an upload, and the UI picks up slot
+ * changes native jobs made (CLAUDE.md #3).
+ */
+export function nativeDisplaySession(LoyDisplay) {
+  return {
+    async acquire() {
+      const res = await LoyDisplay.acquireSession({ timeoutMs: 90000 });
+      return { id: res.sessionId, state: res.state || {} };
+    },
+    async release(id, snapshot) {
+      await LoyDisplay.releaseSession(snapshot ? { sessionId: id, state: snapshot } : { sessionId: id });
+    },
+    async publish(snapshot) {
+      await LoyDisplay.publishState({ state: snapshot });
+    },
+    async status() {
+      return LoyDisplay.status();
+    },
+  };
 }
 
 export class WebBluetoothAdapter {

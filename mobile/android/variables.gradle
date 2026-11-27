@@ -13,4 +13,7 @@ ext {
     androidxJunitVersion = '1.2.1'
     androidxEspressoCoreVersion = '3.6.1'
     cordovaAndroidVersion = '10.1.1'
+    // Same Kotlin as @capacitor-community/bluetooth-le, so one Kotlin plugin serves both modules.
+    kotlin_version = '1.9.25'
+    orgJsonVersion = '20240303'
 }
