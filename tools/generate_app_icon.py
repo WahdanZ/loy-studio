@@ -8,9 +8,11 @@ Generate the LOY Studio app icon across all platforms (zero external assets):
   - app/static/favicon.png  (Browser tab favicon 64x64)
   - mobile/ios/.../AppIcon-512@2x.png (iPhone app, 1024x1024 full-bleed, no alpha)
   - mobile/ios/.../Splash.imageset    (iPhone launch screen, icon on the app background)
+  - mobile/android/app/src/main/res   (Android launcher icons + launch images)
 
     python tools/generate_app_icon.py          # everything
     python tools/generate_app_icon.py --ios    # only the iPhone icon + splash
+    python tools/generate_app_icon.py --android  # only the Android icons + launch images
 """
 
 from __future__ import annotations
@@ -256,10 +258,80 @@ def save_ios_splash() -> list[Path]:
     return out
 
 
+ANDROID_RES = ROOT / "mobile" / "android" / "app" / "src" / "main" / "res"
+#: Launcher icon px per density (48 dp); the adaptive-icon layers are 108 dp, i.e. 2.25x that.
+ANDROID_DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+#: Pre-Android-12 launch images (Capacitor template sizes): portrait w x h; landscape is h x w.
+ANDROID_SPLASH = {"mdpi": (320, 480), "hdpi": (480, 800), "xhdpi": (720, 1280), "xxhdpi": (960, 1600), "xxxhdpi": (1280, 1920)}
+
+
+def render_android_foreground(size: int = 432) -> Image.Image:
+    """
+    Adaptive-icon foreground (108 dp canvas, opaque). The iOS icon fills the 66 dp safe zone, so
+    launchers' circle, squircle and square masks never cut the screen; the area around it continues
+    the bezel colours row by row so there is no seam inside a 72 dp mask.
+    """
+    inner = round(size * 66 / 108)
+    icon = render_ios_icon(inner)
+    off = (size - inner) // 2
+    canvas = Image.new("RGB", (size, size))
+    draw = ImageDraw.Draw(canvas)
+    for y in range(size):
+        draw.line([(0, y), (size, y)], fill=icon.getpixel((0, min(inner - 1, max(0, y - off)))))
+    canvas.paste(icon, (off, off))
+    return canvas
+
+
+def render_android_splash(width: int, height: int) -> Image.Image:
+    """Pre-Android-12 launch image: the desktop icon centred on the app background (as on iOS)."""
+    side = max(width, height)
+    square = render_ios_splash(size=side, icon_px=round(min(width, height) * 0.4))
+    left, top = (side - width) // 2, (side - height) // 2
+    return square.crop((left, top, left + width, top + height))
+
+
+def save_android_assets() -> list[Path]:
+    """Launcher icons (legacy, round, adaptive foreground) and launch images for the Android app."""
+    out = []
+    fg = render_android_foreground(432)
+    master = render_master_icon(1024)
+    circle_src = fg.crop((72, 72, 360, 360))  # the 72 dp visible area of the foreground
+    for density, px in ANDROID_DENSITIES.items():
+        d = ANDROID_RES / f"mipmap-{density}"
+        d.mkdir(parents=True, exist_ok=True)
+        files = {
+            "ic_launcher.png": master.resize((px, px), Image.Resampling.LANCZOS),
+            "ic_launcher_foreground.png": fg.resize((round(px * 2.25),) * 2, Image.Resampling.LANCZOS),
+        }
+        round_img = circle_src.resize((px, px), Image.Resampling.LANCZOS).convert("RGBA")
+        mask = Image.new("L", (px * 4, px * 4), 0)
+        ImageDraw.Draw(mask).ellipse([0, 0, px * 4 - 1, px * 4 - 1], fill=255)
+        round_img.putalpha(mask.resize((px, px), Image.Resampling.LANCZOS))
+        files["ic_launcher_round.png"] = round_img
+        for name, img in files.items():
+            p = d / name
+            img.save(p, format="PNG", optimize=True)
+            out.append(p)
+    for density, (w, h) in ANDROID_SPLASH.items():
+        for orient, size in (("port", (w, h)), ("land", (h, w))):
+            p = ANDROID_RES / f"drawable-{orient}-{density}" / "splash.png"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            render_android_splash(*size).save(p, format="PNG", optimize=True)
+            out.append(p)
+    p = ANDROID_RES / "drawable" / "splash.png"
+    render_android_splash(480, 320).save(p, format="PNG", optimize=True)
+    out.append(p)
+    return out
+
+
 def main() -> None:
     if "--ios" in sys.argv:  # only the iPhone icon + splash; leaves the desktop/PWA icons untouched
         for p in (save_ios_icon(), *save_ios_splash()):
             print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")
+        return
+    if "--android" in sys.argv:  # only the Android launcher icons + launch images
+        paths = save_android_assets()
+        print(f"Generated {len(paths)} files under {ANDROID_RES.relative_to(ROOT)}")
         return
 
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -279,6 +351,9 @@ def main() -> None:
     master.resize((64, 64), Image.Resampling.LANCZOS).save(fav_path, format="PNG", optimize=True)
 
     ios_paths = [save_ios_icon(), *save_ios_splash()]
+    if ANDROID_RES.is_dir():
+        android_paths = save_android_assets()
+        print(f"Generated {len(android_paths)} files under {ANDROID_RES.relative_to(ROOT)}")
 
     for p in (icns_path, ico_path, png512_path, png192_path, fav_path, *ios_paths):
         print(f"Generated {p.relative_to(ROOT)} ({p.stat().st_size:,} B)")

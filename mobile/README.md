@@ -8,8 +8,10 @@ iPhone / Android app that talks to the panel directly over BLE, with no Mac serv
 |---|---|
 | 1. JS port of `protocol/` | ✅ byte-for-byte with Python |
 | 2. Local `/api` layer so the unchanged `app/static/` UI runs with no server | ✅ core features (see below) |
-| 3. Capacitor iOS shell | 🟡 project + bundle ready; first build waits on the Xcode iOS platform download, then the real-panel test |
-| 4. Android + Web Bluetooth PWA | ⏳ |
+| 3. Capacitor iOS shell | ✅ runs in the iOS Simulator and on iPhone; real-panel test pending |
+| 4a. Capacitor Android shell | ✅ runs on the Android 14 emulator (UI, Simulator, BLE permission + scan); real-panel test pending |
+| 4b. Kotlin service: Home-screen widget, phone notifications → panel, app alerts | ⏳ |
+| 4c. Web Bluetooth PWA | ⏳ |
 
 ## How it works
 
@@ -88,6 +90,31 @@ With a free Apple ID, the app stops opening after 7 days. Run it from Xcode agai
 Debugging: connect the phone, then open Safari → Develop → [your iPhone] → LOY Studio. The console works, and `window.__loyLocal` exposes the local server.
 
 Capacitor 7 is used because this Mac runs Node 20; Capacitor 8 needs Node 22.
+
+## Run on Android
+
+Needs Android Studio (SDK 35) and **JDK 21 or newer** for Gradle; Capacitor 7 won't compile with JDK 17.
+
+1. **Build the web bundle and copy it into the Android project:**
+   ```bash
+   cd mobile && npm install && npm run android
+   ```
+2. **Open the project in Android Studio and press Run** (phone plugged in with USB debugging on, or an emulator):
+   ```bash
+   npm run android:open
+   ```
+   Or build the APK from the terminal. It lands in `android/app/build/outputs/apk/debug/app-debug.apk`:
+   ```bash
+   npm run android:apk
+   ```
+   If a global `~/.gradle/gradle.properties` pins `org.gradle.java.home` to JDK 17, override it for one build with `./gradlew assembleDebug -Dorg.gradle.java.home=<JDK 21+ home>`, or pick a JDK 21+ under Android Studio → Settings → Build Tools → Gradle → Gradle JDK.
+3. **Connect to the panel:** quit LOY Studio on the Mac first. Then Connect → Scan, allow **Nearby devices**, and tap the panel.
+
+Android 12+ scans without the location permission (`neverForLocation`); Android 11 and older ask for location, because BLE scans need it there.
+
+Debugging: open `chrome://inspect` in Chrome on the Mac while the phone is plugged in.
+
+The launcher icons and launch images come from `tools/generate_app_icon.py --android`.
 
 ## Hardware rules carried over (CLAUDE.md)
 
