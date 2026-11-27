@@ -23,6 +23,7 @@ const MOUNTS = [
   ['/mobile/protocol/', join(ROOT, 'mobile', 'protocol')],
   ['/mobile/localapi/', join(ROOT, 'mobile', 'localapi')],
   ['/mobile/assets/', join(ROOT, 'mobile', 'assets')],
+  ['/mobile/dashboard/', join(ROOT, 'mobile', 'dashboard')],
 ];
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -44,7 +45,7 @@ export async function phoneIndexHtml() {
 }
 
 function resolveFile(pathname) {
-  if (pathname === '/mobile/boot.js' || pathname === '/mobile/web-entry.js') return join(ROOT, 'mobile', pathname.slice(8));
+  if (['/mobile/boot.js', '/mobile/web-entry.js', '/mobile/phoneAlerts.js'].includes(pathname)) return join(ROOT, 'mobile', pathname.slice(8));
   for (const [prefix, dir] of MOUNTS) {
     if (!pathname.startsWith(prefix)) continue;
     const full = normalize(join(dir, decodeURIComponent(pathname.slice(prefix.length))));

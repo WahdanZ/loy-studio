@@ -6,13 +6,16 @@ import { BleClient } from '@capacitor-community/bluetooth-le';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { showStartupError, startLocalApp } from './boot.js';
 import { installPhoneAlertsCard } from './phoneAlerts.js';
+import { installPhoneDisplayCard } from './dashboard/card.js';
 
 const platform = Capacitor.getPlatform();
 const LoyDisplay = platform === 'android' ? registerPlugin('LoyDisplay') : null;
 
 startLocalApp({ BleClient, LoyDisplay, appVersion: __APP_VERSION__ })
-  .then(() => {
+  .then((server) => {
     // Phone alerts card in the Device tab: native service on Android, local notifications on iPhone.
     installPhoneAlertsCard(platform === 'android' ? { LoyDisplay } : platform === 'ios' ? { LocalNotifications } : {});
+    // Phone as display: dashboard mode (keep-awake, full screen and calendar need the Android plugin).
+    installPhoneDisplayCard({ server, LoyDisplay });
   })
   .catch(showStartupError);

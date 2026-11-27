@@ -23,7 +23,10 @@ import java.util.concurrent.Executors
  */
 @CapacitorPlugin(
     name = "LoyDisplay",
-    permissions = [Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])],
+    permissions = [
+        Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+        Permission(alias = "calendar", strings = [Manifest.permission.READ_CALENDAR]),
+    ],
 )
 class LoyDisplayPlugin : Plugin(), DisplayHub.Listener {
     /** Link calls run in order on one thread; session waits get their own threads. */
@@ -190,6 +193,107 @@ class LoyDisplayPlugin : Plugin(), DisplayHub.Listener {
     fun testReminder(call: PluginCall) {
         PhoneAlerts.hydrationReminder(context, force = true)
         call.resolve()
+    }
+
+    // --- dashboard mode (phone as a desk display) -------------------------------------------------
+
+    /** Keep the screen on while the dashboard is open. */
+    @PluginMethod
+    fun setKeepAwake(call: PluginCall) {
+        val on = call.getBoolean("on", false) ?: false
+        activity.runOnUiThread {
+            if (on) activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            call.resolve()
+        }
+    }
+
+    /** Hide the status and navigation bars (a swipe from the edge shows them briefly). */
+    @PluginMethod
+    fun setFullscreen(call: PluginCall) {
+        val on = call.getBoolean("on", false) ?: false
+        activity.runOnUiThread {
+            val window = activity.window
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            if (on) {
+                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+            call.resolve()
+        }
+    }
+
+    /** This window's screen brightness: 0.01..1, or null/negative to follow the system setting. */
+    @PluginMethod
+    fun setScreenBrightness(call: PluginCall) {
+        val level = call.getDouble("level") ?: -1.0
+        activity.runOnUiThread {
+            val lp = activity.window.attributes
+            lp.screenBrightness = if (level < 0) android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else level.toFloat().coerceIn(0.01f, 1f)
+            activity.window.attributes = lp
+            call.resolve()
+        }
+    }
+
+    /**
+     * The phone's calendar events from now for `hours` (default 24): [{title, begin, end, allDay, calendar}].
+     * Asks for calendar access the first time; {denied: true} if the user says no. Stays on the phone.
+     */
+    @PluginMethod
+    fun upcomingEvents(call: PluginCall) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            if (call.getBoolean("ask", true) == true && getPermissionState("calendar") == PermissionState.PROMPT) {
+                requestPermissionForAlias("calendar", call, "afterCalendarPermission")
+            } else {
+                call.resolve(JSObject().put("denied", true).put("events", com.getcapacitor.JSArray()))
+            }
+            return
+        }
+        io.execute { call.resolve(readEvents(call.getInt("hours") ?: 24)) }
+    }
+
+    @PermissionCallback
+    private fun afterCalendarPermission(call: PluginCall) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            call.resolve(JSObject().put("denied", true).put("events", com.getcapacitor.JSArray()))
+            return
+        }
+        io.execute { call.resolve(readEvents(call.getInt("hours") ?: 24)) }
+    }
+
+    private fun readEvents(hours: Int): JSObject {
+        val now = System.currentTimeMillis()
+        // Started up to 12 h ago (still running) through `hours` from now.
+        val uri = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+            .appendPath((now - 12 * 3_600_000L).toString())
+            .appendPath((now + hours.coerceIn(1, 72) * 3_600_000L).toString())
+            .build()
+        val cols = arrayOf(
+            android.provider.CalendarContract.Instances.TITLE,
+            android.provider.CalendarContract.Instances.BEGIN,
+            android.provider.CalendarContract.Instances.END,
+            android.provider.CalendarContract.Instances.ALL_DAY,
+            android.provider.CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+            android.provider.CalendarContract.Instances.SELF_ATTENDEE_STATUS,
+        )
+        val events = com.getcapacitor.JSArray()
+        context.contentResolver.query(
+            uri, cols, "${android.provider.CalendarContract.Instances.VISIBLE} = 1", null,
+            "${android.provider.CalendarContract.Instances.BEGIN} ASC",
+        )?.use { c ->
+            while (c.moveToNext() && events.length() < 50) {
+                if (c.getInt(5) == android.provider.CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
+                val end = c.getLong(2)
+                if (end <= now) continue
+                events.put(
+                    JSObject().put("title", c.getString(0) ?: "(no title)").put("begin", c.getLong(1)).put("end", end)
+                        .put("allDay", c.getInt(3) == 1).put("calendar", c.getString(4) ?: ""),
+                )
+            }
+        }
+        return JSObject().put("events", events)
     }
 
     // --- DisplayHub.Listener -------------------------------------------------------------------

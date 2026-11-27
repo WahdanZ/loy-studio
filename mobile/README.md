@@ -137,6 +137,7 @@ LoyDisplayPlugin ───────────────►  DisplayHub: o
   - *Drink-water reminders*: Android posts the reminder and shows the Mac's water screen on the display; iPhone schedules local notifications. The Home tab's **Drink Water** button now works on phones (`/api/hydration_now`).
   - *Display disconnected* (Android): a phone notification with **Reconnect** when the link drops without you asking.
   - `mobile/assets/alerts.json` (font, style backgrounds, hydration GIF) comes from `tools/gen_mobile_assets.py`; CI checks it is current.
+- **Phone as display: Dashboard mode** (Device tab → **Phone as display** → **Open dashboard**, `dashboard/`): an always-on desk screen with a big clock, the next meeting from the phone's calendar (Android; stays on the phone), weather from Open-Meteo for a city you type (only the city name is sent), and the LED panel's picture with Coding / ON AIR / Focus / Break, screen and brightness. Full screen; stays on while charging (or always); dims at night; drifts a few pixels every minute against burn-in. Tap, then **Exit**. Panel mode (the phone as a second LOY panel) comes next.
 - **Kotlin protocol core:** `android/app/src/main/java/.../protocol/` (framing, commands, decoder, stop-and-wait). It is byte-checked against the same Python fixtures as the JS port:
   ```bash
   cd mobile/android && ./gradlew testDebugUnitTest
