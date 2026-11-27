@@ -241,7 +241,6 @@ const NOT_ON_PHONE = {
   '/api/gif_fetch_send': 'Online GIFs',
   '/api/work_schedule': 'The 24h schedule',
   '/api/notify': 'Notifications',
-  '/api/hydration_now': 'Hydration alerts',
   '/api/weather_clock': 'The weather clock',
   '/api/calendar_clock': 'The calendar clock',
   '/api/auto_cycle': 'Auto-cycle',
@@ -268,6 +267,7 @@ const NOT_ON_PHONE = {
  *   catalog:          mobile/assets/catalog.json
  *   hwClockBg:        mobile/assets/hw_clock_bg.json
  *   transportOptions: extra BleTransport options
+ *   alertAssets?:     mobile/assets/alerts.json (hydration GIF for /api/hydration_now)
  *   session?:         display session shared with native jobs (Android; protocol/adapters.js
  *                     nativeDisplaySession): { acquire() -> {id, state}, release(id, snapshot), publish(snapshot) }
  *   keepLinkOnShutdown?: true when the link belongs to a native service that outlives the page
@@ -305,9 +305,11 @@ function sharedLock(mutex, session, state) {
         const lease = await session.acquire();
         try {
           const ns = lease.state || {};
-          if (ns.connected && LIVE_SLOTS.includes(ns.activeSlot) && ns.activeSlot !== state.activeSlot) {
+          if (ns.connected && LIVE_SLOTS.includes(ns.activeSlot)) {
+            // A native job may have switched slots, shown an alert, or ended one.
             state.activeSlot = ns.activeSlot;
             state.tempAlertActive = Boolean(ns.tempAlertActive);
+            state.inModalMode = Boolean(ns.inModalMode);
             state.saveDisplayState();
           }
           return await fn();
@@ -363,8 +365,16 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
     }
   }
 
-  /** End the RAM Slot 3 screen (game blank). Switch back first, then delete Slot 3: no flicker. */
+  // Pending auto-restore of a temporary alert (Python: state.notify_restore_task).
+  let alertRestore = null;
+  function cancelAlertRestore() {
+    if (alertRestore) clearTimeout(alertRestore.timer);
+    alertRestore = null;
+  }
+
+  /** End the RAM Slot 3 screen (alert or game blank). Switch back first, then delete Slot 3: no flicker. */
   async function endTempAlert({ restorePrevious }) {
+    cancelAlertRestore();
     if (!state.tempAlertActive) return;
     const t = state.transport;
     if (!t || !t.isConnected) return;
@@ -386,6 +396,61 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
    * then switch atomically with dispatch + pgm_play(model=1, index=slot-1).
    * `builder({ programId, startSno, showNow, dataSave })` returns the wire frames.
    */
+  /**
+   * Port of _flash_temporary_gif (app/server.py): show a GIF from RAM Slot 3 and switch back to the
+   * live slot after `durationS` (<= 0 keeps it until the next upload). Live slots are never touched.
+   * CLAUDE.md #6: Slot 3 is cleared first unless it already holds our RAM alert (never RAM over Flash).
+   */
+  async function flashTemporaryGif(gif, { label, durationS = 10 }) {
+    requireTransport();
+    let duration = Number(durationS);
+    if (!Number.isFinite(duration)) duration = 10;
+    if (duration > 0) duration = Math.max(1, Math.min(3600, duration));
+    return lock.run(async () => {
+      const t = requireTransport();
+      cancelAlertRestore();
+      await exitModalMode();
+      if (!state.powerOn) {
+        await t.sendFrame(cmdSetPower(true, t.nextSno()));
+        state.powerOn = true;
+      }
+      if (!state.tempAlertActive) await t.sendFrame(cmdDeletePrograms([ALERT_SLOT], t.nextSno()));
+      const frames = buildGifProgramFrames(gif, state.width, state.height, {
+        programId: ALERT_SLOT,
+        startSno: t.nextSno(),
+        showNow: false,
+        dataSave: 1,
+      });
+      reserveSnos(t, frames);
+      const acks = await t.sendFrames(frames, { label });
+      await t.sendFrame(cmdDispatchProgram(ALERT_SLOT, { sno: t.nextSno() }));
+      await t.sendFrame(cmdPgmPlay(1, (ALERT_SLOT - 1) & 0xff, null, t.nextSno()));
+      state.tempAlertActive = true;
+      state.saveDisplayState();
+      if (duration > 0) {
+        const me = {};
+        me.timer = setTimeout(() => {
+          lock
+            .run(async () => {
+              if (alertRestore !== me) return; // superseded by a newer alert or an upload
+              alertRestore = null;
+              await endTempAlert({ restorePrevious: true });
+            })
+            .then(() => emit('status_update', state.status()))
+            .catch(() => {});
+        }, duration * 1000);
+        alertRestore = me;
+      }
+      return { ok: true, wire_frames: frames.length, duration_s: duration, last_ack: acks.length ? acks[acks.length - 1] : null };
+    });
+  }
+
+  async function hydrationNow(body) {
+    const b64 = platform.alertAssets && platform.alertAssets.hydration_gif;
+    if (!b64) throw new HttpError(501, 'Hydration alerts are not available in the phone app yet.');
+    return flashTemporaryGif(b64decode(b64), { label: 'Hydration Reminder', durationS: body.duration_s ?? 12 });
+  }
+
   async function present(builder, { label, persist = true, syncTime = false, nowPlaying = null }) {
     requireTransport();
     const res = await lock.run(async () => {
@@ -604,6 +669,7 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
             state.saveDisplayState();
             break;
           case 'delete_all':
+            cancelAlertRestore();
             res = await t.sendFrame(cmdDeleteAll(sno()));
             // pgm_play selects by list position: the next upload must re-create Slot 1 first.
             state.activeSlot = LIVE_SLOTS[1];
@@ -639,6 +705,7 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
             break;
           case 'game_launch': {
             // Blank the background in RAM Slot 3 so the built-in game never draws over a clock/GIF.
+            cancelAlertRestore(); // a pending alert restore must not end the game blank
             await exitModalMode();
             await t.sendFrame(cmdDeletePrograms([ALERT_SLOT], sno()));
             const black = encodeSolidColorYstp01(state.width, state.height, 0, 0, 0);
@@ -730,6 +797,7 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
     requireTransport();
     await lock.run(async () => {
       const t = requireTransport();
+      cancelAlertRestore();
       await exitModalMode();
       const res = await t.sendFrame(cmdFormatFlash(t.nextSno()), { timeoutMs: 30000 });
       if (!res || res.status !== 'ok') throw new HttpError(502, 'The display did not confirm the repair. Try again.');
@@ -1014,6 +1082,7 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
     ['DELETE', /^\/api\/library\/([^/]+)$/, (m) => libraryDelete(decodeURIComponent(m[1]))],
     ['GET', /^\/api\/gif_pack$/, () => gifPackList()],
     ['POST', /^\/api\/gif_pack\/send$/, (_m, b) => gifPackSend(b)],
+    ['POST', /^\/api\/hydration_now$/, (_m, b) => hydrationNow(b)],
     ['POST', /^\/api\/hw_text_clock$/, (_m, b) => hwTextClock(b)],
     ['GET', /^\/api\/hw_clock_preview\/([^/]+)$/, (m, _b, q) => ({
       __bytes: hwClockPreview(decodeURIComponent(m[1]), q),

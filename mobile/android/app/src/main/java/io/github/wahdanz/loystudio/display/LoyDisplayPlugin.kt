@@ -134,6 +134,64 @@ class LoyDisplayPlugin : Plugin(), DisplayHub.Listener {
         call.resolve()
     }
 
+    // --- phone alerts (settings card) ----------------------------------------------------------
+
+    private fun notificationAccess(): Boolean =
+        androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+    /** {settings, notificationAccess, notificationsAllowed} */
+    @PluginMethod
+    fun getAlertSettings(call: PluginCall) {
+        call.resolve(
+            JSObject().put("settings", JSObject.fromJSONObject(DisplayHub.alertSettings.get()))
+                .put("notificationAccess", notificationAccess())
+                .put("notificationsAllowed", androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()),
+        )
+    }
+
+    /** Partial update: {notify?: {...}, hydration?: {...}, disconnectAlert?}. Reschedules the reminder. */
+    @PluginMethod
+    fun setAlertSettings(call: PluginCall) {
+        val saved = DisplayHub.alertSettings.update(call.data)
+        PhoneAlerts.scheduleHydration(context)
+        call.resolve(JSObject().put("settings", JSObject.fromJSONObject(saved)))
+    }
+
+    /** Opens Settings → Notification access (the user switches LOY Studio on there). */
+    @PluginMethod
+    fun openNotificationAccess(call: PluginCall) {
+        val component = android.content.ComponentName(context, LoyNotificationListener::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString())
+        } else {
+            android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (e: Exception) {
+            activity.startActivity(android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+        }
+        call.resolve()
+    }
+
+    /** Show a sample phone notification on the panel now (connected panel needed). */
+    @PluginMethod
+    fun testAlert(call: PluginCall) {
+        if (!DisplayHub.isConnected) return call.reject("Connect your display first.")
+        DisplayHub.queueAlert(
+            DisplayHub.PendingAlert.Notification(call.getString("title") ?: "LOY", call.getString("subtitle") ?: "TEST", call.getString("style") ?: "info"),
+        )
+        call.resolve()
+    }
+
+    /** Fire the drink-water reminder now (phone notification + panel), ignoring the hours. */
+    @PluginMethod
+    fun testReminder(call: PluginCall) {
+        PhoneAlerts.hydrationReminder(context, force = true)
+        call.resolve()
+    }
+
     // --- DisplayHub.Listener -------------------------------------------------------------------
 
     override fun onNotify(data: ByteArray) {

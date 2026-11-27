@@ -101,13 +101,17 @@ export class CapacitorBleAdapter {
   async scan({ timeoutMs = 5000, includeAll = false } = {}) {
     await this._init();
     const found = new Map();
-    await this.ble.requestLEScan({ allowDuplicates: false }, (result) => {
-      const name = result.localName || (result.device && result.device.name) || '';
+    // allowDuplicates: the first report of a device often comes before its scan response, so it has
+    // no name yet; with duplicates off (Android) a YS panel would be filtered out for good.
+    await this.ble.requestLEScan({ allowDuplicates: true }, (result) => {
+      const id = result.device.deviceId;
+      const prev = found.get(id);
+      const name = result.localName || (result.device && result.device.name) || (prev && prev.name !== '(unnamed)' ? prev.name : '');
       if (!includeAll && !looksLikeDisplay(name, result.uuids || [])) return;
-      found.set(result.device.deviceId, {
-        deviceId: result.device.deviceId,
+      found.set(id, {
+        deviceId: id,
         name: name || '(unnamed)',
-        rssi: typeof result.rssi === 'number' ? result.rssi : -100,
+        rssi: typeof result.rssi === 'number' ? result.rssi : prev ? prev.rssi : -100,
       });
     });
     try {

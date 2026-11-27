@@ -2,6 +2,8 @@ package io.github.wahdanz.loystudio.display
 
 import android.content.Context
 import android.util.Log
+import io.github.wahdanz.loystudio.protocol.AlertAssets
+import io.github.wahdanz.loystudio.protocol.AlertRenderer
 import io.github.wahdanz.loystudio.protocol.Commands
 import io.github.wahdanz.loystudio.protocol.PanelState
 import io.github.wahdanz.loystudio.protocol.SlotPresenter
@@ -43,6 +45,8 @@ object DisplayHub {
     private lateinit var transport: StopAndWaitTransport
     lateinit var state: DisplayState
         private set
+    lateinit var alertSettings: AlertSettings
+        private set
 
     val listeners = CopyOnWriteArraySet<Listener>()
 
@@ -63,11 +67,13 @@ object DisplayHub {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         state = DisplayState(appContext)
+        alertSettings = AlertSettings(appContext)
         link = GattLink(appContext, ::onNotify, ::onDropped)
         transport = StopAndWaitTransport(link)
         watchdog.scheduleWithFixedDelay(::expireStaleJsSession, 5, 5, TimeUnit.SECONDS)
         // Widgets can still show their empty starting layout after an update or a force stop.
         runCatching { LoyWidgetProvider.updateAll(appContext) }
+        runCatching { PhoneAlerts.scheduleHydration(appContext) }
     }
 
     val isConnected: Boolean get() = ::link.isInitialized && link.isConnected
@@ -84,6 +90,7 @@ object DisplayHub {
             link.connect(address)
         }
         state.update { it.put("deviceId", address); if (!name.isNullOrBlank()) it.put("name", name) }
+        PhoneAlerts.clearDisconnected(appContext)
         DisplayService.start(appContext)
         broadcastState()
         return already
@@ -107,6 +114,8 @@ object DisplayHub {
         listeners.forEach { it.onLinkDropped() }
         DisplayService.stop(appContext)
         refreshViews()
+        // Not asked for (the user's Disconnect never lands here): tell them on the phone.
+        if (alertSettings.get().optBoolean("disconnectAlert", true)) PhoneAlerts.displayDisconnected(appContext, state.name)
     }
 
     /** A write from the web UI. Refused while a native job owns the panel. */
@@ -246,27 +255,121 @@ object DisplayHub {
         val gif = appContext.assets.open("public/gifs/$filename").use { it.readBytes() }
         val title = gifLabel(filename)
         runNative { t ->
-            val snap = state.snapshot()
-            val ps = PanelState(
-                activeSlot = snap.optInt("activeSlot", 1).takeIf { it in Slots.LIVE } ?: 1,
-                tempAlertActive = snap.optBoolean("tempAlertActive", false),
-                inModalMode = snap.optBoolean("inModalMode", false),
-                width = snap.optInt("width", 64).takeIf { it > 0 } ?: 64,
-                height = snap.optInt("height", 64).takeIf { it > 0 } ?: 64,
-            )
+            val ps = panelState()
             try {
                 SlotPresenter.presentGif(t, ps, gif)
             } finally {
-                // Whatever happened, store where the panel really is (live slot, alert, game).
-                state.update {
-                    it.put("activeSlot", ps.activeSlot).put("tempAlertActive", ps.tempAlertActive).put("inModalMode", ps.inModalMode)
-                }
+                savePanelState(ps) // whatever happened, store where the panel really is
             }
             state.update {
                 it.put("nowPlaying", title).put("nowPlayingKind", "gif").put("nowPlayingPreview", "/gifs/$filename")
                     .put("nowPlayingSource", "Widget").put("powerOn", true)
             }
         }
+    }
+
+    // --- temporary alerts in RAM Slot 3 (phone notifications, drink water) ----------------------
+
+    sealed class PendingAlert {
+        data class Notification(val title: String, val subtitle: String, val style: String) : PendingAlert()
+        object Hydration : PendingAlert()
+    }
+
+    private val alertAssets by lazy {
+        AlertAssets.parse(appContext.assets.open("public/mobile/assets/alerts.json").use { it.readBytes().decodeToString() })
+    }
+    private val pendingAlert = java.util.concurrent.atomic.AtomicReference<PendingAlert?>(null)
+    @Volatile private var alertSeq = 0L
+    @Volatile private var lastAlertAt = 0L
+
+    /** A notification from another app (LoyNotificationListener): apply the user's filters, then show it. */
+    fun onPhoneNotification(pkg: String, appLabel: String, sender: String, style: String) {
+        val n = alertSettings.get().getJSONObject("notify")
+        val apps = n.optJSONArray("apps")
+        val skip = when {
+            !n.optBoolean("enabled") -> "display alerts are off"
+            !n.optBoolean("allApps") && (apps == null || (0 until apps.length()).none { apps.optString(it) == pkg }) -> "app not picked"
+            n.optBoolean("quietEnabled") && AlertSettings.inWindow(n.optString("quietFrom"), n.optString("quietTo")) -> "quiet hours"
+            !link.isConnected -> "display not connected" // never connect just for a notification
+            else -> null
+        }
+        Log.d(TAG, "notification from $pkg: ${skip?.let { "skipped ($it)" } ?: "showing"}")
+        if (skip != null) return
+        queueAlert(PendingAlert.Notification(appLabel, if (n.optBoolean("showSender", true)) sender else "", style))
+    }
+
+    /**
+     * Show an alert soon. Alerts that arrive while one is uploading collapse into the newest one,
+     * so a burst of messages never queues minutes of Bluetooth traffic.
+     */
+    fun queueAlert(alert: PendingAlert) {
+        if (pendingAlert.getAndSet(alert) != null) return // a drain is already scheduled
+        jobs.execute {
+            val next = pendingAlert.getAndSet(null) ?: return@execute
+            // At most one alert every 3 s, so the panel stays readable.
+            val wait = 3000 - (System.currentTimeMillis() - lastAlertAt)
+            if (wait > 0) Thread.sleep(wait)
+            runCatching { showAlert(next) }.onFailure { Log.w(TAG, "alert failed: ${it.message}") }
+            lastAlertAt = System.currentTimeMillis()
+        }
+    }
+
+    private fun showAlert(alert: PendingAlert) {
+        if (!link.isConnected) return
+        val (gif, durationS) = when (alert) {
+            is PendingAlert.Notification -> AlertRenderer.gif(alertAssets, alert.title, alert.subtitle, alert.style) to
+                alertSettings.get().getJSONObject("notify").optInt("durationS", 8).coerceIn(3, 60)
+            PendingAlert.Hydration -> alertAssets.hydrationGif to 12
+        }
+        flashAlert(gif, durationS)
+    }
+
+    /** Port of _flash_temporary_gif: show from RAM Slot 3, switch back after [durationS]. */
+    fun flashAlert(gif: ByteArray, durationS: Int) {
+        val seq = synchronized(this) { ++alertSeq }
+        runNative { t ->
+            val ps = panelState()
+            try {
+                SlotPresenter.flashGif(t, ps, gif)
+            } finally {
+                savePanelState(ps)
+            }
+        }
+        broadcastState(nativeChange = true)
+        watchdog.schedule({ jobs.execute { restoreAfterAlert(seq) } }, durationS.toLong(), TimeUnit.SECONDS)
+    }
+
+    private fun restoreAfterAlert(seq: Long) {
+        if (seq != alertSeq || !link.isConnected) return // a newer alert owns the restore; offline: the app restores on reconnect
+        runCatching {
+            runNative { t ->
+                val ps = panelState()
+                if (!ps.tempAlertActive) return@runNative // the app already showed something else
+                try {
+                    SlotPresenter.endTempAlert(t, ps, restorePrevious = true)
+                } finally {
+                    savePanelState(ps)
+                }
+            }
+        }
+        broadcastState(nativeChange = true)
+    }
+
+    private fun panelState(): PanelState {
+        val snap = state.snapshot()
+        return PanelState(
+            activeSlot = snap.optInt("activeSlot", 1).takeIf { it in Slots.LIVE } ?: 1,
+            tempAlertActive = snap.optBoolean("tempAlertActive", false),
+            inModalMode = snap.optBoolean("inModalMode", false),
+            powerOn = snap.optBoolean("powerOn", true),
+            width = snap.optInt("width", 64).takeIf { it > 0 } ?: 64,
+            height = snap.optInt("height", 64).takeIf { it > 0 } ?: 64,
+        )
+    }
+
+    private fun savePanelState(ps: PanelState) = state.update {
+        it.put("activeSlot", ps.activeSlot).put("tempAlertActive", ps.tempAlertActive)
+            .put("inModalMode", ps.inModalMode).put("powerOn", ps.powerOn)
     }
 
     /** The GIF's display name from the bundled catalogue (same label the app shows). */

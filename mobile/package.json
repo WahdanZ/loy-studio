@@ -23,7 +23,8 @@
     "@capacitor-community/bluetooth-le": "7.3.2",
     "@capacitor/android": "7.6.11",
     "@capacitor/core": "7.6.11",
-    "@capacitor/ios": "7.6.11"
+    "@capacitor/ios": "7.6.11",
+    "@capacitor/local-notifications": "7.0.4"
   },
   "devDependencies": {
     "@capacitor/cli": "7.6.11",

@@ -11,6 +11,7 @@ data class PanelState(
     var activeSlot: Int = 1,
     var tempAlertActive: Boolean = false,
     var inModalMode: Boolean = false,
+    var powerOn: Boolean = true,
     var width: Int = 64,
     var height: Int = 64,
 )
@@ -46,6 +47,27 @@ object SlotPresenter {
         s.activeSlot = slot
         if (alertWasActive) endTempAlert(t, s, restorePrevious = false)
         return slot
+    }
+
+    /**
+     * Show a temporary alert from RAM Slot 3 (port of _flash_temporary_gif in app/server.py). The live
+     * slots are never touched, so ending it is a switch back + deleting Slot 3 ([endTempAlert]).
+     * CLAUDE.md #6: never write RAM over a Flash program, so Slot 3 is cleared first unless it already
+     * holds our RAM alert.
+     */
+    fun flashGif(t: StopAndWaitTransport, s: PanelState, gif: ByteArray) {
+        exitModalMode(t, s)
+        if (!s.powerOn) {
+            t.command(Commands.setPower(true, t.nextSno()))
+            s.powerOn = true
+        }
+        if (!s.tempAlertActive) t.command(Commands.deletePrograms(listOf(Slots.ALERT), t.nextSno()))
+        val frames = Commands.gifProgramFrames(gif, s.width, s.height, programId = Slots.ALERT, startSno = t.nextSno(), showNow = false, dataSave = 1)
+        t.reserveSnos(frames)
+        t.sendFrames(frames)
+        t.command(Commands.dispatchProgram(Slots.ALERT, sno = t.nextSno()))
+        t.command(Commands.pgmPlay(1, (Slots.ALERT - 1) and 0xFF, sno = t.nextSno()))
+        s.tempAlertActive = true
     }
 
     /** Leave a built-in game/modal mode before showing a program (best effort). */

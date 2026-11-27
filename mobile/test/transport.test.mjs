@@ -380,3 +380,16 @@ test('CapacitorBleAdapter: denied permission gets a Settings hint; init can be r
   assert.equal((await adapter.scan({ timeoutMs: 1 })).length, 2);
   assert.equal(calls, 2);
 });
+
+test('CapacitorBleAdapter: a panel whose name only arrives in a later report is still found', async () => {
+  const ble = fakeBleClient();
+  ble.requestLEScan = async (opts, cb) => {
+    assert.equal(opts.allowDuplicates, true);
+    cb({ device: { deviceId: 'P' }, rssi: -61 }); // advertisement without the name yet
+    cb({ device: { deviceId: 'P' }, localName: 'YS6200000000L', rssi: -60 }); // scan response
+    cb({ device: { deviceId: 'P' }, rssi: -58 }); // later report without the name: keep it
+    cb({ device: { deviceId: 'Q' }, rssi: -40 }); // never named: not a panel
+  };
+  const found = await new CapacitorBleAdapter(ble).scan({ timeoutMs: 1 });
+  assert.deepEqual(found, [{ deviceId: 'P', name: 'YS6200000000L', rssi: -58 }]);
+});

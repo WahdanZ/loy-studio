@@ -10,9 +10,9 @@ iPhone / Android app that talks to the panel directly over BLE, with no Mac serv
 | 2. Local `/api` layer so the unchanged `app/static/` UI runs with no server | ✅ core features (see below) |
 | 3. Capacitor iOS shell | ✅ runs in the iOS Simulator and on iPhone; real-panel test pending |
 | 4a. Capacitor Android shell | ✅ runs on the Android 14 emulator (UI, Simulator, BLE permission + scan); real-panel test pending |
-| 4b-1. Kotlin service: native protocol core + foreground service that holds the link | ✅ tested on the emulator (no panel there); real-panel test pending |
-| 4b-2. Home-screen widget | ✅ on the emulator, including with the app closed (no panel there); real-panel test pending |
-| 4b-3. Phone notifications → panel, app alerts | ⏳ |
+| 4b-1. Kotlin service: native protocol core + foreground service that holds the link | ✅ on a real panel (Galaxy A17, Android 16) |
+| 4b-2. Home-screen widget | ✅ on the emulator, including with the app closed; notification buttons on a real panel |
+| 4b-3. Phone alerts: notifications → panel (Android), drink water (Android + iPhone), disconnect alert | ✅ panel alerts and reminders on a real panel; the notification listener on the emulator |
 | 4c. Web Bluetooth PWA | ⏳ |
 
 ## How it works
@@ -132,6 +132,11 @@ LoyDisplayPlugin ───────────────►  DisplayHub: o
 - **Slots stay consistent** (CLAUDE.md #3). The UI hands its live slot to the service when it releases the session and takes the service's slot when it acquires one, so an upload always goes to the hidden slot even if a native job switched slots while the app was closed.
 - **The link stays up when the app closes.** The page's `pagehide` no longer disconnects on Android. Disconnect from the app, or from the notification's **Disconnect** button. On launch, the app takes over a link the service still holds.
 - **Home-screen widget** (`display/LoyWidgetProvider.kt`, 4×2): shows the panel and what it plays, with **Coding / ON AIR / Focus / Break**, screen on/off and brightness −/+. Each button starts `DisplayService`, so it works with the app closed: it reconnects to the last panel, then shows the bundled GIF through the same slot rules as the app (`protocol/SlotPresenter.kt`: hidden slot, dispatch + `pgm_play`, end a Slot 3 alert, leave a game). An open app updates at once (`server.applyNativeState`). Errors show on the widget in one line.
+- **Phone alerts** (Device tab → **Phone alerts**, `phoneAlerts.js`):
+  - *Notifications on the display* (Android only: iOS lets no app read other apps' notifications). Turn on Notification access for LOY Studio, then pick apps (messaging and call apps are on by default). `LoyNotificationListener` sends only the app name and the sender, never the message, and only while the display is already connected. The alert is drawn exactly like the Mac's (`AlertRenderer.kt`, golden-tested against `render_notification_frames`), shown from RAM Slot 3, and the panel switches back after the chosen time (`SlotPresenter.flashGif` / `endTempAlert`, the Mac's `_flash_temporary_gif` rules). Quiet hours, and a burst of notifications collapses into the newest one.
+  - *Drink-water reminders*: Android posts the reminder and shows the Mac's water screen on the display; iPhone schedules local notifications. The Home tab's **Drink Water** button now works on phones (`/api/hydration_now`).
+  - *Display disconnected* (Android): a phone notification with **Reconnect** when the link drops without you asking.
+  - `mobile/assets/alerts.json` (font, style backgrounds, hydration GIF) comes from `tools/gen_mobile_assets.py`; CI checks it is current.
 - **Kotlin protocol core:** `android/app/src/main/java/.../protocol/` (framing, commands, decoder, stop-and-wait). It is byte-checked against the same Python fixtures as the JS port:
   ```bash
   cd mobile/android && ./gradlew testDebugUnitTest

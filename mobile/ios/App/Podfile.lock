@@ -4,11 +4,14 @@ PODS:
   - CapacitorCommunityBluetoothLe (7.3.2):
     - Capacitor
   - CapacitorCordova (7.6.11)
+  - CapacitorLocalNotifications (7.0.4):
+    - Capacitor
 
 DEPENDENCIES:
   - "Capacitor (from `../../node_modules/@capacitor/ios`)"
   - "CapacitorCommunityBluetoothLe (from `../../node_modules/@capacitor-community/bluetooth-le`)"
   - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorLocalNotifications (from `../../node_modules/@capacitor/local-notifications`)"
 
 EXTERNAL SOURCES:
   Capacitor:
@@ -17,12 +20,15 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/@capacitor-community/bluetooth-le"
   CapacitorCordova:
     :path: "../../node_modules/@capacitor/ios"
+  CapacitorLocalNotifications:
+    :path: "../../node_modules/@capacitor/local-notifications"
 
 SPEC CHECKSUMS:
   Capacitor: c9e5351be957c92c9419427dd64c3b16bc154e5b
   CapacitorCommunityBluetoothLe: 12976c4f4cf89c78ac3a9ee0e0f4a29424bb71ad
   CapacitorCordova: 80bf3c6082e7a03b1dbbef63ffe2b33534a07581
+  CapacitorLocalNotifications: bee1a73de1eb03203a96a041e392aef17e2f8cb5
 
-PODFILE CHECKSUM: 02eb4f5049769e0eae279d642e84f82d501eb0e0
+PODFILE CHECKSUM: 46f53ce3a29a97b5d26cd90299358d5bb3728b97
 
 COCOAPODS: 1.12.1

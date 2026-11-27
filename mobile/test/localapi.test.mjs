@@ -391,3 +391,61 @@ test('isLocalSocket: matches ws://<host>/ws for http and capacitor pages, nothin
   assert.ok(!isLocalSocket(cap, 'ws://localhost/other'));
   assert.ok(!isLocalSocket(page('http://127.0.0.1:18431/'), 'ws://127.0.0.1:9999/ws'));
 });
+
+// --- temporary alerts in RAM Slot 3 (port of _flash_temporary_gif) ---------------------------
+
+const alertAssets = readJson('../assets/alerts.json');
+
+test('Drink Water: RAM Slot 3 alert, then back to the live slot and Slot 3 deleted', async () => {
+  const { server, storage } = makeServer({ platform: { alertAssets } });
+  await call(server, 'POST', '/api/connect', { mock: true, name: 'YS-SIM' });
+  const t = server.state.transport;
+  await call(server, 'POST', '/api/send_text', { text: 'live' }); // Slot 2 visible
+  await call(server, 'POST', '/api/control', { action: 'power', on: false });
+  const mark = t.sentFrames.length;
+
+  const res = await call(server, 'POST', '/api/hydration_now', { duration_s: 1 });
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  const shown = t.sentFrames.slice(mark).map((f) => tlvs(f).tlvs[0][0]);
+  assert.deepEqual(shown.slice(0, 2), [TLV.POWER, TLV.DELETE], 'screen on, then clear Slot 3 (never RAM over Flash)');
+  assert.deepEqual(shown.slice(-2), [TLV.DISPATCH, TLV.PGM_PLAY]);
+  const sw = lastSwitch(t);
+  assert.deepEqual([sw.dispatchSlot, sw.playModel, sw.playIndex], [3, 1, 2]);
+  // The upload is the Mac's own hydration GIF, saved to RAM (data_save=1 -> DATA_SAVE value 0).
+  const upload = t.sentFrames.slice(mark + 2, -2);
+  assert.equal(findTlv(upload[0], TLV.DATA_SAVE)[0], 0);
+  assert.equal(server.state.tempAlertActive, true);
+  assert.equal(server.state.powerOn, true);
+  assert.equal(storage.get('display_state').temp_alert_active, true);
+
+  await new Promise((r) => setTimeout(r, 1200));
+  const restore = t.sentFrames.slice(-3).map((f) => tlvs(f).tlvs[0][0]);
+  assert.deepEqual(restore, [TLV.DISPATCH, TLV.PGM_PLAY, TLV.DELETE], 'switch back first, then delete Slot 3');
+  assert.equal(findTlv(t.sentFrames.at(-3), TLV.DISPATCH)[1] + 1, 2);
+  assert.equal(server.state.tempAlertActive, false);
+});
+
+test('an upload during an alert ends it, and the old restore timer does nothing later', async () => {
+  const { server } = makeServer({ platform: { alertAssets } });
+  await call(server, 'POST', '/api/connect', { mock: true, name: 'YS-SIM' });
+  const t = server.state.transport;
+  await call(server, 'POST', '/api/hydration_now', { duration_s: 1 });
+  const up = await call(server, 'POST', '/api/send_text', { text: 'new' });
+  assert.equal(server.state.tempAlertActive, false);
+  const count = t.sentFrames.length;
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(t.sentFrames.length, count, 'no late restore over the new upload');
+  assert.equal(server.state.activeSlot, up.json.slot);
+});
+
+test('a game launched during an alert keeps its blank screen (pending restore cancelled)', async () => {
+  const { server } = makeServer({ platform: { alertAssets } });
+  await call(server, 'POST', '/api/connect', { mock: true, name: 'YS-SIM' });
+  const t = server.state.transport;
+  await call(server, 'POST', '/api/hydration_now', { duration_s: 1 });
+  await call(server, 'POST', '/api/control', { action: 'game_launch', game_id: 0 });
+  const count = t.sentFrames.length;
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(t.sentFrames.length, count);
+  assert.equal(server.state.tempAlertActive, true);
+});

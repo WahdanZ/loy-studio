@@ -97,9 +97,10 @@ async function adoptNativeLink(server, session) {
 }
 
 export async function startLocalApp({ BleClient = null, LoyDisplay = null, appVersion = 'mobile' } = {}) {
-  const [catalog, hwClockBg] = await Promise.all([
+  const [catalog, hwClockBg, alertAssets] = await Promise.all([
     fetchJson('/mobile/assets/catalog.json'),
     fetchJson('/mobile/assets/hw_clock_bg.json'),
+    fetchJson('/mobile/assets/alerts.json'),
   ]);
   const ble = blePlatform(BleClient, LoyDisplay);
   const server = createLocalServer({
@@ -109,6 +110,7 @@ export async function startLocalApp({ BleClient = null, LoyDisplay = null, appVe
       appVersion,
       catalog,
       hwClockBg,
+      alertAssets,
       scan: ble.scan,
       createAdapter: ble.createAdapter,
       session: ble.session,

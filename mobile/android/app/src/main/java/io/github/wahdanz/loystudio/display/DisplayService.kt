@@ -54,6 +54,7 @@ class DisplayService : Service() {
                 DisplayHub.action("Sending $label…") { DisplayHub.presentBundledGif(gif) }
             }
             ACTION_DISCONNECT -> job { DisplayHub.disconnect(fromNative = true) }
+            ACTION_RECONNECT -> job { DisplayHub.action("Reconnecting…") {} }
         }
         if (!DisplayHub.isConnected && intent?.action == null) stopSelf()
         // Not sticky: after a process kill the BLE link is gone; the user reconnects from the app.
@@ -79,6 +80,7 @@ class DisplayService : Service() {
         const val ACTION_SCREEN_ON = "io.github.wahdanz.loystudio.SCREEN_ON"
         const val ACTION_SCREEN_OFF = "io.github.wahdanz.loystudio.SCREEN_OFF"
         const val ACTION_DISCONNECT = "io.github.wahdanz.loystudio.DISCONNECT"
+        const val ACTION_RECONNECT = "io.github.wahdanz.loystudio.RECONNECT"
         const val ACTION_TOGGLE_POWER = "io.github.wahdanz.loystudio.TOGGLE_POWER"
         const val ACTION_BRIGHTNESS = "io.github.wahdanz.loystudio.BRIGHTNESS"
         const val ACTION_MODE = "io.github.wahdanz.loystudio.MODE"

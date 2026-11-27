@@ -93,4 +93,35 @@ class SlotPresenterTest {
         assertEquals(golden.getJSONObject("game_left").getString("hex"), Commands.gameAction(Commands.GAME_LEFT).toHex())
         assertEquals(golden.getJSONObject("game_start_unack").getString("hex"), Commands.gameAction(Commands.GAME_START, unack = true).toHex())
     }
+
+    @Test
+    fun alertGoesToRamSlot3AndEndsWithoutTouchingTheLiveSlots() {
+        val (link, t) = setup()
+        val s = PanelState(activeSlot = 2, powerOn = false)
+        SlotPresenter.flashGif(t, s, gif)
+        assertEquals(true, s.tempAlertActive)
+        assertEquals(true, s.powerOn)
+        val tagsShown = tags(link)
+        // Screen on, clear Slot 3 (never RAM over Flash), upload, then switch to Slot 3 (list position 2).
+        assertEquals(Tlv.POWER, tagsShown[0])
+        assertEquals(Tlv.DELETE, tagsShown[1])
+        val upload = Commands.gifProgramFrames(gif, 64, 64, programId = Slots.ALERT, startSno = link.frames[2].sno, showNow = false, dataSave = 1)
+        assertEquals(concat(upload).toHex(), concat(link.frames.subList(2, 2 + upload.size).map { it.raw }).toHex())
+        val (pTag, pVal) = firstTlv(link.frames.last())
+        assertEquals(Tlv.PGM_PLAY, pTag)
+        assertEquals(listOf(1, 2), listOf(pVal.u8(0), pVal.u8(1)))
+        assertEquals(2, s.activeSlot)
+
+        // A second alert while the first shows: RAM over RAM, no delete in front.
+        val before = link.frames.size
+        SlotPresenter.flashGif(t, s, gif)
+        assertEquals(Tlv.COVER_PRO, firstTlv(link.frames[before]).first)
+
+        // Ending it: back to live Slot 2 first, then delete Slot 3.
+        val mark = link.frames.size
+        SlotPresenter.endTempAlert(t, s, restorePrevious = true)
+        assertEquals(listOf(Tlv.DISPATCH, Tlv.PGM_PLAY, Tlv.DELETE), tags(link).drop(mark))
+        assertEquals(1, firstTlv(link.frames[mark]).second.u8(1)) // Slot 2 (0-based id 1)
+        assertFalse(s.tempAlertActive)
+    }
 }
