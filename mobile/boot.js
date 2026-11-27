@@ -93,6 +93,7 @@ async function adoptNativeLink(server, session) {
   const body = { address: st.deviceId, name: st.name || st.deviceId };
   const res = await server.request('POST', '/api/connect', JSON.stringify(body));
   console.info(`[LOY] adopted the service's link to ${body.name}: HTTP ${res.status}`);
+  if (res.status === 200) server.applyNativeState(st); // e.g. a mode picked on the widget while closed
 }
 
 export async function startLocalApp({ BleClient = null, LoyDisplay = null, appVersion = 'mobile' } = {}) {
@@ -130,7 +131,13 @@ export async function startLocalApp({ BleClient = null, LoyDisplay = null, appVe
     s.onerror = () => reject(new Error(`Could not load ${APP_SCRIPT}`));
     document.body.appendChild(s);
   });
-  if (ble.session) adoptNativeLink(server, ble.session).catch((err) => console.warn('[LOY] could not adopt the link:', err));
+  if (ble.session) {
+    // The widget or a notification button changed the panel while the app is open: show it now.
+    LoyDisplay.addListener('state', (ns) => {
+      if (ns && ns.nativeChange) server.applyNativeState(ns);
+    });
+    adoptNativeLink(server, ble.session).catch((err) => console.warn('[LOY] could not adopt the link:', err));
+  }
   return server;
 }
 

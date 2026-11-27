@@ -20,7 +20,8 @@ import io.github.wahdanz.loystudio.R
 /**
  * Foreground service that keeps the panel connected while the app is in the background or closed
  * (the link itself lives in [DisplayHub]). Its notification shows the panel and what it plays, with
- * Screen on/off and Disconnect buttons that run as native jobs.
+ * Screen on/off and Disconnect buttons. Home-screen widget buttons (LoyWidgetProvider) start it too,
+ * so they work with the app closed: it reconnects to the last panel first if needed.
  */
 class DisplayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -37,8 +38,21 @@ class DisplayService : Service() {
             return START_NOT_STICKY
         }
         when (intent?.action) {
-            ACTION_SCREEN_ON -> job { DisplayHub.setPower(true) }
-            ACTION_SCREEN_OFF -> job { DisplayHub.setPower(false) }
+            ACTION_SCREEN_ON -> job { DisplayHub.action("Screen on…") { DisplayHub.setPower(true) } }
+            ACTION_SCREEN_OFF -> job { DisplayHub.action("Screen off…") { DisplayHub.setPower(false) } }
+            ACTION_TOGGLE_POWER -> job {
+                val on = !DisplayHub.state.powerOn
+                DisplayHub.action(if (on) "Screen on…" else "Screen off…") { DisplayHub.setPower(on) }
+            }
+            ACTION_BRIGHTNESS -> job {
+                val delta = intent.getIntExtra(EXTRA_DELTA, 0)
+                DisplayHub.action("Brightness…") { DisplayHub.setBrightness(DisplayHub.state.brightness + delta) }
+            }
+            ACTION_MODE -> job {
+                val gif = intent.getStringExtra(EXTRA_GIF) ?: return@job
+                val label = intent.getStringExtra(EXTRA_LABEL) ?: "mode"
+                DisplayHub.action("Sending $label…") { DisplayHub.presentBundledGif(gif) }
+            }
             ACTION_DISCONNECT -> job { DisplayHub.disconnect(fromNative = true) }
         }
         if (!DisplayHub.isConnected && intent?.action == null) stopSelf()
@@ -51,7 +65,7 @@ class DisplayService : Service() {
             try {
                 block()
             } catch (e: Exception) {
-                Log.w(TAG, "notification action failed: ${e.message}")
+                Log.w(TAG, "widget/notification action failed: ${e.message}")
             } finally {
                 if (!DisplayHub.isConnected) stop(this)
             }
@@ -65,6 +79,12 @@ class DisplayService : Service() {
         const val ACTION_SCREEN_ON = "io.github.wahdanz.loystudio.SCREEN_ON"
         const val ACTION_SCREEN_OFF = "io.github.wahdanz.loystudio.SCREEN_OFF"
         const val ACTION_DISCONNECT = "io.github.wahdanz.loystudio.DISCONNECT"
+        const val ACTION_TOGGLE_POWER = "io.github.wahdanz.loystudio.TOGGLE_POWER"
+        const val ACTION_BRIGHTNESS = "io.github.wahdanz.loystudio.BRIGHTNESS"
+        const val ACTION_MODE = "io.github.wahdanz.loystudio.MODE"
+        const val EXTRA_DELTA = "delta"
+        const val EXTRA_GIF = "gif"
+        const val EXTRA_LABEL = "label"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, DisplayService::class.java))
@@ -111,6 +131,7 @@ class DisplayService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val text = when {
+                DisplayHub.busy != null -> DisplayHub.busy!!
                 !connected -> "Connecting…"
                 !state.powerOn -> "Screen off"
                 else -> state.nowPlaying?.let { "Now: $it" } ?: "Connected"

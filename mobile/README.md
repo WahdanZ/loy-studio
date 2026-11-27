@@ -11,7 +11,7 @@ iPhone / Android app that talks to the panel directly over BLE, with no Mac serv
 | 3. Capacitor iOS shell | ✅ runs in the iOS Simulator and on iPhone; real-panel test pending |
 | 4a. Capacitor Android shell | ✅ runs on the Android 14 emulator (UI, Simulator, BLE permission + scan); real-panel test pending |
 | 4b-1. Kotlin service: native protocol core + foreground service that holds the link | ✅ tested on the emulator (no panel there); real-panel test pending |
-| 4b-2. Home-screen widget | ⏳ |
+| 4b-2. Home-screen widget | ✅ on the emulator, including with the app closed (no panel there); real-panel test pending |
 | 4b-3. Phone notifications → panel, app alerts | ⏳ |
 | 4c. Web Bluetooth PWA | ⏳ |
 
@@ -131,6 +131,7 @@ LoyDisplayPlugin ───────────────►  DisplayHub: o
 - **One session at a time.** Every locked operation in `localapi/server.js` holds the native session, and native jobs wait for it, so frames never interleave mid-upload. A UI session that stops writing for 30 s (outside a plugin call) is released, so a frozen web view never blocks the widget.
 - **Slots stay consistent** (CLAUDE.md #3). The UI hands its live slot to the service when it releases the session and takes the service's slot when it acquires one, so an upload always goes to the hidden slot even if a native job switched slots while the app was closed.
 - **The link stays up when the app closes.** The page's `pagehide` no longer disconnects on Android. Disconnect from the app, or from the notification's **Disconnect** button. On launch, the app takes over a link the service still holds.
+- **Home-screen widget** (`display/LoyWidgetProvider.kt`, 4×2): shows the panel and what it plays, with **Coding / ON AIR / Focus / Break**, screen on/off and brightness −/+. Each button starts `DisplayService`, so it works with the app closed: it reconnects to the last panel, then shows the bundled GIF through the same slot rules as the app (`protocol/SlotPresenter.kt`: hidden slot, dispatch + `pgm_play`, end a Slot 3 alert, leave a game). An open app updates at once (`server.applyNativeState`). Errors show on the widget in one line.
 - **Kotlin protocol core:** `android/app/src/main/java/.../protocol/` (framing, commands, decoder, stop-and-wait). It is byte-checked against the same Python fixtures as the JS port:
   ```bash
   cd mobile/android && ./gradlew testDebugUnitTest

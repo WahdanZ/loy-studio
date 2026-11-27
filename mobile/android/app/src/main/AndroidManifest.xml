@@ -31,6 +31,19 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Home-screen widget: modes, screen on/off, brightness (actions run in DisplayService). -->
+        <receiver
+            android:name=".display.LoyWidgetProvider"
+            android:exported="false"
+            android:label="LOY Studio">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/loy_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

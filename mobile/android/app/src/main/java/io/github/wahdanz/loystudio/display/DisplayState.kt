@@ -7,7 +7,8 @@ import org.json.JSONObject
  * What the panel is showing, shared by the web UI and native jobs and kept across restarts.
  *
  * Keys (JSON): deviceId, name, width, height, activeSlot (1|2, the live slot: CLAUDE.md #3),
- * tempAlertActive, powerOn, brightness, nowPlaying (title shown in the notification/widget).
+ * tempAlertActive, inModalMode, powerOn, brightness, nowPlaying* (title/kind/preview/source shown in
+ * the notification, the widget and the app), lastError (last failed widget action).
  * The web UI pushes its copy when it releases the session; native jobs update it directly.
  */
 class DisplayState(context: Context) {
@@ -31,8 +32,12 @@ class DisplayState(context: Context) {
     val name: String? get() = snapshot().optString("name").ifBlank { null }
     val nowPlaying: String? get() = snapshot().optString("nowPlaying").ifBlank { null }
     val powerOn: Boolean get() = snapshot().optBoolean("powerOn", true)
+    val brightness: Int get() = snapshot().optInt("brightness", 12)
 
     companion object {
-        val KEYS = listOf("name", "width", "height", "activeSlot", "tempAlertActive", "powerOn", "brightness", "nowPlaying")
+        val KEYS = listOf(
+            "name", "width", "height", "activeSlot", "tempAlertActive", "inModalMode", "powerOn", "brightness",
+            "nowPlaying", "nowPlayingKind", "nowPlayingPreview", "nowPlayingSource",
+        )
     }
 }

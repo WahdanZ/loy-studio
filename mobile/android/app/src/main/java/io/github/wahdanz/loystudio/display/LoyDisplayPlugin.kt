@@ -122,7 +122,7 @@ class LoyDisplayPlugin : Plugin(), DisplayHub.Listener {
         call.getObject("state")?.let { DisplayHub.state.mergeFromJs(it) }
         DisplayHub.releaseJs(id)
         if (jsSession == id) jsSession = 0L
-        DisplayService.refresh(context)
+        DisplayHub.refreshViews() // notification + home-screen widgets
         call.resolve()
     }
 
@@ -130,7 +130,7 @@ class LoyDisplayPlugin : Plugin(), DisplayHub.Listener {
     @PluginMethod
     fun publishState(call: PluginCall) {
         call.getObject("state")?.let { DisplayHub.state.mergeFromJs(it) }
-        DisplayService.refresh(context)
+        DisplayHub.refreshViews() // notification + home-screen widgets
         call.resolve()
     }
 

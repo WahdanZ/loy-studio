@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LOY Studio home-screen widget (4x2). Buttons run in DisplayService, so they work with the app closed. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:id="@+id/widget_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_dot"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="●"
+            android:textColor="#FF64748B"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="LOY Studio"
+                android:textColor="#FFF1F5F9"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Not connected"
+                android:textColor="#FF94A3B8"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_power"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_tile"
+            android:contentDescription="Screen on or off"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_power" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/widget_mode_0" style="@style/LoyWidgetTile" android:layout_marginEnd="6dp" android:text="💻&#10;Coding" />
+        <TextView android:id="@+id/widget_mode_1" style="@style/LoyWidgetTile" android:layout_marginEnd="6dp" android:text="🔴&#10;ON AIR" />
+        <TextView android:id="@+id/widget_mode_2" style="@style/LoyWidgetTile" android:layout_marginEnd="6dp" android:text="🎯&#10;Focus" />
+        <TextView android:id="@+id/widget_mode_3" style="@style/LoyWidgetTile" android:text="☕&#10;Break" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_dimmer"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_tile"
+            android:contentDescription="Dimmer"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="#FFF1F5F9"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/widget_brightness"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="☀ 12 / 15"
+            android:textColor="#FFCBD5E1"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_brighter"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_tile"
+            android:contentDescription="Brighter"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#FFF1F5F9"
+            android:textSize="18sp" />
+    </LinearLayout>
+</LinearLayout>

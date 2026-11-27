@@ -52,6 +52,7 @@ object Tlv {
     const val PRO_PROP = 28
     const val RECT_POS = 29
     const val ROTATE = 47
+    const val GAME = 48
     const val PGM_PLAY = 54
     const val MIRROR = 58
 }
@@ -296,6 +297,14 @@ object Commands {
         idsPro?.forEach { body.add((it - 1) and 0xFF) }
         return buildFrame(encodeTlv(Tlv.PGM_PLAY, bytesOf(*body.toIntArray())), sno, CMD_TYPE_SET)
     }
+
+    /** Built-in game key (TLV 0x30). EXIT (101) leaves a game / built-in modal mode. */
+    const val GAME_EXIT = 101
+    const val GAME_LEFT = 37
+    const val GAME_START = 115
+
+    fun gameAction(code: Int, sno: Int = 1, unack: Boolean = false): ByteArray =
+        buildFrame(encodeTlv(Tlv.GAME, bytesOf(code)), sno, CMD_TYPE_SET, if (unack) 0x81 else FLAG_DEFAULT)
 
     // --- graphic programs (module a829 ce/re/R/de) -------------------------------------------
 

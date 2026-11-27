@@ -191,3 +191,51 @@ test('the native session is released even when the operation fails', async () =>
   assert.equal(res.status >= 400, true);
   assert.equal(plugin.holder, null);
 });
+
+test('a mode picked on the widget shows in the open app, and the next upload uses the other slot', async () => {
+  const plugin = fakeLoyDisplay();
+  const server = androidServer(plugin);
+  await call(server, 'POST', '/api/connect', { address: 'AA:BB', name: 'YS2214L' });
+  const events = [];
+  server.subscribe((event, data) => events.push([event, data]));
+  assert.equal((await call(server, 'POST', '/api/send_text', { text: 'a' })).json.slot, 2);
+
+  // The widget showed Coding in Slot 1 (DisplayHub.presentBundledGif), stored it, and broadcast its state.
+  plugin.nativeState.activeSlot = 1;
+  server.applyNativeState({
+    connected: true, nativeChange: true, activeSlot: 1, tempAlertActive: false, inModalMode: false,
+    powerOn: true, brightness: 7, nowPlaying: 'Coding', nowPlayingKind: 'gif',
+    nowPlayingPreview: '/gifs/10_mode_coding.gif', nowPlayingSource: 'Widget',
+  });
+  assert.equal(server.state.activeSlot, 1);
+  assert.equal(server.state.brightness, 7);
+  assert.equal(server.state.nowPlaying.title, 'Coding');
+  assert.equal(server.state.nowPlaying.preview_url, '/gifs/10_mode_coding.gif');
+  assert.equal(server.state.nowPlaying.source, 'Widget');
+  assert.ok(events.some(([e, d]) => e === 'status_update' && d.now_playing && d.now_playing.title === 'Coding'));
+
+  const next = await call(server, 'POST', '/api/send_text', { text: 'b' });
+  assert.equal(next.json.slot, 2, 'the widget made Slot 1 live, so the app uploads to Slot 2');
+});
+
+test('the snapshot sent to the native side carries what the widget needs', async () => {
+  const plugin = fakeLoyDisplay();
+  const server = androidServer(plugin);
+  await call(server, 'POST', '/api/connect', { address: 'AA:BB', name: 'YS2214L' });
+  await call(server, 'POST', '/api/send_text', { text: 'hello' });
+  const snap = plugin.log.filter((l) => l[0] === 'release').at(-1)[1];
+  for (const key of ['name', 'activeSlot', 'tempAlertActive', 'inModalMode', 'powerOn', 'brightness', 'nowPlaying', 'nowPlayingKind', 'nowPlayingPreview', 'nowPlayingSource']) {
+    assert.ok(key in snap, `missing ${key}`);
+  }
+  assert.ok(!snap.nowPlayingPreview.startsWith('data:'), 'no big data: previews over the bridge');
+});
+
+test('native state never touches the simulator', async () => {
+  const plugin = fakeLoyDisplay();
+  const server = androidServer(plugin);
+  await call(server, 'POST', '/api/connect', { mock: true, name: 'YS-SIM' });
+  const before = server.state.activeSlot;
+  server.applyNativeState({ activeSlot: before === 1 ? 2 : 1, nowPlaying: 'Coding', nowPlayingSource: 'Widget' });
+  assert.equal(server.state.activeSlot, before);
+  assert.notEqual(server.state.nowPlaying.title, 'Coding');
+});

@@ -282,9 +282,14 @@ export function nativeSnapshot(state) {
     height: state.height,
     activeSlot: state.activeSlot,
     tempAlertActive: state.tempAlertActive,
+    inModalMode: state.inModalMode,
     powerOn: state.powerOn,
     brightness: state.brightness,
     nowPlaying: (state.nowPlaying && state.nowPlaying.title) || '',
+    nowPlayingKind: (state.nowPlaying && state.nowPlaying.kind) || '',
+    // data: previews are big and only the app can show them; the widget matches /gifs/ paths.
+    nowPlayingPreview: state.nowPlaying && !String(state.nowPlaying.preview_url || '').startsWith('data:') ? state.nowPlaying.preview_url || '' : '',
+    nowPlayingSource: (state.nowPlaying && state.nowPlaying.source) || '',
   };
 }
 
@@ -1066,6 +1071,30 @@ export function createLocalServer({ storage = memoryStorage(), platform }) {
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    /**
+     * A native job (home-screen widget, notification button) changed the panel: show it in the UI.
+     * `ns` is the native DisplayState (DisplayState.kt keys). Only applied to a real BLE link.
+     */
+    applyNativeState(ns) {
+      if (!ns || state.mode !== 'ble') return;
+      if (LIVE_SLOTS.includes(ns.activeSlot)) {
+        state.activeSlot = ns.activeSlot;
+        state.tempAlertActive = Boolean(ns.tempAlertActive);
+        state.inModalMode = Boolean(ns.inModalMode);
+        state.saveDisplayState();
+      }
+      if (typeof ns.powerOn === 'boolean') state.powerOn = ns.powerOn;
+      if (Number.isInteger(ns.brightness)) state.brightness = ns.brightness;
+      if (ns.nowPlaying && ns.nowPlayingSource === 'Widget' && ns.nowPlaying !== state.nowPlaying.title) {
+        state.setNowPlaying(ns.nowPlayingKind || 'gif', ns.nowPlaying, {
+          subtitle: '64×64 Animated Mode · via Widget',
+          previewUrl: ns.nowPlayingPreview || '',
+          source: 'Widget',
+        });
+      } else {
+        emit('status_update', state.status());
+      }
     },
     /** Graceful BLE disconnect, e.g. when the app goes to the background (CLAUDE.md #5). */
     async shutdown() {

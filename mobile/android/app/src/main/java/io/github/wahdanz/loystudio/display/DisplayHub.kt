@@ -3,6 +3,9 @@ package io.github.wahdanz.loystudio.display
 import android.content.Context
 import android.util.Log
 import io.github.wahdanz.loystudio.protocol.Commands
+import io.github.wahdanz.loystudio.protocol.PanelState
+import io.github.wahdanz.loystudio.protocol.SlotPresenter
+import io.github.wahdanz.loystudio.protocol.Slots
 import io.github.wahdanz.loystudio.protocol.StopAndWaitTransport
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
@@ -63,6 +66,8 @@ object DisplayHub {
         link = GattLink(appContext, ::onNotify, ::onDropped)
         transport = StopAndWaitTransport(link)
         watchdog.scheduleWithFixedDelay(::expireStaleJsSession, 5, 5, TimeUnit.SECONDS)
+        // Widgets can still show their empty starting layout after an update or a force stop.
+        runCatching { LoyWidgetProvider.updateAll(appContext) }
     }
 
     val isConnected: Boolean get() = ::link.isInitialized && link.isConnected
@@ -101,6 +106,7 @@ object DisplayHub {
         transport.failPending(IllegalStateException("BLE link dropped"))
         listeners.forEach { it.onLinkDropped() }
         DisplayService.stop(appContext)
+        refreshViews()
     }
 
     /** A write from the web UI. Refused while a native job owns the panel. */
@@ -170,11 +176,54 @@ object DisplayHub {
         } finally {
             synchronized(this) { holder = Holder.NONE }
             session.release()
-            broadcastState()
         }
     }
 
-    // --- native actions ------------------------------------------------------------------------
+    // --- native actions (notification buttons, widget) ------------------------------------------
+
+    /** What a native job is doing right now (shown on the widget); null when idle. */
+    @Volatile var busy: String? = null
+        private set
+
+    /** Reconnect to the last panel when the app is closed and a widget button is tapped. */
+    fun ensureConnected() {
+        if (link.isConnected) return
+        val snap = state.snapshot()
+        val id = snap.optString("deviceId").ifBlank { null }
+            ?: throw IllegalStateException("Open LOY Studio and connect your display first.")
+        busy = "Connecting…"
+        refreshViews()
+        connect(id, snap.optString("name").ifBlank { null })
+    }
+
+    /** Run a widget/notification action: connect if needed, report progress and errors on the widget. */
+    fun action(label: String, block: () -> Unit) {
+        try {
+            ensureConnected()
+            busy = label
+            refreshViews()
+            block()
+            state.update { it.remove("lastError") }
+        } catch (e: Exception) {
+            Log.w(TAG, "$label failed: ${e.message}")
+            state.update { it.put("lastError", friendlyError(e)) }
+            throw e
+        } finally {
+            busy = null
+            broadcastState(nativeChange = true)
+        }
+    }
+
+    /** One short line for the widget. */
+    private fun friendlyError(e: Exception): String {
+        val m = e.message ?: return "Something went wrong. Try again."
+        return when {
+            m.contains("not found", ignoreCase = true) -> "Display not found. Is it on, and closed in LOY on the Mac?"
+            m.contains("turned off", ignoreCase = true) -> "Bluetooth is off. Turn it on, then tap again."
+            m.contains("busy", ignoreCase = true) -> "Display busy. Tap again in a moment."
+            else -> m
+        }
+    }
 
     fun setPower(on: Boolean) {
         runNative { t ->
@@ -183,10 +232,59 @@ object DisplayHub {
         }
     }
 
-    fun broadcastState() {
-        val s = statusJson()
+    fun setBrightness(level: Int) {
+        val lvl = level.coerceIn(1, 15)
+        runNative { t ->
+            t.command(Commands.setBrightness(lvl, t.nextSno()))
+            state.update { it.put("brightness", lvl) }
+        }
+    }
+
+    /** Show a bundled GIF (www/gifs, shipped in the APK) through the slot rules (CLAUDE.md #3). */
+    fun presentBundledGif(filename: String) {
+        require(Regex("^[A-Za-z0-9_\\-]+\\.gif$").matches(filename)) { "Bad GIF name" }
+        val gif = appContext.assets.open("public/gifs/$filename").use { it.readBytes() }
+        val title = gifLabel(filename)
+        runNative { t ->
+            val snap = state.snapshot()
+            val ps = PanelState(
+                activeSlot = snap.optInt("activeSlot", 1).takeIf { it in Slots.LIVE } ?: 1,
+                tempAlertActive = snap.optBoolean("tempAlertActive", false),
+                inModalMode = snap.optBoolean("inModalMode", false),
+                width = snap.optInt("width", 64).takeIf { it > 0 } ?: 64,
+                height = snap.optInt("height", 64).takeIf { it > 0 } ?: 64,
+            )
+            try {
+                SlotPresenter.presentGif(t, ps, gif)
+            } finally {
+                // Whatever happened, store where the panel really is (live slot, alert, game).
+                state.update {
+                    it.put("activeSlot", ps.activeSlot).put("tempAlertActive", ps.tempAlertActive).put("inModalMode", ps.inModalMode)
+                }
+            }
+            state.update {
+                it.put("nowPlaying", title).put("nowPlayingKind", "gif").put("nowPlayingPreview", "/gifs/$filename")
+                    .put("nowPlayingSource", "Widget").put("powerOn", true)
+            }
+        }
+    }
+
+    /** The GIF's display name from the bundled catalogue (same label the app shows). */
+    private fun gifLabel(filename: String): String = runCatching {
+        val catalog = JSONObject(appContext.assets.open("public/mobile/assets/catalog.json").use { it.readBytes().decodeToString() })
+        catalog.getJSONObject("gifs").getJSONObject(filename).getString("label")
+    }.getOrDefault(filename.removeSuffix(".gif"))
+
+    /** Tell the web UI, the notification and the widgets. [nativeChange]: a native job changed the panel. */
+    fun broadcastState(nativeChange: Boolean = false) {
+        val s = statusJson().put("nativeChange", nativeChange)
         listeners.forEach { it.onStateChanged(s) }
+        refreshViews()
+    }
+
+    fun refreshViews() {
         DisplayService.refresh(appContext)
+        LoyWidgetProvider.updateAll(appContext)
     }
 
     fun statusJson(): JSONObject = state.snapshot().put("connected", isConnected).put("mtu", mtu ?: JSONObject.NULL)

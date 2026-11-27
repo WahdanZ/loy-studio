@@ -4,37 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.Executors
-
-/** Fake radio: records writes and answers each complete frame with a SET ACK, like MockTransport. */
-private class FakeLink(
-    override var mtu: Int? = 247,
-    private val ackStatus: Int = 0,
-    private val dropFirstAcks: Int = 0,
-) : BleLink {
-    override var isConnected = true
-    val writes = ArrayList<ByteArray>()
-    lateinit var transport: StopAndWaitTransport
-    private val parser = PacketParser()
-    private var dropped = 0
-    private val replies = Executors.newSingleThreadExecutor()
-
-    override fun write(chunk: ByteArray, withResponse: Boolean) {
-        writes.add(chunk)
-        for (pkt in parser.feed(chunk)) {
-            if (dropped < dropFirstAcks) {
-                dropped++
-                continue
-            }
-            val ack = buildFrame(bytesOf(ackStatus), pkt.sno, RESP_TYPE_SET_ACK, FLAG_CHECKSUM or 1)
-            // Notifications arrive on another thread, split in two, like a real GATT callback.
-            replies.execute {
-                transport.onNotify(ack.copyOfRange(0, 5))
-                transport.onNotify(ack.copyOfRange(5, ack.size))
-            }
-        }
-    }
-}
 
 class StopAndWaitTransportTest {
     private fun setup(link: FakeLink, retries: Int = 3) =
