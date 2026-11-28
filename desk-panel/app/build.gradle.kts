@@ -44,5 +44,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.zxing:core:3.5.3") // QR codes for pairing (encode only)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0") // live WebSocket to the LOY Studio hub
     testImplementation("junit:junit:4.13.2")
 }

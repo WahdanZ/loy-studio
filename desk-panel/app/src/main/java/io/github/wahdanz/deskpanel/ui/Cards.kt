@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.WeatherState
 import io.github.wahdanz.deskpanel.data.DeckButton
+import io.github.wahdanz.deskpanel.hub.HubDesk
 import io.github.wahdanz.deskpanel.data.MacFeed
 import io.github.wahdanz.deskpanel.data.NoteItem
 import io.github.wahdanz.deskpanel.data.PhoneTrack
@@ -59,6 +60,8 @@ data class DashState(
     val pomodoro: Pomodoro = Pomodoro(),
     val phoneTrack: PhoneTrack? = null,
     val musicAccess: Boolean = false,
+    /** The desk from LOY Studio on the Mac; null when not connected. */
+    val hubDesk: HubDesk? = null,
     val settings: DeskSettings,
     val meeting: Meeting,
     val calendarOff: Boolean,
@@ -86,6 +89,7 @@ class DashActions(
     val clearDoneNotes: () -> Unit = {},
     val phoneMusic: (String) -> Unit = {},
     val allowMusic: () -> Unit = {},
+    val chooseScene: (String?) -> Unit = {},
 )
 
 enum class CardArea { MAIN, SIDE, BOTTOM }
@@ -223,6 +227,10 @@ private fun WeatherLine(s: DashState, a: DashActions) {
 
 @Composable
 private fun DisplaysCard(s: DashState, a: DashActions) {
+    s.hubDesk?.let { desk ->
+        HubDisplaysCard(desk)
+        return
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         val led = s.displays.firstOrNull { it.first.kind == DisplayKind.LED }
         if (led != null) LedBezel(led.second)
@@ -281,9 +289,50 @@ private fun DisplayRow(d: Display, st: DisplayStatus, a: DashActions) {
     }
 }
 
+/** Connected to LOY Studio: the whole desk, every display the hub knows. */
+@Composable
+private fun HubDisplaysCard(desk: HubDesk) {
+    val scene = desk.scenes.firstOrNull { it.id == desk.scene }
+    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Desk · ${desk.hub}", color = Desk.dim, fontSize = 14.sp)
+        Text(
+            scene?.label ?: "No scene",
+            color = scene?.let { Color(it.color) } ?: Desk.muted,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        for (d in desk.displays) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(if (d.online != false) Desk.ok else Desk.off))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    (when (d.kind) { "led" -> "💡 "; "android" -> "📱 "; else -> "🖥️ " }) + d.name,
+                    color = Desk.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Text(
+                    when (d.online) { null -> "on the Mac"; true -> "connected"; false -> "offline" },
+                    color = Desk.muted, fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ControlsRow(s: DashState, a: DashActions) {
+    s.hubDesk?.let { desk ->
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            for (sc in desk.scenes) {
+                DeskButton(sc.label, active = desk.scene == sc.id, onClick = { a.chooseScene(if (desk.scene == sc.id) null else sc.id) })
+            }
+        }
+        return
+    }
     val led = s.displays.firstOrNull { it.first.kind == DisplayKind.LED }
     val ledOnline = led?.second?.online == true
     FlowRow(

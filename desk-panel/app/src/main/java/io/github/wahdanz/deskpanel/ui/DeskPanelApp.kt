@@ -26,7 +26,9 @@ import kotlinx.coroutines.launch
 fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val layout by ctl.layout.collectAsState()
     val server by ctl.server.state.collectAsState()
-    val enabled = layout ?: (DeskController.LOCAL_CARDS + if (server.clients.isNotEmpty()) DeskController.MAC_CARDS else emptySet())
+    val link by ctl.hubClient.link.collectAsState()
+    val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
+    val enabled = layout ?: (DeskController.LOCAL_CARDS + if (paired || server.clients.isNotEmpty()) DeskController.MAC_CARDS else emptySet())
     val pages = DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
     val pagesNow by rememberUpdatedState(pages)
 
@@ -50,13 +52,21 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             pager.animateScrollToPage(target)
         }
     }
+    LaunchedEffect(Unit) {
+        // The hub changed the scene: show the page that scene is about (Focus page for Focus).
+        ctl.pageJump.collect { name ->
+            if (showSettings) return@collect
+            val target = pagesNow.indexOfFirst { it.name.equals(name, ignoreCase = true) }.takeIf { it >= 0 } ?: 0
+            pager.animateScrollToPage(target)
+        }
+    }
     BackHandler(enabled = showSettings || pager.currentPage != 0) {
         if (showSettings) showSettings = false else scope.launch { pager.animateScrollToPage(0) }
     }
 
     val dashActions = remember(ctl) {
         DashActions(
-            setMode = ctl.hub::setMode,
+            setMode = ctl::chooseMode,
             togglePower = { ctl.hub.togglePower(it) },
             brightness = { d, delta -> ctl.hub.changeBrightness(d, delta) },
             openLoyStudio = ctl.hub.led::openLoyStudio,
@@ -78,6 +88,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
                 }
             },
             allowMusic = settingsActions.allowMusic,
+            chooseScene = ctl::chooseScene,
         )
     }
 

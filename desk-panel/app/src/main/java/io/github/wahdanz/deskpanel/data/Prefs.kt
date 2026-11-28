@@ -105,6 +105,15 @@ class Prefs(context: Context) {
         return code
     }
 
+    // --- the LOY Studio hub this phone joined (docs/desk-os.md) ---------------------------------
+    var hubUrl: String?
+        get() = sp.getString("hubUrl", null)
+        set(value) = sp.edit().putString("hubUrl", value).apply()
+
+    var hubToken: String?
+        get() = sp.getString("hubToken", null)
+        set(value) = sp.edit().putString("hubToken", value).apply()
+
     var lastMode: String?
         get() = sp.getString("lastMode", null)
         set(value) = sp.edit().putString("lastMode", value).apply()

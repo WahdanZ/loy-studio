@@ -1,5 +1,7 @@
 # Wi-Fi Display API (v1)
 
+> Phone-to-phone only. LOY Studio on the Mac now uses Desk OS instead (../../docs/desk-os.md).
+
 Desk Panel can act as a **display** for other apps on the same Wi-Fi: LOY Studio on the Mac,
 another Desk Panel phone, or a script. It is **off by default**. Turn it on in
 **Settings › Wi-Fi display › Let other apps add this phone as a display**. Settings then shows the

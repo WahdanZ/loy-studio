@@ -17,6 +17,9 @@ import io.github.wahdanz.deskpanel.data.RemoteDisplayConfig
 import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
 import io.github.wahdanz.deskpanel.displays.DisplayHub
+import io.github.wahdanz.deskpanel.hub.HubClient
+import io.github.wahdanz.deskpanel.hub.HubDesk
+import io.github.wahdanz.deskpanel.data.MacFeedJson
 import io.github.wahdanz.deskpanel.logic.CalEvent
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.DeskMode
@@ -63,6 +66,28 @@ class DeskController(private val app: Application) : HubBridge {
     val music = PhoneMusic(app)
     val hub = DisplayHub(app, prefs, scope)
     val server = DisplayApiServer(prefs, hub.phone, BuildConfig.VERSION_NAME, this)
+
+    /** The live link to LOY Studio on the Mac (Desk OS hub). */
+    val hubClient: HubClient = HubClient(prefs, scope, object : HubClient.Listener {
+        override fun onHubState(state: JSONObject) = applyHubState(HubDesk.parse(state))
+        override fun onHubLayout(layout: JSONObject) = applyHubLayout(layout)
+        override fun onHubFeed(feed: JSONObject) {
+            _macFeed.value = MacFeedJson.parse(feed, System.currentTimeMillis())
+        }
+        override fun onHubGone() {
+            _hubDesk.value = null
+            if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
+        }
+    })
+
+    private val _hubDesk = MutableStateFlow<HubDesk?>(null)
+    /** The desk state from the hub; null when not connected. */
+    val hubDesk: StateFlow<HubDesk?> = _hubDesk
+
+    /** "home", "focus" or "mac": the page to show when the hub's scene changes. */
+    private val _pageJump = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val pageJump: SharedFlow<String> = _pageJump
+    private var lastHubScene: String? = "-"
 
     val settings get() = prefs.settings
 
@@ -126,6 +151,7 @@ class DeskController(private val app: Application) : HubBridge {
             server.postEvent(JSONObject().put("type", "mode").put("mode", mode?.id ?: JSONObject.NULL).put("auto", auto))
         }
         hub.start()
+        hubClient.start()
         music.start()
         schedulePomodoro()
         scope.launch { ticker() }
@@ -158,6 +184,7 @@ class DeskController(private val app: Application) : HubBridge {
         loadWeather()
         hub.refresh()
         server.refreshAddress()
+        hubClient.nudge()
         music.start()
         tick()
     }
@@ -190,6 +217,8 @@ class DeskController(private val app: Application) : HubBridge {
         val m = DashLogic.pickMeeting(_events.value, nowMs)
         _meeting.value = m
         // Auto ON AIR: once per meeting, so a mode the user picks during the meeting sticks.
+        // With the hub connected, the hub owns the scene (its rules come in phase 2).
+        if (hubClient.connected) return
         if (s.autoOnAir && m is Meeting.Now) {
             if (m.event != autoEvent) {
                 autoEvent = m.event
@@ -256,11 +285,48 @@ class DeskController(private val app: Application) : HubBridge {
     /** Back to this phone's own layout (Settings). */
     fun resetLayout() = onLayout(null, null)
 
+    // --- Desk OS hub ----------------------------------------------------------------------------
+
+    private fun applyHubState(d: HubDesk) {
+        _hubDesk.value = d
+        hub.phone.set(d.mode)
+        // The hub runs the focus timer; the phone only shows it.
+        pomodoroJob?.cancel()
+        _pomodoro.value = d.timer
+    }
+
+    private fun applyHubLayout(j: JSONObject) {
+        val a = j.optJSONArray("cards")
+        val cards = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.filter { it in DisplayApiServer.CARD_IDS }.toSet()
+        onLayout(cards, MacFeedJson.parseDeck(j.optJSONArray("deck")))
+        val scene = if (j.isNull("scene")) null else j.optString("scene")
+        if (scene != lastHubScene) {
+            lastHubScene = scene
+            _pageJump.tryEmit(j.optString("page").ifBlank { "home" })
+        }
+    }
+
+    /** A mode button: through the hub when connected (it sets every display), else on this phone. */
+    fun chooseMode(mode: DeskMode?) {
+        if (!hubClient.tap("mode") { put("mode", mode?.id ?: JSONObject.NULL) }) hub.setMode(mode)
+    }
+
+    fun chooseScene(id: String?) {
+        if (!hubClient.tap("scene") { put("scene", id ?: JSONObject.NULL) }) hub.say("Not connected to LOY Studio")
+    }
+
     fun pressDeck(button: DeckButton) = toMac(JSONObject().put("type", "deck").put("id", button.id), "${button.emoji} ${button.label}")
 
     fun macMedia(action: String) = toMac(JSONObject().put("type", "media").put("action", action), null)
 
     private fun toMac(event: JSONObject, label: String?) {
+        if (hubClient.connected) {
+            hubClient.tap(event.getString("type")) {
+                event.keys().forEach { k -> if (k != "type") put(k, event.get(k)) }
+            }
+            if (label != null) hub.say("$label sent to the Mac")
+            return
+        }
         if (!server.hubListening) {
             hub.say("The Mac is not connected")
             return
@@ -272,11 +338,16 @@ class DeskController(private val app: Application) : HubBridge {
     // --- pomodoro --------------------------------------------------------------------------------
 
     fun startPomodoro() {
+        if (hubClient.tap("timer") {
+                put("action", "start").put("focusMin", settings.value.focusMinutes).put("breakMin", settings.value.breakMinutes)
+            }
+        ) return
         setPomodoro(Pomodoro(Pomodoro.Phase.FOCUS, System.currentTimeMillis() + settings.value.focusMinutes * 60_000L))
         hub.setMode(DeskMode.FOCUS)
     }
 
     fun stopPomodoro() {
+        if (hubClient.tap("timer") { put("action", "stop") }) return
         val wasRunning = _pomodoro.value.phase != Pomodoro.Phase.IDLE
         setPomodoro(Pomodoro())
         if (wasRunning && hub.phone.status.value.mode in setOf(DeskMode.FOCUS, DeskMode.BREAK)) hub.setMode(null)

@@ -5,9 +5,9 @@ a big clock, your next meeting, the weather, and the desk **displays**: this pho
 panel, and other phones. Tap **Coding**, **ON AIR**, **Focus** or **Break** and every display
 shows it. During a meeting, everything switches to ON AIR by itself.
 
-**LOY Studio on the Mac is the hub.** Add the phone there (Device tab › Desk displays) and the
-Mac chooses what the phone shows, sends it Mac stats, music and Claude Code sessions, and runs the
-Control deck buttons you tap on the phone.
+**LOY Studio on the Mac is the hub** (Desk OS). Join the desk from Settings and the Mac decides
+the scene and what the phone shows, sends it Mac stats, music and Claude Code sessions, and runs
+the Control deck buttons you tap.
 
 Part of LOY Studio. Kotlin + Jetpack Compose, Android 8.0 (API 26) and newer.
 
@@ -33,16 +33,19 @@ Part of LOY Studio. Kotlin + Jetpack Compose, Android 8.0 (API 26) and newer.
 
 Tap the screen to show **Apps** and **Settings**. Home always returns to the dashboard.
 
-## The Mac hub (LOY Studio)
+## Join the desk (LOY Studio on the Mac)
 
-1. On the phone: **Settings › Wi-Fi display**, turn it on. Note the address and code.
-2. On the Mac: LOY Studio › **Device** › **Desk displays** › type the address and code › **Add phone**.
-3. Tick which cards the phone shows. Edit the **Control deck** buttons: open an app, open a web
-   page, run a Shortcut, music keys, mute the mic or the sound, turn the screen off.
+Desk Panel is one display of **Desk OS** ([../docs/desk-os.md](../docs/desk-os.md)): LOY Studio
+on the Mac runs one desk state, and every screen (this phone, the LED panel, other phones, any
+browser) shows it and can change it.
 
-The Mac code is `app/desk_hub.py` (tests: `tests/test_desk_hub.py`). Deck buttons run on the
-Mac without a shell; the phone only sends the button id. Desk display settings are Mac-only
-(`/api/desk/*` is refused from the LAN). Tokens are stored in LOY Studio's data folder.
+1. On the Mac: LOY Studio › **Device** › **Desk** shows the Mac's address.
+2. On the phone: **Settings › LOY Studio on the Mac** › type the address › **Connect**.
+3. On the Mac: check the code and tap **Allow**.
+
+Then tap a scene on any screen and every display follows; the phone jumps to the page the scene is
+about (the Focus page for Focus). The focus timer, the Control deck and the Mac page all go
+through the Mac. With the Mac off, the phone keeps its own dashboard and reconnects by itself.
 
 ## Build
 

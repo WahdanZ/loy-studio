@@ -74,6 +74,32 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             if (!isHome) DeskButton("Choose home app", onClick = actions.openHomeSettings)
         }
 
+        Section("LOY Studio on the Mac") {
+            val link by ctl.hubClient.link.collectAsState()
+            when (val l = link) {
+                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Connected -> {
+                    Text("Connected to ${l.hub}. The Mac runs the desk: scenes, the focus timer and what this phone shows.", color = Desk.muted)
+                    DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
+                }
+                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Joining -> {
+                    Text("In LOY Studio on the Mac, open Device and tap Allow. Check the code:", color = Desk.muted)
+                    Text("${l.code.take(3)} ${l.code.drop(3)}", color = Desk.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    DeskButton("Cancel", small = true, onClick = { ctl.hubClient.cancelJoin() })
+                }
+                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Connecting -> Text("Connecting…", color = Desk.muted)
+                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Offline -> {
+                    if (ctl.prefs.hubToken != null) {
+                        Text("${l.reason}. Trying again by itself.", color = Desk.muted)
+                        DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
+                    } else {
+                        Text("${l.reason}. Try again.", color = Desk.muted)
+                        JoinForm(ctl)
+                    }
+                }
+                io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired -> JoinForm(ctl)
+            }
+        }
+
         Section("Clock and pages") {
             Toggle("12-hour clock", s.hour12) { v -> ctl.prefs.update { it.copy(hour12 = v) } }
             Toggle("Volume keys switch pages", s.volumeKeysPages) { v -> ctl.prefs.update { it.copy(volumeKeysPages = v) } }
@@ -145,7 +171,7 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             }
         }
 
-        Section("Displays") {
+        Section("Phone to phone (without the Mac)") {
             Hint("A mode goes to every display at once.")
             for (d in displays) {
                 val st by d.status.collectAsState()
@@ -186,7 +212,7 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             msg?.let { Text(it, color = Desk.muted) }
         }
 
-        Section("Wi-Fi display") {
+        Section("Wi-Fi display (phone to phone)") {
             Toggle("Let other apps add this phone as a display", s.serverEnabled) { v -> ctl.prefs.update { it.copy(serverEnabled = v) } }
             var name by remember(s.deviceName) { mutableStateOf(s.deviceName) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -213,6 +239,24 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun JoinForm(ctl: DeskController) {
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    Text("Join the desk: the Mac decides the scene and what this phone shows, and every screen stays in sync.", color = Desk.muted)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(address, { address = it.trim().take(60) }, label = { Text("Mac address") }, placeholder = { Text("192.168.1.10") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.weight(1f))
+        DeskButton("Connect", enabled = address.isNotBlank(), onClick = {
+            msg = null
+            scope.launch { msg = ctl.hubClient.join(address, ctl.settings.value.deviceName) }
+        })
+    }
+    Text("LOY Studio on the Mac shows its address under Device › Desk.", color = Desk.dim, fontSize = 13.sp)
+    msg?.let { Text(it, color = Desk.now) }
 }
 
 @Composable
