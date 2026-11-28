@@ -1,0 +1,83 @@
+# Desk OS: one hub, many displays
+
+Status: design, agreed 2026-11-28. Replaces the "phone app with a Mac feed" model of Desk Panel v1.
+
+## Goal
+
+The desk is one connected system. LOY Studio on the Mac is the **hub**. Every screen is a
+**display**: the LOY LED panel, phones with Desk Panel, any browser (old tablet, laptop, TV), and
+the Mac itself. One **desk state** lives on the hub; every display shows it, and any display can
+change it. **Scenes** set every display at once, **rules** switch scenes by themselves, and
+**alerts** go only to the screens that should get them.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Who connects to whom | **Displays connect to the hub** (one WebSocket each). Instant updates; browsers can be displays. The phone's own Wi-Fi API (v1) is retired once this works. |
+| Meetings | **Both calendars.** The hub reads the Mac calendar (EventKit/ICS, already in LOY Studio). A phone sends only "meeting started / ended" signals; titles never leave the phone. |
+| Build order | Scenes + live sync, then smart rules, then the layout editor, then discovery + alerts. |
+| Mac off | A phone falls back to its own dashboard (today's Desk Panel features). |
+
+## Concepts
+
+- **Display**: anything that renders the desk. Says what it can show (`caps`): `pixels64` (LED),
+  `cards` (phone, browser), `menubar` (Mac). Has a name, a token, and a layout per scene.
+- **Desk state** (on the hub): `scene`, `mode` (coding, on_air, focus, break, away, night or none),
+  `meeting` (title only for Mac-calendar meetings, ends at), `timer` (phase, ends at), `alerts`,
+  `music`, `stats`, `sessions`.
+- **Scene**: a named set of "what each display does": per display a card layout, the LED's GIF or
+  off/dim, and Mac actions (Do Not Disturb via a Shortcut the user picks). Built in: Coding,
+  Meeting, Focus, Break, Away, Night. Users can add more.
+- **Signal**: something that happened: calendar start/end (Mac or phone), call/camera active,
+  front app, Mac idle/locked, time of day, timer end, Claude Code session waiting, a tap on a display.
+- **Rule**: `when <signal> [and <condition>] → scene or alert`, with an "until it ends" option
+  that returns to the earlier scene.
+- **Alert**: a short, routed message ("Claude needs you", "Meeting in 5 min"). Goes to displays
+  by rule (for example phone + LED), uses LED alert Slot 3, clears itself.
+
+### Who wins (priority)
+
+1. A scene you pick by hand stays until you pick another, or until a higher rule starts.
+2. Meeting, from a rule.
+3. Focus timer.
+4. Night / Away.
+5. Automatic Coding (front app).
+
+When a rule's signal ends ("until it ends"), the hub goes back to the scene before it, unless you
+changed it by hand meanwhile.
+
+## Protocol (display ↔ hub)
+
+Transport: WebSocket `GET /api/desk/ws` on LOY Studio (port 18420, LAN mode). JSON messages.
+
+Pairing (once per display):
+1. The display finds the hub (mDNS `_loystudio._tcp`, or typed address, or a QR code on the Mac).
+2. It sends `POST /api/desk/join {name, kind, caps}` → the hub answers with a 6-digit code and a
+   join id. The Mac shows "Galaxy A17 wants to join. Code 482 913. Allow?".
+3. On Allow, `GET /api/desk/join/{id}` returns the display token (32 random bytes). Denied or
+   timed out after 2 minutes → refused.
+
+Then every connection: `hello {token}` first, or the socket closes.
+
+| Hub → display | Display → hub |
+|---|---|
+| `state` (whole desk state, on connect and on change) | `hello {token, caps, screen}` |
+| `layout` (this display's cards for the current scene) | `tap {kind: scene / mode / deck / media / timer / alert, …}` |
+| `feed` (Mac stats, music, sessions, every 3 s while shown) | `signal {kind: meeting_started / meeting_ended / charging …}` |
+| `alert {id, text, level, until}` / `alert_clear {id}` | `ack {id}` |
+
+A display can only send taps and signals. It can't change rules, layouts or deck commands; those
+are Mac-only (`/api/desk/*` admin routes stay loopback-only).
+
+## Build plan
+
+| Phase | What | Done when |
+|---|---|---|
+| 1. Scenes + live sync | `app/desk/` (state, scenes, displays, ws). Join flow with approval on the Mac. Browser display at `/display`. Desk Panel connects as a WebSocket client and renders `state` + `layout`. LED follows the scene. Scene bar in LOY Studio. | Changing a scene on the Mac, phone or browser shows on all of them within 1 s. Tests for state, priority and join. |
+| 2. Smart rules | Rule engine with the built-in rules (meeting, call active, Claude waiting, timer, idle/locked, night, front app), on/off toggles in LOY Studio. Phone calendar signals. | Each rule tested with fake signals; meeting start/end round trip works on the emulator. |
+| 3. Layout editor | Per display, per scene card grid in LOY Studio (drag on, drag off, resize). Phone and browser render the grid. | Moving a card on the Mac moves it on the phone live. |
+| 4. Discovery + alerts | Hub advertises `_loystudio._tcp` (`dns-sd -R`); phone finds it (NsdManager). Alert routing + LED Slot 3 alert + phone buzz. | A new phone shows "Found LOY Studio, Connect" with no typing; "Claude needs you" reaches only phone + LED. |
+
+What stays from v1: the phone's cards and pages, the LED mode GIFs, the Mac feed (stats, music,
+Claude Code sessions), the Control deck (Mac-defined buttons, no shell), the focus timer and notes.
