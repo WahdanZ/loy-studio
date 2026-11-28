@@ -4534,6 +4534,8 @@ async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
                 await desk.handle_signal(display, msg)
             elif msg.get("type") == "tap":
                 await desk.handle_tap(display, msg)
+            elif msg.get("type") == "admin":
+                await desk.handle_admin(display, msg)
     finally:
         await desk.disconnect(display["id"], ws)
     return ws
@@ -4562,6 +4564,17 @@ async def handle_desk_admin_alerts(req: web.Request) -> web.Response:
         await _desk(req).set_display_alerts(req.match_info["id"], bool(body.get("on")))
     except KeyError:
         return web.json_response({"error": "No such display"}, status=404)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_role(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_display_role(req.match_info["id"], str(body.get("role", "")))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
     return web.json_response(_desk(req).public())
 
 
@@ -4731,6 +4744,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/rules", handle_desk_admin_rules)
     app.router.add_post("/api/desk/admin/displays/{id}/layout", handle_desk_admin_layout)
     app.router.add_post("/api/desk/admin/displays/{id}/alerts", handle_desk_admin_alerts)
+    app.router.add_post("/api/desk/admin/displays/{id}/role", handle_desk_admin_role)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

@@ -61,6 +61,7 @@ MAX_PENDING_JOINS = 5
 FEED_EVERY_S = 3.0
 RULES_EVERY_S = 15.0
 KINDS = ("android", "browser")
+ROLES = ("display", "remote")
 
 LedFn = Callable[[Optional[str], Optional[str]], Awaitable[None]]  # (scene, previous scene)
 
@@ -132,6 +133,9 @@ class DeskOS:
         except Exception:
             return
         self.displays = [d for d in data.get("displays", []) if isinstance(d, dict) and d.get("tokenHash")]
+        for d in self.displays:
+            if d.get("role") not in ROLES:
+                d["role"] = "display"
         try:
             self.deck = clean_deck(data.get("deck", DEFAULT_DECK))
         except ValueError:
@@ -199,6 +203,10 @@ class DeskOS:
             "id": jid, "name": (str(name).strip() or "Display")[:40], "kind": kind if kind in KINDS else "browser",
             "ip": ip, "code": code, "created": self.clock(), "status": "pending", "token": None,
         }
+        try:
+            asyncio.get_running_loop().create_task(self.broadcast_admin())
+        except RuntimeError:
+            pass
         return {"id": jid, "code": code}
 
     def answer_join(self, jid: str, allow: bool) -> Optional[Dict[str, Any]]:
@@ -210,8 +218,8 @@ class DeskOS:
             j["status"] = "denied"
             return None
         token = secrets.token_hex(32)
-        d = {"id": uuid.uuid4().hex[:12], "name": j["name"], "kind": j["kind"], "tokenHash": _hash(token),
-             "joinedAt": int(self.clock())}
+        d = {"id": uuid.uuid4().hex[:12], "name": j["name"], "kind": j["kind"], "role": "display",
+             "tokenHash": _hash(token), "joinedAt": int(self.clock())}
         self.displays.append(d)
         if not self._rules_saved:
             # The first display joined: the desk is in use, so the rules start working.
@@ -292,6 +300,15 @@ class DeskOS:
         """Each display gets the desk state; alerts only where they are turned on and not dismissed."""
         byid = {d["id"]: d for d in self.displays}
         await asyncio.gather(*(self._send(i, self.state_msg(byid.get(i))) for i in list(self.conns)), return_exceptions=True)
+        await self.broadcast_admin()
+
+    async def broadcast_admin(self) -> None:
+        """Send the live admin view to connected remotes (without deck commands)."""
+        byid = {d["id"]: d for d in self.displays}
+        remotes = [i for i in list(self.conns) if i in byid and self.role_of(byid[i]) == "remote"]
+        if remotes:
+            msg = self.admin_state_msg()
+            await asyncio.gather(*(self._send(i, msg) for i in remotes), return_exceptions=True)
 
     async def broadcast_layouts(self) -> None:
         byid = {d["id"]: d for d in self.displays}
@@ -302,6 +319,12 @@ class DeskOS:
     def scene_info(self, sid: Optional[str]) -> Optional[Dict[str, Any]]:
         return next((dict(s) for s in SCENES if s["id"] == sid), None)
 
+    def role_of(self, display: Optional[Dict[str, Any]]) -> str:
+        if display is None:
+            return "display"
+        r = display.get("role")
+        return r if r in ROLES else "display"
+
     def gets_alerts(self, display: Optional[Dict[str, Any]]) -> bool:
         if display is None:
             return True
@@ -310,7 +333,7 @@ class DeskOS:
     def state_msg(self, display: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         alerts = [{k: a[k] for k in ("id", "text", "level")} for a in self.alerts if a["id"] not in self.dismissed] \
             if self.gets_alerts(display) else []
-        return {
+        msg: Dict[str, Any] = {
             "type": "state",
             "hub": self.hub_name,
             "scene": self.scene,
@@ -327,6 +350,9 @@ class DeskOS:
                 {"name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns} for d in self.displays
             ],
         }
+        if display is not None:
+            msg["you"] = {"id": display["id"], "name": display["name"], "role": self.role_of(display)}
+        return msg
 
     def items_for(self, display: Dict[str, Any], scene: Optional[str]) -> List[Dict[str, Any]]:
         """This display's layout for a scene: the one made in the editor, else the built-in one."""
@@ -354,6 +380,7 @@ class DeskOS:
         self.save()
         if scene == (self.scene or "coding"):
             await self._send(display_id, self.layout_msg(d))
+        await self.broadcast_admin()
 
     def public(self) -> Dict[str, Any]:
         """For the LOY Studio Desk card (Mac only)."""
@@ -361,7 +388,8 @@ class DeskOS:
         return {
             **{k: v for k, v in self.state_msg().items() if k != "type"},
             "displayList": [
-                {"id": d["id"], "name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns, "seen": d.get("seen"),
+                {"id": d["id"], "name": d["name"], "kind": d["kind"], "role": self.role_of(d),
+                 "online": d["id"] in self.conns, "seen": d.get("seen"),
                  "alerts": self.gets_alerts(d),
                  "layouts": {sid: self.items_for(d, sid) for sid in SCENE_IDS},
                  "custom": sorted((d.get("layouts") or {}).keys())}
@@ -378,6 +406,14 @@ class DeskOS:
             "reason": self.reason,
             "lastAction": self.last_action,
         }
+
+    def admin_state_msg(self) -> Dict[str, Any]:
+        """Live admin view for connected remotes (no deck commands, deckKinds, or lastAction)."""
+        pub = self.public()
+        pub.pop("deckKinds", None)
+        pub.pop("lastAction", None)
+        pub["deck"] = [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]
+        return {"type": "admin_state", **pub}
 
     # --- desk state ----------------------------------------------------------------------------
     async def set_scene(self, scene: Optional[str], *, manual: bool = True, from_timer: bool = False) -> None:
@@ -470,6 +506,50 @@ class DeskOS:
         d["alerts"] = bool(on)
         self.save()
         await self.broadcast_state()
+
+    async def set_display_role(self, display_id: str, role: str) -> None:
+        """Grant or revoke remote rights (Mac only)."""
+        if role not in ROLES:
+            raise ValueError("Unknown role")
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        d["role"] = role
+        self.save()
+        await self.broadcast_state()
+
+    async def handle_admin(self, display: Dict[str, Any], msg: Dict[str, Any]) -> None:
+        """Admin action from a remote display. Refused unless the Mac granted remote rights."""
+        did = display["id"]
+        if self.role_of(display) != "remote":
+            await self._send(did, {"type": "admin_error", "error": "Remote rights needed"})
+            return
+        action = msg.get("action")
+        try:
+            if action == "join":
+                self.answer_join(str(msg.get("id", "")), bool(msg.get("allow")))
+                await self.broadcast_state()
+            elif action == "layout":
+                await self.set_layout(str(msg.get("display", "")), str(msg.get("scene", "")), msg.get("items"))
+            elif action == "alerts":
+                await self.set_display_alerts(str(msg.get("display", "")), bool(msg.get("on")))
+            elif action == "rules":
+                await self.update_rules(msg.get("patch"))
+            elif action == "remove":
+                target_id = str(msg.get("display", ""))
+                target = next((x for x in self.displays if x["id"] == target_id), None)
+                if target is None:
+                    raise KeyError(target_id)
+                if self.role_of(target) == "remote":
+                    raise ValueError("Only the Mac can remove a remote")
+                await self.remove_display(target_id)
+            else:
+                raise ValueError("Unknown admin action")
+        except KeyError:
+            err = "This request expired. Ask the display to try again." if action == "join" else "No such display"
+            await self._send(did, {"type": "admin_error", "error": err})
+        except ValueError as exc:
+            await self._send(did, {"type": "admin_error", "error": str(exc)})
 
     async def _rules_loop(self) -> None:
         while self._running:
