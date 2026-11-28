@@ -38,7 +38,15 @@ Tap the screen to show **Apps** and **Settings**. Home always returns to the das
 Installing the LOY Studio APK adds two launcher icons:
 
 - **LOY Studio**: the Studio screens (gallery, create, modes, BLE panel connection).
-- **LOY Desk**: the native desk dashboard and home screen.
+- **LOY Desk**: the native desk dashboard, remote controller, and home screen.
+
+On first open, LOY Desk asks you to choose a role (switchable anytime in **Settings › Role**):
+
+- **Display**: the always-on desk dashboard (clock, meetings, weather, modes, LED panel).
+- **Remote**: controls a desk hosted by LOY Studio on the Mac (scenes, focus timer, join requests,
+  display alerts and layouts, and rules). Tick **Remote** next to this phone in LOY Studio on the
+  Mac (`Device › Desk`) to grant remote rights.
+- **Host**: runs the desk hub on the phone (*Coming soon*).
 
 To open LOY Desk from ADB (for example on an emulator):
 

@@ -163,3 +163,26 @@ Code: `meeting_soon_alerts`/`claude_alerts` in `app/desk_rules.py`, routing in `
 
 What stays from v1: the phone's cards and pages, the LED mode GIFs, the Mac feed (stats, music,
 Claude Code sessions), the Control deck (Mac-defined buttons, no shell), the focus timer and notes.
+
+## Remote mode
+
+Each joined display has a `role`: `"display"` (default) or `"remote"`, saved in `desk_os.json`.
+**Only the Mac can grant or revoke remote rights** (`POST /api/desk/admin/displays/{id}/role`,
+toggled with the **Remote** checkbox next to **Alerts** in the Desk card).
+
+- Every `state` message includes `"you": {"id", "name", "role"}` so a phone knows whether the Mac
+  granted remote rights.
+- Connected remotes also receive live `admin_state` messages (the hub's public view, stripped of
+  deck command `kind`/`value`, `deckKinds`, and `lastAction`).
+- Remotes can send `{"type": "admin", "action": ...}` over `/api/desk/ws` for:
+  - `join` (`id`, `allow`) — newly allowed screens always start with role `"display"`
+  - `layout` (`display`, `scene`, `items` or `null`)
+  - `alerts` (`display`, `on`)
+  - `rules` (`patch`)
+  - `remove` (`display`) — refused for displays with role `"remote"`
+- Remotes can never edit deck commands, grant roles, or remove another remote; refused calls reply
+  with `{"type": "admin_error", "error": "..."}`.
+- On Android (`LOY Desk`), first open shows a **Display / Remote / Host** picker (Host is "Coming
+  soon", switchable in Settings). When **Remote** is picked and granted by the Mac, LOY Desk shows
+  the Remote control screen (`Now`, `Join requests`, `Displays`, per-display `Layout`, `Rules`)
+  with Apps one swipe away.
