@@ -23,6 +23,8 @@ data class DeskSettings(
     val volumeKeysPages: Boolean = true,
     val focusMinutes: Int = 25,
     val breakMinutes: Int = 5,
+    /** "display", "remote", "host", or null on a fresh install. */
+    val role: String? = null,
 )
 
 class Prefs(context: Context) {
@@ -45,6 +47,7 @@ class Prefs(context: Context) {
             .putBoolean("volumeKeysPages", next.volumeKeysPages)
             .putInt("focusMinutes", next.focusMinutes.coerceIn(1, 120))
             .putInt("breakMinutes", next.breakMinutes.coerceIn(1, 60))
+            .apply { if (next.role == null) remove("role") else putString("role", next.role) }
             .apply()
         _settings.value = readSettings()
     }
@@ -63,6 +66,7 @@ class Prefs(context: Context) {
             volumeKeysPages = sp.getBoolean("volumeKeysPages", d.volumeKeysPages),
             focusMinutes = sp.getInt("focusMinutes", d.focusMinutes),
             breakMinutes = sp.getInt("breakMinutes", d.breakMinutes),
+            role = sp.getString("role", null),
         )
     }
 

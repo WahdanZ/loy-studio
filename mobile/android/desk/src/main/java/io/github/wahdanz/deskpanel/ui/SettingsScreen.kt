@@ -62,6 +62,19 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             DeskButton("Done", onClick = onClose)
         }
 
+        Section("Role") {
+            val hubDesk by ctl.hubDesk.collectAsState()
+            RoleChoices(selected = s.role, onPick = { picked -> ctl.prefs.update { it.copy(role = picked) } })
+            if (s.role == "remote") {
+                val phoneName = hubDesk?.you?.name?.ifBlank { null } ?: s.deviceName
+                if (hubDesk == null) {
+                    Hint("Connect to LOY Studio on the Mac below, then tick Remote next to $phoneName.")
+                } else if (hubDesk?.you?.role != "remote") {
+                    Text("On the Mac, tick Remote next to $phoneName in LOY Studio › Device › Desk.", color = Desk.now, fontSize = 13.sp)
+                }
+            }
+        }
+
         Section("Home screen") {
             val isHome = actions.isDefaultHome()
             Text(if (isHome) "LOY Desk is your home app." else "Make LOY Desk the home app, so the phone opens it after Home and after a restart.", color = Desk.muted)

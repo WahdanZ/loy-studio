@@ -3,9 +3,14 @@ package io.github.wahdanz.deskpanel.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,13 +20,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
 import kotlinx.coroutines.launch
 
 /** Pages, swipe between them (or volume keys): Home, Focus, Mac, then Apps. Settings opens on top. */
 @Composable
 fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
+    val settings by ctl.settings.collectAsState()
+    if (settings.role == null) {
+        RolePickerScreen(onPick = { picked -> ctl.prefs.update { it.copy(role = picked) } })
+        return
+    }
+
     val layout by ctl.layout.collectAsState()
     val link by ctl.hubClient.link.collectAsState()
     val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
@@ -97,6 +111,8 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         )
     }
 
+    val waitingForRemote = settings.role == "remote" && hubDesk != null && hubDesk?.you?.role != "remote"
+
     Box(Modifier.fillMaxSize().background(Desk.bg)) {
         HorizontalPager(pager, beyondViewportPageCount = 1) { index ->
             val page = pages.getOrNull(index)
@@ -104,6 +120,24 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
                 DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
             } else {
                 AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+            }
+        }
+        if (waitingForRemote && !showSettings) {
+            val phoneName = hubDesk?.you?.name?.ifBlank { null } ?: settings.deviceName
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .fillMaxWidth()
+                    .background(Desk.card),
+            ) {
+                Text(
+                    "On the Mac, tick Remote next to $phoneName in LOY Studio › Device › Desk.",
+                    color = Desk.now,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
         if (showSettings) SettingsScreen(ctl, settingsActions, onClose = { showSettings = false })

@@ -18,6 +18,8 @@ data class HubDesk(
     val alerts: List<HubAlert> = emptyList(),
     /** Vibrate on new alerts (set on the Mac). */
     val buzz: Boolean = false,
+    /** This display as seen by the hub (id, name, role). */
+    val you: HubYou? = null,
 ) {
     companion object {
         fun parse(j: JSONObject): HubDesk {
@@ -48,6 +50,13 @@ data class HubDesk(
                 alerts = j.optJSONArray("alerts").let { a ->
                     (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map { HubAlert(it.optString("id"), it.optString("text")) }
                 },
+                you = j.optJSONObject("you")?.let { y ->
+                    HubYou(
+                        id = y.optString("id"),
+                        name = y.optString("name"),
+                        role = y.optString("role").ifBlank { "display" },
+                    )
+                },
             )
         }
 
@@ -64,3 +73,5 @@ data class HubDisplay(val name: String, val kind: String, val online: Boolean?)
 data class HubMeeting(val title: String, val endsAt: Long, val source: String)
 
 data class HubAlert(val id: String, val text: String)
+
+data class HubYou(val id: String, val name: String, val role: String)
