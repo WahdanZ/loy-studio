@@ -27,6 +27,8 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
         fun onHubState(state: JSONObject)
         fun onHubLayout(layout: JSONObject)
         fun onHubFeed(feed: JSONObject)
+        fun onHubAdminState(state: JSONObject) {}
+        fun onHubAdminError(error: String) {}
         fun onHubGone()
     }
 
@@ -89,6 +91,8 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
                         }
                         "layout" -> listener.onHubLayout(m)
                         "feed" -> listener.onHubFeed(m)
+                        "admin_state" -> listener.onHubAdminState(m)
+                        "admin_error" -> listener.onHubAdminError(m.optString("error").ifBlank { "Admin action failed" })
                         "error" -> if (m.optString("error") == "not_paired") forget()
                     }
                 }
@@ -123,6 +127,12 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
     fun signal(kind: String, extras: JSONObject.() -> Unit = {}): Boolean {
         if (!connected) return false
         return ws?.send(JSONObject().put("type", "signal").put("kind", kind).apply(extras).toString()) == true
+    }
+
+    /** Send a remote admin action to the hub. False when not connected. */
+    fun admin(action: String, extras: JSONObject.() -> Unit = {}): Boolean {
+        if (!connected) return false
+        return ws?.send(JSONObject().put("type", "admin").put("action", action).apply(extras).toString()) == true
     }
 
     /**

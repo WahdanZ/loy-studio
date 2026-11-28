@@ -16,6 +16,7 @@ import io.github.wahdanz.deskpanel.data.Prefs
 import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
 import io.github.wahdanz.deskpanel.displays.DisplayHub
+import io.github.wahdanz.deskpanel.hub.AdminState
 import io.github.wahdanz.deskpanel.hub.Cards
 import io.github.wahdanz.deskpanel.hub.DeskGrid
 import io.github.wahdanz.deskpanel.hub.HubClient
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -72,9 +74,16 @@ class DeskController(private val app: Context) {
             override fun onHubFeed(feed: JSONObject) {
                 _macFeed.value = MacFeedJson.parse(feed, System.currentTimeMillis())
             }
+            override fun onHubAdminState(state: JSONObject) {
+                _adminState.value = AdminState.parse(state)
+            }
+            override fun onHubAdminError(error: String) {
+                _adminError.tryEmit(error)
+            }
             override fun onHubGone() {
                 _hubDesk.value = null
                 _hubItems.value = null
+                _adminState.value = null
                 if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
             }
         })
@@ -91,6 +100,13 @@ class DeskController(private val app: Context) {
     private val _hubDesk = MutableStateFlow<HubDesk?>(null)
     /** The desk state from the hub; null when not connected. */
     val hubDesk: StateFlow<HubDesk?> = _hubDesk
+
+    private val _adminState = MutableStateFlow<AdminState?>(null)
+    /** Live admin view from the hub when this phone has remote rights. */
+    val adminState: StateFlow<AdminState?> = _adminState
+
+    private val _adminError = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val adminError: SharedFlow<String> = _adminError
 
     /** "home", "focus" or "mac": the page to show when the hub's scene changes. */
     private val _pageJump = MutableSharedFlow<String>(extraBufferCapacity = 2)
@@ -305,6 +321,7 @@ class DeskController(private val app: Context) {
     private fun applyHubState(d: HubDesk) {
         val first = _hubDesk.value == null
         _hubDesk.value = d
+        if (d.you?.role != "remote") _adminState.value = null
         if (first) {
             finder.stop()
             sentMeeting = null
@@ -361,6 +378,39 @@ class DeskController(private val app: Context) {
 
     fun chooseScene(id: String?) {
         if (!hubClient.tap("scene") { put("scene", id ?: JSONObject.NULL) }) hub.say("Not connected to LOY Studio")
+    }
+
+    fun adminJoin(id: String, allow: Boolean) {
+        if (!hubClient.admin("join") { put("id", id).put("allow", allow) }) _adminError.tryEmit("Not connected")
+    }
+
+    fun adminLayout(displayId: String, scene: String, items: List<LayoutItem>?) {
+        val ok = hubClient.admin("layout") {
+            put("display", displayId)
+            put("scene", scene)
+            if (items == null) {
+                put("items", JSONObject.NULL)
+            } else {
+                val arr = JSONArray()
+                for (it in items) {
+                    arr.put(JSONObject().put("card", it.card).put("w", it.w).put("h", it.h))
+                }
+                put("items", arr)
+            }
+        }
+        if (!ok) _adminError.tryEmit("Not connected")
+    }
+
+    fun adminAlerts(displayId: String, on: Boolean) {
+        if (!hubClient.admin("alerts") { put("display", displayId).put("on", on) }) _adminError.tryEmit("Not connected")
+    }
+
+    fun adminRemove(displayId: String) {
+        if (!hubClient.admin("remove") { put("display", displayId) }) _adminError.tryEmit("Not connected")
+    }
+
+    fun adminRules(patch: JSONObject.() -> Unit) {
+        if (!hubClient.admin("rules") { put("patch", JSONObject().apply(patch)) }) _adminError.tryEmit("Not connected")
     }
 
     fun pressDeck(button: DeckButton) = toMac(JSONObject().put("type", "deck").put("id", button.id), "${button.emoji} ${button.label}")

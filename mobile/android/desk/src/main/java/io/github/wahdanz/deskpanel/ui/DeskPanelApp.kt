@@ -41,13 +41,14 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
     val hubItems by ctl.hubItems.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
+    val isRemote = settings.role == "remote" && hubDesk?.you?.role == "remote"
     // The Mac's card choice applies only while it is connected; offline, the phone shows its own
     // cards (with the LED and mode controls), not a stale list from the last scene.
     val enabled = layout?.takeIf { hubDesk != null }
         ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
     // With the Mac, its grid is the whole dashboard (one page, then Apps). Without, the phone's own pages.
     val grid = hubItems?.takeIf { hubDesk != null }
-    val pages = if (grid != null) listOf(DeskPage.HOME)
+    val pages = if (isRemote || grid != null) listOf(DeskPage.HOME)
     else DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
     val pagesNow by rememberUpdatedState(pages)
 
@@ -111,15 +112,27 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         )
     }
 
-    val waitingForRemote = settings.role == "remote" && hubDesk != null && hubDesk?.you?.role != "remote"
+    val waitingForRemote = settings.role == "remote" && hubDesk != null && !isRemote
 
     Box(Modifier.fillMaxSize().background(Desk.bg)) {
         HorizontalPager(pager, beyondViewportPageCount = 1) { index ->
-            val page = pages.getOrNull(index)
-            if (page != null) {
-                DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
+            if (isRemote) {
+                if (index == 0) {
+                    RemoteScreen(
+                        ctl = ctl,
+                        onOpenApps = { scope.launch { pager.animateScrollToPage(1) } },
+                        onOpenSettings = { showSettings = true },
+                    )
+                } else {
+                    AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                }
             } else {
-                AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                val page = pages.getOrNull(index)
+                if (page != null) {
+                    DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
+                } else {
+                    AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                }
             }
         }
         if (waitingForRemote && !showSettings) {
