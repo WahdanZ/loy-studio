@@ -24,6 +24,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from app.desk_layout import catalog, clean_items, default_items
 from app.desk_rules import ALERT_RULES, RULES, active_rule, claude_alerts, clean_settings
 from app.desk_hub import (
     CARD_IDS,
@@ -52,17 +53,8 @@ SCENES: List[Dict[str, Any]] = [
 SCENE_IDS = [s["id"] for s in SCENES]
 MODE_TO_SCENE = {"coding": "coding", "on_air": "meeting", "focus": "focus", "break": "break"}
 
-# What a card display shows in each scene (phase 3 makes this editable per display).
-# `page` is the page a phone jumps to when the scene starts.
-DEFAULT_LAYOUTS: Dict[str, Dict[str, Any]] = {
-    "coding": {"page": "home", "cards": ["clock", "mode", "meeting", "weather", "displays", "controls",
-                                         "mac_stats", "mac_sessions", "mac_music", "deck", "pomodoro", "notes"]},
-    "meeting": {"page": "home", "cards": ["clock", "mode", "meeting", "displays", "controls", "deck", "notes"]},
-    "focus": {"page": "focus", "cards": ["clock", "mode", "controls", "pomodoro", "notes", "music"]},
-    "break": {"page": "home", "cards": ["clock", "mode", "weather", "controls", "music", "mac_music", "notes"]},
-    "away": {"page": "home", "cards": ["clock", "mode", "meeting", "weather", "controls"]},
-    "night": {"page": "home", "cards": ["clock", "controls"]},
-}
+# The page an offline phone jumps to when a scene starts (with the hub, the layout decides).
+SCENE_PAGE = {"focus": "focus"}
 
 JOIN_TTL_S = 120
 MAX_PENDING_JOINS = 5
@@ -322,12 +314,32 @@ class DeskOS:
             ],
         }
 
+    def items_for(self, display: Dict[str, Any], scene: Optional[str]) -> List[Dict[str, Any]]:
+        """This display's layout for a scene: the one made in the editor, else the built-in one."""
+        custom = (display.get("layouts") or {}).get(scene or "coding")
+        return [dict(x) for x in custom] if custom is not None else default_items(scene, display.get("kind", "browser"))
+
     def layout_msg(self, display: Dict[str, Any]) -> Dict[str, Any]:
-        lay = DEFAULT_LAYOUTS.get(self.scene or "coding", DEFAULT_LAYOUTS["coding"])
-        custom = (display.get("layouts") or {}).get(self.scene or "coding")
-        cards = [c for c in (custom or lay["cards"]) if c in CARD_IDS]
-        return {"type": "layout", "scene": self.scene, "page": lay["page"], "cards": cards,
+        items = self.items_for(display, self.scene)
+        return {"type": "layout", "scene": self.scene, "page": SCENE_PAGE.get(self.scene or "", "home"),
+                "items": items, "cards": [x["card"] for x in items if x["card"] in CARD_IDS],
                 "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]}
+
+    async def set_layout(self, display_id: str, scene: str, items: Any) -> None:
+        """Save a layout from the editor (items=None goes back to the built-in one) and show it now."""
+        if scene not in SCENE_IDS:
+            raise ValueError("Unknown scene")
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        layouts = d.setdefault("layouts", {})
+        if items is None:
+            layouts.pop(scene, None)
+        else:
+            layouts[scene] = clean_items(items, d.get("kind", "browser"))
+        self.save()
+        if scene == (self.scene or "coding"):
+            await self._send(display_id, self.layout_msg(d))
 
     def public(self) -> Dict[str, Any]:
         """For the LOY Studio Desk card (Mac only)."""
@@ -335,9 +347,12 @@ class DeskOS:
         return {
             **{k: v for k, v in self.state_msg().items() if k != "type"},
             "displayList": [
-                {"id": d["id"], "name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns, "seen": d.get("seen")}
+                {"id": d["id"], "name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns, "seen": d.get("seen"),
+                 "layouts": {sid: self.items_for(d, sid) for sid in SCENE_IDS},
+                 "custom": sorted((d.get("layouts") or {}).keys())}
                 for d in self.displays
             ],
+            "catalog": catalog(),
             "joins": [{"id": j["id"], "name": j["name"], "kind": j["kind"], "code": j["code"], "ip": j["ip"]}
                       for j in self.joins.values() if j["status"] == "pending"],
             "deck": self.deck,

@@ -100,11 +100,13 @@ def test_scene_goes_to_every_display_and_the_led(tmp_path):
         for ws in (a, b):
             assert ws.last("state")["scene"] == "meeting"
             assert ws.last("state")["mode"] == "on_air"
-            assert ws.last("layout")["cards"][:3] == ["clock", "mode", "meeting"]
+            assert ws.last("layout")["cards"][:2] == ["clock", "meeting"]
         assert led == [("meeting", None)]
         await desk.handle_tap(desk.displays[1], {"type": "tap", "kind": "mode", "mode": "focus"})
         assert a.last("state")["scene"] == "focus"
         assert a.last("layout")["page"] == "focus"
+        assert a.last("layout")["items"][0] == {"card": "pomodoro", "w": 2, "h": 2}
+        assert "notes" not in b.last("layout")["cards"]  # a browser can't show phone-only cards
         with pytest.raises(ValueError):
             await desk.set_scene("party")
         await desk.disconnect(desk.displays[1]["id"], b)

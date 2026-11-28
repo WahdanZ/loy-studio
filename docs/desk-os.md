@@ -1,6 +1,6 @@
 # Desk OS: one hub, many displays
 
-Status: phases 1 (scenes + live sync) and 2 (smart rules) built, 2026-11-28. Phases 3 and 4 are next.
+Status: phases 1 to 3 built (scenes + live sync, smart rules, layout editor), 2026-11-28. Phase 4 is next.
 Replaces the "phone app with a Mac feed" model of Desk Panel v1.
 
 ## Goal
@@ -108,13 +108,31 @@ highest rule that is on:
 - Code: `app/desk_rules.py` (pure rules), `DeskOS.evaluate` in `app/desk_os.py`, `desk_signals()` in
   `app/server.py`. Tests: `tests/test_desk_rules.py`.
 
+## Phase 3: layouts
+
+LOY Studio › Device › Desk › **Layouts**. Pick a display and a scene, then:
+
+- **Drag** a card onto another to move it before that one, or use ◀ ▶.
+- **Resize** with ↔ (1–4 columns) and ↕ (1–3 rows); **✕** removes; **+ Card** adds.
+- **Reset** goes back to the built-in layout; **Use in every scene** copies it to all six.
+
+A layout is an ordered list of cards on a 4-column grid. Every screen places them the same way:
+each card in the first free spot that fits ("dense" packing: `place()` in `app/desk_layout.py`,
+`DeskGrid.place` on the phone, `grid-auto-flow: dense` in the browser), so the editor's preview is
+what the screen shows, and the grid stretches to fill a phone, a tablet or a TV. Changes reach the
+screen at once when its scene is on. The editor only offers cards that display can show (a browser
+has no phone calendar, notes or phone music). On a phone, a short card switches to a one-line form.
+
+Built-in layouts are in `DEFAULTS` in `app/desk_layout.py`. Tests: `tests/test_desk_layout.py`,
+`DeskGridTest.kt`.
+
 ## Build plan
 
 | Phase | What | Done when |
 |---|---|---|
 | 1. Scenes + live sync (done) | `app/desk/` (state, scenes, displays, ws). Join flow with approval on the Mac. Browser display at `/display`. Desk Panel connects as a WebSocket client and renders `state` + `layout`. LED follows the scene. Scene bar in LOY Studio. | Changing a scene on the Mac, phone or browser shows on all of them within 1 s. Tests for state, priority and join. |
 | 2. Smart rules (done) | Rule engine with the built-in rules (meeting, call active, Claude waiting, timer, idle/locked, night, front app), on/off toggles in LOY Studio. Phone calendar signals. | Each rule tested with fake signals; meeting start/end round trip works on the emulator. |
-| 3. Layout editor | Per display, per scene card grid in LOY Studio (drag on, drag off, resize). Phone and browser render the grid. | Moving a card on the Mac moves it on the phone live. |
+| 3. Layout editor (done) | Per display, per scene card grid in LOY Studio (drag on, drag off, resize). Phone and browser render the grid. | Moving a card on the Mac moves it on the phone live. |
 | 4. Discovery + alerts | Hub advertises `_loystudio._tcp` (`dns-sd -R`); phone finds it (NsdManager). Alert routing + LED Slot 3 alert + phone buzz. | A new phone shows "Found LOY Studio, Connect" with no typing; "Claude needs you" reaches only phone + LED. |
 
 What stays from v1: the phone's cards and pages, the LED mode GIFs, the Mac feed (stats, music,

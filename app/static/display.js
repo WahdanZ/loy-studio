@@ -110,77 +110,110 @@
     el.textContent = text;
   }
 
-  const has = (id) => layout.cards.includes(id);
   const pad = (n) => String(n).padStart(2, "0");
+
+  // Same packing as the hub and the phone: each card in the first free spot that fits, in order.
+  function place(items, cols = 4) {
+    const taken = [];
+    const fits = (x, y, w, h) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if ((taken[y + dy] || [])[x + dx]) return false; return true; };
+    let rows = 0;
+    for (const it of items) {
+      const w = Math.min(it.w, cols), h = it.h;
+      for (let y = 0; ; y++) {
+        let spot = -1;
+        for (let x = 0; x <= cols - w; x++) if (fits(x, y, w, h)) { spot = x; break; }
+        if (spot < 0) continue;
+        for (let dy = 0; dy < h; dy++) { taken[y + dy] = taken[y + dy] || []; for (let dx = 0; dx < w; dx++) taken[y + dy][spot + dx] = true; }
+        rows = Math.max(rows, y + h);
+        break;
+      }
+    }
+    return rows;
+  }
+
+  function sessionLine(x) {
+    const color = x.status === "working" ? "#22c55e" : (x.status === "waiting" || x.status === "needs_you") ? "#f59e0b" : "#475569";
+    const what = x.status === "working" ? "Working" + (x.detail ? ": " + x.detail : "") : x.status === "needs_you" ? "Needs you" + (x.detail ? ": " + x.detail : "") : x.status === "waiting" ? "Done, your turn" : "Idle";
+    return h("div", { style: "padding:3px 0" }, h("span", { class: "dot", style: `background:${color}` }),
+      `${x.project}${x.branch ? " · " + x.branch : ""}`, h("span", { class: "muted" }, `  ${what}`));
+  }
+
+  // One card's content. Returns null for cards this browser can't show.
+  function cardView(id, now) {
+    const scene = st.scenes.find((s) => s.id === st.scene);
+    const timerOn = st.timer.phase !== "idle";
+    switch (id) {
+      case "clock":
+        return h("div", { class: "c-clock" },
+          h("div", { class: "time" }, `${pad(now.getHours())}:${pad(now.getMinutes())}`),
+          h("div", { class: "date" }, now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })));
+      case "mode":
+        return h("div", { class: "c-center" },
+          scene ? h("div", { class: "scene", style: `color:${scene.color};background:${scene.color}22;border:1px solid ${scene.color}99` }, scene.label)
+            : h("div", { class: "dim" }, "No scene"),
+          st.auto && st.auto.reason ? h("div", { class: "muted", style: "margin-top:8px" }, `Automatic: ${st.auto.reason}`) : null);
+      case "meeting": {
+        if (!st.meeting) return h("div", { class: "c-center dim" }, "No meeting now");
+        const min = Math.max(0, Math.round((st.meeting.endsAt - Date.now()) / 60000));
+        return h("div", { class: "c-center", style: "color:#f472b6;font-size:clamp(18px,2.6vw,26px)" },
+          `🔴 ${st.meeting.title || "In a meeting"}`, h("div", { class: "dim", style: "font-size:.75em" }, `ends in ${min} min`));
+      }
+      case "controls":
+        return h("div", { class: "c-row" }, ...st.scenes.map((s) =>
+          h("button", { class: s.id === st.scene ? "on" : "", onclick: () => tap({ kind: "scene", scene: s.id === st.scene ? null : s.id }) }, s.label)));
+      case "pomodoro": {
+        const sec = timerOn ? Math.max(0, Math.round((st.timer.endsAt - Date.now()) / 1000)) : 0;
+        return h("div", { class: "c-center" },
+          h("h3", {}, "Focus timer"),
+          timerOn ? h("div", { class: "timer", style: `color:${st.timer.phase === "focus" ? "#c084fc" : "#fbbf24"}` }, `${Math.floor(sec / 60)}:${pad(sec % 60)}`) : null,
+          h("button", { onclick: () => tap({ kind: "timer", action: timerOn ? "stop" : "start" }) }, timerOn ? "■ Stop" : `▶ Start ${st.timer.focusMin} min focus`));
+      }
+      case "mac_stats": {
+        if (!feed || !feed.stats) return h("div", { class: "dim" }, "Waiting for the Mac…");
+        const x = feed.stats;
+        return h("div", {}, h("h3", {}, feed.hub || "Mac"), h("div", { class: "stats" },
+          h("div", {}, h("b", {}, `${x.cpu}%`), h("span", { class: "muted" }, "CPU")),
+          h("div", {}, h("b", {}, `${x.ram}%`), h("span", { class: "muted" }, "Memory")),
+          x.battery != null ? h("div", {}, h("b", {}, `${x.battery}%`), h("span", { class: "muted" }, x.charging ? "Battery ⚡" : "Battery")) : null));
+      }
+      case "mac_music": {
+        const m = feed && feed.music;
+        return h("div", {}, h("h3", {}, "Playing on the Mac"),
+          m ? h("div", { style: "font-size:20px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, m.title) : h("div", { class: "dim" }, "Nothing playing"),
+          m ? h("div", { class: "muted" }, `${m.artist} · ${m.app}`) : null,
+          h("div", { class: "row", style: "margin-top:8px" },
+            h("button", { onclick: () => tap({ kind: "media", action: "previous" }) }, "⏮"),
+            h("button", { onclick: () => tap({ kind: "media", action: "playpause" }) }, m && m.playing ? "⏸" : "▶"),
+            h("button", { onclick: () => tap({ kind: "media", action: "next" }) }, "⏭")));
+      }
+      case "mac_sessions": {
+        const list = (feed && feed.sessions) || [];
+        return h("div", {}, h("h3", {}, "Claude Code"), list.length ? list.map(sessionLine) : h("div", { class: "dim" }, "No sessions in the last 2 hours"));
+      }
+      case "deck":
+        return h("div", {}, h("h3", {}, "Control deck"), h("div", { class: "row" },
+          ...layout.deck.map((b) => h("button", { onclick: () => tap({ kind: "deck", id: b.id }) }, `${b.emoji} ${b.label}`.trim()))));
+      default:
+        return null;
+    }
+  }
 
   function render() {
     if (!st) return;
     setStatus(`${st.hub} · connected`);
     const now = new Date();
-    const scene = st.scenes.find((s) => s.id === st.scene);
-    const left = [
-      h("div", { class: "time" }, `${pad(now.getHours())}:${pad(now.getMinutes())}`),
-      h("div", { class: "date" }, now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })),
-    ];
-    if (scene && has("mode")) left.push(h("div", { class: "scene", style: `color:${scene.color};background:${scene.color}22;border:1px solid ${scene.color}99` }, scene.label));
-    if (st.auto && st.auto.reason) left.push(h("div", { class: "muted", style: "margin-top:8px;font-size:16px" }, `Automatic: ${st.auto.reason}`));
-    if (st.meeting && has("meeting")) {
-      const min = Math.max(0, Math.round((st.meeting.endsAt - Date.now()) / 60000));
-      left.push(h("div", { style: "margin-top:14px;font-size:clamp(18px,2.6vw,24px);color:#f472b6" },
-        `🔴 ${st.meeting.title || "In a meeting"}`, h("span", { class: "dim", style: "font-size:.8em;margin-left:8px" }, `ends in ${min} min`)));
-    }
-    if (st.timer.phase !== "idle") {
-      const s = Math.max(0, Math.round((st.timer.endsAt - Date.now()) / 1000));
-      left.push(h("div", { class: "timer", style: `color:${st.timer.phase === "focus" ? "#c084fc" : "#fbbf24"}` }, `${Math.floor(s / 60)}:${pad(s % 60)}`));
-    }
-
-    const right = [];
-    const stale = !feed;
-    if (has("mac_stats") && feed && feed.stats) {
-      const x = feed.stats;
-      right.push(h("div", { class: "panel" }, h("h3", {}, feed.hub || "Mac"),
-        h("div", { class: "stats" },
-          h("div", {}, h("b", {}, `${x.cpu}%`), h("span", { class: "muted" }, "CPU")),
-          h("div", {}, h("b", {}, `${x.ram}%`), h("span", { class: "muted" }, "Memory")),
-          x.battery != null ? h("div", {}, h("b", {}, `${x.battery}%`), h("span", { class: "muted" }, x.charging ? "Battery ⚡" : "Battery")) : null)));
-    }
-    if (has("mac_music") && feed && feed.music) {
-      const m = feed.music;
-      right.push(h("div", { class: "panel" }, h("h3", {}, "Playing on the Mac"),
-        h("div", { style: "font-size:20px;font-weight:600" }, m.title), h("div", { class: "muted" }, `${m.artist} · ${m.app}`),
-        h("div", { class: "row", style: "margin-top:10px" },
-          h("button", { onclick: () => tap({ kind: "media", action: "previous" }) }, "⏮"),
-          h("button", { onclick: () => tap({ kind: "media", action: "playpause" }) }, m.playing ? "⏸" : "▶"),
-          h("button", { onclick: () => tap({ kind: "media", action: "next" }) }, "⏭"))));
-    }
-    if (has("mac_sessions") && feed && (feed.sessions || []).length) {
-      right.push(h("div", { class: "panel" }, h("h3", {}, "Claude Code"),
-        ...feed.sessions.map((x) => h("div", { style: "padding:4px 0" },
-          h("span", { class: "dot", style: `background:${x.status === "working" ? "#22c55e" : (x.status === "waiting" || x.status === "needs_you") ? "#f59e0b" : "#475569"}` }),
-          `${x.project}${x.branch ? " · " + x.branch : ""}`,
-          h("span", { class: "muted" }, `  ${x.status === "working" ? "Working" + (x.detail ? ": " + x.detail : "") : x.status === "needs_you" ? "Needs you" + (x.detail ? ": " + x.detail : "") : x.status === "waiting" ? "Done, your turn" : "Idle"}`)))));
-    }
-    if (has("deck") && layout.deck.length) {
-      right.push(h("div", { class: "panel" }, h("h3", {}, "Control deck"),
-        h("div", { class: "row" }, ...layout.deck.map((b) => h("button", { onclick: () => tap({ kind: "deck", id: b.id }) }, `${b.emoji} ${b.label}`.trim())))));
-    }
-    if (has("pomodoro")) {
-      const running = st.timer.phase !== "idle";
-      right.push(h("div", { class: "panel" }, h("h3", {}, "Focus timer"),
-        h("button", { onclick: () => tap({ kind: "timer", action: running ? "stop" : "start" }) },
-          running ? "■ Stop" : `▶ Start ${st.timer.focusMin} min focus`)));
-    }
-    if (stale && right.length === 0) right.push(h("div", { class: "dim" }, ""));
-
-    const bottom = has("controls") ? st.scenes.map((s) =>
-      h("button", { class: s.id === st.scene ? "on" : "", onclick: () => tap({ kind: "scene", scene: s.id === st.scene ? null : s.id }) }, s.label)) : [];
-
+    const items = (layout.items || []).filter((it) => it.card !== "weather" && it.card !== "notes" && it.card !== "music" && it.card !== "displays");
+    const rows = Math.max(1, place(items));
+    const cells = items.map((it) => {
+      const view = cardView(it.card, now);
+      if (!view) return null;
+      const bare = it.card === "clock" || it.card === "mode" || it.card === "controls";
+      return h("div", { class: `cell${bare ? "" : " panel"}`, style: `grid-column:span ${Math.min(it.w, 4)};grid-row:span ${it.h}` }, view);
+    }).filter(Boolean);
     app.classList.toggle("night", st.scene === "night");
     const alerts = (st.alerts || []).map((a) => h("div", { class: "alert" }, `⚠ ${a.text}`));
-    app.replaceChildren(...alerts.length ? [h("div", { class: "alerts" }, ...alerts)] : [], h("div", { class: "grid" },
-      h("div", { class: "left" }, ...left),
-      h("div", { class: "right" }, ...right),
-      h("div", { class: "bottom" }, ...bottom)));
+    app.replaceChildren(...alerts.length ? [h("div", { class: "alerts" }, ...alerts)] : [],
+      h("div", { class: "desk", style: `grid-template-rows:repeat(${rows},minmax(0,1fr))` }, ...cells));
   }
 
   // Clock, countdown and burn-in drift.

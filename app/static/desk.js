@@ -49,7 +49,7 @@
     device.prepend(card);
     refresh();
     // Join requests must show quickly; skip while the user types in the card.
-    setInterval(() => { if (!card.contains(document.activeElement)) refresh(); }, 2000);
+    setInterval(() => { if (!dragging && !card.contains(document.activeElement)) refresh(); }, 2000);
   }
 
   async function refresh() {
@@ -100,6 +100,7 @@
       ...s.joins.map(joinBlock),
       ...(s.alerts || []).map((a) => h("div", { style: "border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:6px 0;color:#f59e0b;font-size:13px;" }, `⚠ ${a.text}`)),
       displaysBlock(s),
+      layoutBlock(s),
       rulesBlock(s),
       deckEditor(s),
       s.lastAction ? h("p", { class: "muted", style: "font-size:12px;" }, `Last button: ${s.lastAction}`) : null,
@@ -137,6 +138,99 @@
         h("div", { class: "inline", style: "gap:6px;" },
           h("button", { class: "btn sm primary", onclick: () => post(`/api/desk/admin/join/${encodeURIComponent(j.id)}`, { allow: true }, `${j.name} joined`) }, "Allow"),
           h("button", { class: "btn sm", onclick: () => post(`/api/desk/admin/join/${encodeURIComponent(j.id)}`, { allow: false }, "Request denied") }, "Deny"))));
+  }
+
+  // --- layout editor ----------------------------------------------------------------------
+  let editDisplay = null; // display id
+  let editScene = null;   // scene id
+  let dragging = null;    // index of the card being dragged
+
+  function layoutBlock(s) {
+    if (!s.displayList.length) return null;
+    const d = s.displayList.find((x) => x.id === editDisplay) || s.displayList[0];
+    editDisplay = d.id;
+    if (!editScene) editScene = s.scene || "coding";
+    const items = d.layouts[editScene].map((x) => ({ ...x }));
+    const custom = d.custom.includes(editScene);
+    const labels = Object.fromEntries(s.catalog.map((c) => [c.id, c.label]));
+
+    const save = async (next, msg) => {
+      try {
+        state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: editScene, items: next });
+        render();
+        if (msg) say(msg);
+      } catch (e) { say(e.message); }
+    };
+    const change = (fn) => { const next = items.map((x) => ({ ...x })); fn(next); save(next); };
+
+    const displayPick = h("select", { onchange: (e) => { editDisplay = e.target.value; render(); } },
+      ...s.displayList.map((x) => h("option", { value: x.id, selected: x.id === d.id }, `${x.kind === "android" ? "📱" : "🖥️"} ${x.name}`)));
+    const scenePick = h("div", { class: "inline", style: "gap:4px;flex-wrap:wrap;" },
+      ...s.scenes.map((sc) => h("button", {
+        class: `btn sm${sc.id === editScene ? " primary" : ""}`,
+        onclick: () => { editScene = sc.id; render(); },
+      }, sc.label + (sc.id === s.scene ? " •" : ""))));
+
+    // The preview uses the same packing as the screens: CSS grid, 4 columns, dense.
+    const tiles = items.map((it, i) => {
+      const tile = h("div", {
+        draggable: "true",
+        style: `grid-column:span ${it.w};grid-row:span ${it.h};background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:6px 8px;color:#cbd5e1;display:flex;flex-direction:column;justify-content:space-between;min-width:0;cursor:grab;`,
+        ondragstart: (e) => { dragging = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); },
+        ondragend: () => { dragging = null; },
+        ondragover: (e) => { e.preventDefault(); },
+        ondrop: (e) => {
+          e.preventDefault();
+          const from = dragging;
+          dragging = null;
+          if (from == null || from === i) return;
+          change((next) => { const [m] = next.splice(from, 1); next.splice(i, 0, m); });
+        },
+      },
+        h("div", { style: "font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" }, labels[it.card] || it.card),
+        h("div", { class: "inline", style: "gap:2px;flex-wrap:wrap;font-size:11px;" },
+          tbtn("◀", "Earlier", i === 0, () => change((n) => { [n[i - 1], n[i]] = [n[i], n[i - 1]]; })),
+          tbtn("▶", "Later", i === items.length - 1, () => change((n) => { [n[i + 1], n[i]] = [n[i], n[i + 1]]; })),
+          tbtn("↔−", "Narrower", it.w <= 1, () => change((n) => { n[i].w -= 1; })),
+          tbtn("↔+", "Wider", it.w >= 4, () => change((n) => { n[i].w += 1; })),
+          tbtn("↕−", "Shorter", it.h <= 1, () => change((n) => { n[i].h -= 1; })),
+          tbtn("↕+", "Taller", it.h >= 3, () => change((n) => { n[i].h += 1; })),
+          tbtn("✕", "Remove", false, () => change((n) => { n.splice(i, 1); })),
+          h("span", { style: "color:#64748b;margin-left:auto;" }, `${it.w}×${it.h}`)));
+      return tile;
+    });
+    const preview = h("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:64px;grid-auto-flow:dense;gap:6px;background:#000;border-radius:14px;padding:8px;min-height:80px;" },
+      ...(tiles.length ? tiles : [h("div", { style: "grid-column:span 4;color:#64748b;font-size:13px;padding:8px;" }, "Empty. Add cards below.")]));
+
+    const used = new Set(items.map((x) => x.card));
+    const palette = s.catalog.filter((c) => c.kinds.includes(d.kind) && !used.has(c.id)).map((c) =>
+      h("button", { class: "btn sm", onclick: () => change((n) => { n.push({ card: c.id, w: c.w, h: c.h }); }) }, `+ ${c.label}`));
+
+    return h("div", { style: "border-top:1px solid var(--border);padding-top:10px;" },
+      h("h3", {}, "Layouts"),
+      h("p", { class: "muted", style: "font-size:12px;" },
+        "What each screen shows in each scene. Drag cards to reorder, use the arrows to resize. Changes show on the screen right away."),
+      h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;margin-bottom:6px;" }, displayPick,
+        h("span", { class: "muted", style: "font-size:12px;" }, custom ? "Your layout" : "Built-in layout"),
+        custom ? h("button", { class: "btn sm", onclick: () => save(null, "Back to the built-in layout") }, "Reset") : null,
+        h("button", {
+          class: "btn sm",
+          onclick: async () => {
+            if (!confirm(`Use this layout in every scene on ${d.name}?`)) return;
+            for (const sc of s.scenes) {
+              try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: sc.id, items }); } catch (e) { say(e.message); return; }
+            }
+            render();
+            say("Used in every scene");
+          },
+        }, "Use in every scene")),
+      scenePick,
+      h("div", { style: "margin-top:8px;" }, preview),
+      palette.length ? h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;margin-top:8px;" }, ...palette) : null);
+  }
+
+  function tbtn(text, title, disabled, onclick) {
+    return h("button", { class: "btn sm", title, "aria-label": title, disabled, style: "padding:1px 5px;min-width:0;font-size:11px;", onclick }, text);
   }
 
   function rulesBlock(s) {

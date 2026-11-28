@@ -4446,7 +4446,8 @@ async def _desk_json(req: web.Request) -> Dict[str, Any]:
 
 
 async def handle_display_page(_req: web.Request) -> web.StreamResponse:
-    return web.FileResponse(STATIC_DIR / "display.html")
+    # Screens stay open for days: never keep an old page that points at old scripts.
+    return web.FileResponse(STATIC_DIR / "display.html", headers={"Cache-Control": "no-cache"})
 
 
 async def handle_desk_join(req: web.Request) -> web.Response:
@@ -4500,6 +4501,17 @@ async def handle_desk_admin_state(req: web.Request) -> web.Response:
     cal = await asyncio.to_thread(get_macos_calendar_auth_status) if sys.platform == "darwin" else "n/a"
     return web.json_response({**_desk(req).public(), "calendarAccess": cal,
                               "lanUrl": f"http://{_detect_lan_ip()}:{state.bound_port or 18420}/display"})
+
+
+async def handle_desk_admin_layout(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_layout(req.match_info["id"], str(body.get("scene", "")), body.get("items"))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
 
 
 async def handle_desk_admin_rules(req: web.Request) -> web.Response:
@@ -4663,6 +4675,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/timer", handle_desk_admin_timer)
     app.router.add_post("/api/desk/admin/deck", handle_desk_admin_deck)
     app.router.add_post("/api/desk/admin/rules", handle_desk_admin_rules)
+    app.router.add_post("/api/desk/admin/displays/{id}/layout", handle_desk_admin_layout)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 
