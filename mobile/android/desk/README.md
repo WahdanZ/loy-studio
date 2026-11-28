@@ -46,7 +46,10 @@ On first open, LOY Desk asks you to choose a role (switchable anytime in **Setti
 - **Remote**: controls a desk hosted by LOY Studio on the Mac (scenes, focus timer, join requests,
   display alerts and layouts, and rules). Tick **Remote** next to this phone in LOY Studio on the
   Mac (`Device › Desk`) to grant remote rights.
-- **Host**: runs the desk hub on the phone (*Coming soon*).
+- **Host**: runs the Desk OS hub on this phone (port 18420, Bonjour `_loystudio._tcp`, foreground
+  service "Hosting the desk"), with no Mac needed. Other phones and any browser
+  (`http://<phone IP>:18420/display`) join it directly. Toggle **This phone shows the desk too**
+  on the Host screen to use the phone as both host and desk screen.
 
 To open LOY Desk from ADB (for example on an emulator):
 

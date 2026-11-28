@@ -186,3 +186,24 @@ toggled with the **Remote** checkbox next to **Alerts** in the Desk card).
   soon", switchable in Settings). When **Remote** is picked and granted by the Mac, LOY Desk shows
   the Remote control screen (`Now`, `Join requests`, `Displays`, per-display `Layout`, `Rules`)
   with Apps one swipe away.
+
+## Host on a phone
+
+In **LOY Desk**, picking **Host** runs the Desk OS hub directly on the Android phone with no Mac
+needed:
+
+- **Same protocol, port 18420**: `HostServer` (NanoHTTPD + WebSocket) serves `/display` (copied
+  from `app/static/display.*` at build time), `POST /api/desk/join`, `GET /api/desk/join/{id}`, and
+  `GET /api/desk/ws`. Existing phones (`HubClient.kt`) and browsers (`display.js`) join and sync
+  unchanged.
+- **Discovery & lifecycle**: announces `_loystudio._tcp` (TXT `path=/display`) via `NsdManager`
+  while hosting (`HubFinder` ignores its own announcement) and runs a `specialUse` foreground
+  service ("Hosting the desk") so the server stays up when the screen turns off.
+- **Storage & security**: persists to `filesDir/desk_host.json` with SHA-256 token hashes only
+  (never raw tokens). Only the host can grant/revoke Remote rights or remove a remote.
+- **Phone-side features**: scenes, focus timer, per-display layouts (Mac-only cards hidden from
+  the catalog), Meeting (this phone's calendar + other phones' signals) and Night rules, Meeting
+  soon alerts, and in-process LED control via `DeskLedRegistry.led` (Night turns the LED off;
+  leaving Night turns it back on; LED Slot 3 alert flashes are Mac-only for now).
+- **Dashboard + controls**: "This phone shows the desk too" is on by default, putting the desk
+  dashboard on page 0 and Host controls one tap (**Host**) or swipe away.
