@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Weather (Open-Meteo) and the optional Wi-Fi Display API. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Next meeting from the phone's own calendar. Asked in the app; the data stays on the phone. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- LOY Studio's signature permission (docs/loy-studio-api.md): lets Desk Panel drive the LED
+         panel through LOY Studio. Granted only when both apps are signed with the same key. -->
+    <uses-permission android:name="io.github.wahdanz.loystudio.permission.DISPLAY_CONTROL" />
+
+    <queries>
+        <!-- The app drawer lists every launchable app. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="io.github.wahdanz.loystudio" />
+    </queries>
+
+    <application
+        android:name=".DeskApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.DeskPanel">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Home app: choose Desk Panel as the default home screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Also an icon in the old launcher, to try it before switching. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
