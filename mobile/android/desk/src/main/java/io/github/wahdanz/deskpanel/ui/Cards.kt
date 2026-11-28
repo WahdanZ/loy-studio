@@ -296,7 +296,7 @@ private fun DisplayRow(d: Display, st: DisplayStatus, a: DashActions) {
         }
         if (st.needsLoyStudio) {
             Spacer(Modifier.width(8.dp))
-            DeskButton("Open LOY Studio", onClick = a.openLoyStudio, small = true)
+            DeskButton("Open Studio", onClick = a.openLoyStudio, small = true)
         }
     }
 }

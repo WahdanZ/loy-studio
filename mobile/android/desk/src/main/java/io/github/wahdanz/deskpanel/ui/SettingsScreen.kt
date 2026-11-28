@@ -64,8 +64,11 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
 
         Section("Home screen") {
             val isHome = actions.isDefaultHome()
-            Text(if (isHome) "Desk Panel is your home app." else "Make Desk Panel the home app, so the phone opens it after Home and after a restart.", color = Desk.muted)
-            if (!isHome) DeskButton("Choose home app", onClick = actions.openHomeSettings)
+            Text(if (isHome) "LOY Desk is your home app." else "Make LOY Desk the home app, so the phone opens it after Home and after a restart.", color = Desk.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!isHome) DeskButton("Choose home app", onClick = actions.openHomeSettings)
+                DeskButton("Open Studio", onClick = { ctl.hub.led.openStudio() })
+            }
         }
 
         Section("LOY Studio on the Mac") {

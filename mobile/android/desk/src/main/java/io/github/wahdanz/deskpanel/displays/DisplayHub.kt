@@ -14,9 +14,9 @@ import kotlinx.coroutines.launch
  * All displays on the desk. A mode goes to every display at once; during a meeting the hub can
  * switch them all to ON AIR and put each one back afterwards.
  */
-class DisplayHub(context: Context, private val prefs: Prefs, private val scope: CoroutineScope) {
+class DisplayHub(private val prefs: Prefs, private val scope: CoroutineScope) {
     val phone = ThisPhoneDisplay(prefs)
-    val led = LoyLedDisplay(context.applicationContext, scope)
+    val led = LedDisplay(scope)
 
     private val _displays = MutableStateFlow<List<Display>>(listOf(phone, led))
     val displays: StateFlow<List<Display>> = _displays

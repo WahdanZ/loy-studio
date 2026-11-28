@@ -71,7 +71,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             setMode = ctl::chooseMode,
             togglePower = { ctl.hub.togglePower(it) },
             brightness = { d, delta -> ctl.hub.changeBrightness(d, delta) },
-            openLoyStudio = ctl.hub.led::openLoyStudio,
+            openLoyStudio = ctl.hub.led::openStudio,
             allowCalendar = settingsActions.allowCalendar,
             openSettings = { showSettings = true },
             pressDeck = ctl::pressDeck,

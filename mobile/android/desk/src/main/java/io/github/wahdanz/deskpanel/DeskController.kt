@@ -59,7 +59,7 @@ class DeskController(private val app: Context) {
     val calendar = CalendarRepo(app)
     val appsRepo = AppsRepo(app)
     val music = PhoneMusic(app)
-    val hub = DisplayHub(app, prefs, scope)
+    val hub = DisplayHub(prefs, scope)
 
     /** The live link to LOY Studio on the Mac (Desk OS hub). */
     lateinit var hubClient: HubClient
