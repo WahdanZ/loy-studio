@@ -98,6 +98,11 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onPause() {
+        super.onPause()
+        ctl.updateFinder(false)
+    }
+
     override fun onDestroy() {
         unregisterReceiver(battery)
         super.onDestroy()

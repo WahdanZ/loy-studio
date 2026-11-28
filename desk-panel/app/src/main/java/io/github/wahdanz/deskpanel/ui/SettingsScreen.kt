@@ -247,6 +247,22 @@ private fun JoinForm(ctl: DeskController) {
     var address by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<String?>(null) }
     Text("Join the desk: the Mac decides the scene and what this phone shows, and every screen stays in sync.", color = Desk.muted)
+    val found by ctl.finder.found.collectAsState()
+    if (found.isNotEmpty()) {
+        Text("Found on this Wi-Fi:", color = Desk.text)
+        for (hub in found) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("💻 ${hub.name}", color = Desk.text, modifier = Modifier.weight(1f))
+                DeskButton("Connect", onClick = {
+                    msg = null
+                    scope.launch { msg = ctl.hubClient.join(hub.address, ctl.settings.value.deviceName) }
+                })
+            }
+        }
+        Text("Or type the address:", color = Desk.dim, fontSize = 13.sp)
+    } else {
+        Text("Looking for LOY Studio on this Wi-Fi…", color = Desk.dim, fontSize = 13.sp)
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(address, { address = it.trim().take(60) }, label = { Text("Mac address") }, placeholder = { Text("192.168.1.10") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.weight(1f))

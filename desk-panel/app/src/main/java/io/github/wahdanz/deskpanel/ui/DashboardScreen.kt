@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
 import io.github.wahdanz.deskpanel.hub.DeskGrid
+import io.github.wahdanz.deskpanel.hub.HubClient
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import io.github.wahdanz.deskpanel.hub.LayoutItem
 import androidx.compose.foundation.layout.size
 import io.github.wahdanz.deskpanel.logic.DashLogic
@@ -174,17 +177,43 @@ fun DashboardScreen(
             ) {
                 for (al in alerts.take(3)) {
                     Text(
-                        "⚠ ${al.text}",
+                        "⚠ ${al.text}   ✕",
                         color = Color(0xFFFBBF24),
                         fontSize = 17.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x33F59E0B))
                             .border(1.dp, Color(0x99F59E0B), RoundedCornerShape(12.dp))
+                            .clickableNoRipple { ctl.dismissAlert(al.id) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
             }
+        }
+
+        // Not on a desk yet, and LOY Studio is on this Wi-Fi: offer to join with one tap.
+        val link by ctl.hubClient.link.collectAsState()
+        val found by ctl.finder.found.collectAsState()
+        val joinScope = rememberCoroutineScope()
+        if (link is HubClient.Link.NotPaired && found.isNotEmpty()) {
+            val hub = found.first()
+            Text(
+                "💻 LOY Studio found: ${hub.name} · Join the desk",
+                color = Desk.text,
+                fontSize = 15.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .safeDrawingPadding()
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Desk.accentBg)
+                    .border(1.dp, Desk.accent, RoundedCornerShape(12.dp))
+                    .clickableNoRipple {
+                        joinScope.launch { ctl.hubClient.join(hub.address, ctl.settings.value.deviceName) }
+                        actions.openSettings()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
         }
 
         // Top bar: tap the screen to show it. Hides again after 5 s.

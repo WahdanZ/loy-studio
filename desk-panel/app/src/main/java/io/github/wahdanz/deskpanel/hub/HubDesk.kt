@@ -16,6 +16,8 @@ data class HubDesk(
     val autoReason: String? = null,
     val meeting: HubMeeting? = null,
     val alerts: List<HubAlert> = emptyList(),
+    /** Vibrate on new alerts (set on the Mac). */
+    val buzz: Boolean = false,
 ) {
     companion object {
         fun parse(j: JSONObject): HubDesk {
@@ -42,6 +44,7 @@ data class HubDesk(
                 meeting = j.optJSONObject("meeting")?.let { m ->
                     HubMeeting(if (m.isNull("title")) "" else m.optString("title"), m.optLong("endsAt"), m.optString("source"))
                 },
+                buzz = j.optBoolean("buzz"),
                 alerts = j.optJSONArray("alerts").let { a ->
                     (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map { HubAlert(it.optString("id"), it.optString("text")) }
                 },

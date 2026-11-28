@@ -39,9 +39,10 @@ Desk Panel is one display of **Desk OS** ([../docs/desk-os.md](../docs/desk-os.m
 on the Mac runs one desk state, and every screen (this phone, the LED panel, other phones, any
 browser) shows it and can change it.
 
-1. On the Mac: LOY Studio › **Device** › **Desk** shows the Mac's address.
-2. On the phone: **Settings › LOY Studio on the Mac** › type the address › **Connect**.
-3. On the Mac: check the code and tap **Allow**.
+1. Open LOY Studio on the Mac (same Wi-Fi).
+2. The phone finds it by itself: tap **LOY Studio found · Join the desk** on the dashboard, or
+   **Settings › LOY Studio on the Mac › Connect**. (Or type the address the Desk card shows.)
+3. On the Mac: check the code matches and tap **Allow**.
 
 Then tap a scene on any screen and every display follows; the phone jumps to the page the scene is
 about (the Focus page for Focus). The focus timer, the Control deck and the Mac page all go
@@ -50,7 +51,8 @@ through the Mac. With the Mac off, the phone keeps its own dashboard and reconne
 The Mac's **rules** switch the scene by themselves: a meeting (Mac calendar, or this phone's
 calendar, which sends only "meeting until X", never the title), a call, nobody at the Mac, night
 hours. The dashboard says why ("Automatic: Standup in the Mac calendar"), and an amber banner
-shows when a Claude Code session needs you.
+shows when a Claude Code session needs you or a meeting starts in 5 minutes. The phone buzzes once
+per new alert; tap the alert to close it on every screen.
 
 **What the phone shows comes from the Mac**: in LOY Studio › Device › Desk › **Layouts**, drag,
 resize, add and remove cards for this phone, per scene. The phone redraws as you edit.

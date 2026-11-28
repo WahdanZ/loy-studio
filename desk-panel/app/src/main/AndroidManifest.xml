@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Next meeting from the phone's own calendar. Asked in the app; the data stays on the phone. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- A short buzz when the desk raises an alert ("Claude Code needs you", "Meeting soon"). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- LOY Studio's signature permission (docs/loy-studio-api.md): lets Desk Panel drive the LED
          panel through LOY Studio. Granted only when both apps are signed with the same key. -->
     <uses-permission android:name="io.github.wahdanz.loystudio.permission.DISPLAY_CONTROL" />

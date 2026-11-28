@@ -20,6 +20,7 @@ import io.github.wahdanz.deskpanel.displays.DisplayHub
 import io.github.wahdanz.deskpanel.hub.HubClient
 import io.github.wahdanz.deskpanel.hub.DeskGrid
 import io.github.wahdanz.deskpanel.hub.HubDesk
+import io.github.wahdanz.deskpanel.hub.HubFinder
 import io.github.wahdanz.deskpanel.hub.LayoutItem
 import io.github.wahdanz.deskpanel.data.MacFeedJson
 import io.github.wahdanz.deskpanel.logic.CalEvent
@@ -87,6 +88,10 @@ class DeskController(private val app: Application) : HubBridge {
     private val _hubItems = MutableStateFlow<List<LayoutItem>?>(null)
     val hubItems: StateFlow<List<LayoutItem>?> = _hubItems
 
+    /** LOY Studio hubs announced on this Wi-Fi (phase 4: join without typing). */
+    val finder = HubFinder(app)
+    private var seenAlerts: Set<String> = emptySet()
+
     private val _hubDesk = MutableStateFlow<HubDesk?>(null)
     /** The desk state from the hub; null when not connected. */
     val hubDesk: StateFlow<HubDesk?> = _hubDesk
@@ -97,6 +102,7 @@ class DeskController(private val app: Application) : HubBridge {
     private var lastHubScene: String? = "-"
     /** Last meeting signal sent to the hub ("" = none running), so it is sent only on change. */
     private var sentMeeting: String? = null
+    private var sentNext: String? = null
 
     val settings get() = prefs.settings
 
@@ -194,6 +200,7 @@ class DeskController(private val app: Application) : HubBridge {
         hub.refresh()
         server.refreshAddress()
         hubClient.nudge()
+        updateFinder(true)
         music.start()
         tick()
     }
@@ -308,17 +315,25 @@ class DeskController(private val app: Application) : HubBridge {
         }
         val endsAt = (m as? Meeting.Now)?.event?.end?.takeIf { enabled }
         val key = endsAt?.toString() ?: ""
-        if (key == sentMeeting) return
-        if (hubClient.signal("meeting") { put("active", endsAt != null).put("endsAt", endsAt ?: 0) }) sentMeeting = key
+        if (key != sentMeeting && hubClient.signal("meeting") { put("active", endsAt != null).put("endsAt", endsAt ?: 0) }) sentMeeting = key
+        // The next meeting's start (within the hour), for the hub's "Meeting soon" alert. No title.
+        val startsAt = (m as? Meeting.Next)?.takeIf { enabled && it.minutesUntil <= 60 }?.event?.begin
+        val nextKey = startsAt?.toString() ?: ""
+        if (nextKey != sentNext && hubClient.signal("meeting_next") { put("startsAt", startsAt ?: 0) }) sentNext = nextKey
     }
 
     private fun applyHubState(d: HubDesk) {
         val first = _hubDesk.value == null
         _hubDesk.value = d
         if (first) {
+            finder.stop()
             sentMeeting = null
+            sentNext = null
             sendMeetingSignal(_meeting.value, settings.value.autoOnAir)
         }
+        val ids = d.alerts.map { it.id }.toSet()
+        if (d.buzz && (ids - seenAlerts).isNotEmpty()) buzz()
+        seenAlerts = ids
         hub.phone.set(d.mode)
         // The hub runs the focus timer; the phone only shows it.
         pomodoroJob?.cancel()
@@ -335,6 +350,28 @@ class DeskController(private val app: Application) : HubBridge {
             lastHubScene = scene
             _pageJump.tryEmit(j.optString("page").ifBlank { "home" })
         }
+    }
+
+    fun dismissAlert(id: String) {
+        hubClient.tap("alert") { put("action", "dismiss").put("id", id) }
+    }
+
+    private fun buzz() {
+        try {
+            val v = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                app.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                app.getSystemService(android.os.Vibrator::class.java)
+            }
+            v?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 180, 120, 180), -1))
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Look for LOY Studio on the Wi-Fi while this phone has not joined a desk. */
+    fun updateFinder(inFront: Boolean) {
+        if (inFront && prefs.hubToken == null) finder.start() else finder.stop()
     }
 
     /** A mode button: through the hub when connected (it sets every display), else on this phone. */
