@@ -282,6 +282,17 @@
         h("input", { type: "checkbox", checked: d.alerts,
           onchange: (e) => post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/alerts`, { on: e.target.checked }, e.target.checked ? `${d.name} gets alerts` : `${d.name} gets no alerts`) }),
         "Alerts"),
+      h("label", { class: "inline muted", style: "gap:4px;font-size:12px;margin-right:8px;cursor:pointer;" },
+        h("input", { type: "checkbox", checked: d.role === "remote",
+          onchange: (e) => {
+            const on = e.target.checked;
+            if (on && !confirm(`${d.name} can then change scenes, layouts and rules, and allow new screens.`)) {
+              e.target.checked = false;
+              return;
+            }
+            post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/role`, { role: on ? "remote" : "display" }, on ? `${d.name} is now a remote` : `${d.name} is now a display`);
+          } }),
+        "Remote"),
       h("button", {
         class: "btn sm danger",
         onclick: async () => {
