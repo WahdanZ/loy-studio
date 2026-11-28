@@ -25,9 +25,12 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val layout by ctl.layout.collectAsState()
     val link by ctl.hubClient.link.collectAsState()
     val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
-    val enabled = layout ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
     val hubItems by ctl.hubItems.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
+    // The Mac's card choice applies only while it is connected; offline, the phone shows its own
+    // cards (with the LED and mode controls), not a stale list from the last scene.
+    val enabled = layout?.takeIf { hubDesk != null }
+        ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
     // With the Mac, its grid is the whole dashboard (one page, then Apps). Without, the phone's own pages.
     val grid = hubItems?.takeIf { hubDesk != null }
     val pages = if (grid != null) listOf(DeskPage.HOME)
