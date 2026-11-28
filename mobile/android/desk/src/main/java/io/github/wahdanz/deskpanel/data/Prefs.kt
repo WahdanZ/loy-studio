@@ -25,6 +25,8 @@ data class DeskSettings(
     val breakMinutes: Int = 5,
     /** "display", "remote", "host", or null on a fresh install. */
     val role: String? = null,
+    /** When role = host, also show the desk dashboard on this phone (default on). */
+    val hostShowDesk: Boolean = true,
 )
 
 class Prefs(context: Context) {
@@ -48,6 +50,7 @@ class Prefs(context: Context) {
             .putInt("focusMinutes", next.focusMinutes.coerceIn(1, 120))
             .putInt("breakMinutes", next.breakMinutes.coerceIn(1, 60))
             .apply { if (next.role == null) remove("role") else putString("role", next.role) }
+            .putBoolean("hostShowDesk", next.hostShowDesk)
             .apply()
         _settings.value = readSettings()
     }
@@ -67,6 +70,7 @@ class Prefs(context: Context) {
             focusMinutes = sp.getInt("focusMinutes", d.focusMinutes),
             breakMinutes = sp.getInt("breakMinutes", d.breakMinutes),
             role = sp.getString("role", null),
+            hostShowDesk = sp.getBoolean("hostShowDesk", d.hostShowDesk),
         )
     }
 

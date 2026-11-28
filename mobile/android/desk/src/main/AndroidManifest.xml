@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A short buzz when the desk raises an alert ("Claude Code needs you", "Meeting soon"). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Keeps the Desk OS host server alive while this phone is in Host mode. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <queries>
         <!-- The app drawer lists every launchable app. -->
@@ -47,5 +50,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <service
+            android:name="io.github.wahdanz.deskpanel.host.DeskHostService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local Wi-Fi Desk OS hub server while this phone hosts the desk" />
+        </service>
     </application>
 </manifest>

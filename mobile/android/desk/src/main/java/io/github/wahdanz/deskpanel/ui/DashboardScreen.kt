@@ -59,6 +59,7 @@ fun DashboardScreen(
     enabled: Set<String>,
     onOpenApps: () -> Unit,
     gridItems: List<LayoutItem>? = null,
+    onOpenHost: (() -> Unit)? = null,
 ) {
     val now by ctl.now.collectAsState()
     val settings by ctl.settings.collectAsState()
@@ -194,7 +195,7 @@ fun DashboardScreen(
         val link by ctl.hubClient.link.collectAsState()
         val found by ctl.finder.found.collectAsState()
         val joinScope = rememberCoroutineScope()
-        if (link is HubClient.Link.NotPaired && found.isNotEmpty()) {
+        if (!ctl.isHosting && link is HubClient.Link.NotPaired && found.isNotEmpty()) {
             val hub = found.first()
             Text(
                 "💻 LOY Studio found: ${hub.name} · Join the desk",
@@ -224,6 +225,7 @@ fun DashboardScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (barText.isNotEmpty()) Text(barText, color = Desk.muted, fontSize = 14.sp)
+                if (onOpenHost != null) DeskButton("Host", onClick = onOpenHost, small = true)
                 DeskButton("Apps", onClick = onOpenApps, small = true)
                 DeskButton("Settings", onClick = actions.openSettings, small = true)
             }

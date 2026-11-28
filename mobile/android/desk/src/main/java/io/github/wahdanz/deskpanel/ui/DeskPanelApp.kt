@@ -41,15 +41,24 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
     val hubItems by ctl.hubItems.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
+    val isHost = settings.role == "host"
     val isRemote = settings.role == "remote" && hubDesk?.you?.role == "remote"
     // The Mac's card choice applies only while it is connected; offline, the phone shows its own
     // cards (with the LED and mode controls), not a stale list from the last scene.
-    val enabled = layout?.takeIf { hubDesk != null }
-        ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
+    val enabled = if (isHost) {
+        DeskController.LOCAL_CARDS
+    } else {
+        layout?.takeIf { hubDesk != null }
+            ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
+    }
     // With the Mac, its grid is the whole dashboard (one page, then Apps). Without, the phone's own pages.
-    val grid = hubItems?.takeIf { hubDesk != null }
-    val pages = if (isRemote || grid != null) listOf(DeskPage.HOME)
-    else DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
+    val grid = if (isHost) null else hubItems?.takeIf { hubDesk != null }
+    val pages = when {
+        isHost && settings.hostShowDesk -> listOf(DeskPage.HOME, DeskPage.FOCUS) // slot 0 = Desk, slot 1 = Host controls
+        isHost -> listOf(DeskPage.HOME) // slot 0 = Host controls
+        isRemote || grid != null -> listOf(DeskPage.HOME)
+        else -> DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
+    }
     val pagesNow by rememberUpdatedState(pages)
 
     val pager = rememberPagerState(pageCount = { pagesNow.size + 1 })
@@ -116,8 +125,36 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
 
     Box(Modifier.fillMaxSize().background(Desk.bg)) {
         HorizontalPager(pager, beyondViewportPageCount = 1) { index ->
-            if (isRemote) {
-                if (index == 0) {
+            when {
+                isHost && settings.hostShowDesk -> when (index) {
+                    0 -> DashboardScreen(
+                        ctl = ctl,
+                        actions = dashActions,
+                        page = DeskPage.HOME,
+                        enabled = enabled,
+                        onOpenApps = { scope.launch { pager.animateScrollToPage(2) } },
+                        gridItems = null,
+                        onOpenHost = { scope.launch { pager.animateScrollToPage(1) } },
+                    )
+                    1 -> HostScreen(
+                        ctl = ctl,
+                        onOpenDesk = { scope.launch { pager.animateScrollToPage(0) } },
+                        onOpenApps = { scope.launch { pager.animateScrollToPage(2) } },
+                        onOpenSettings = { showSettings = true },
+                    )
+                    else -> AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                }
+                isHost -> if (index == 0) {
+                    HostScreen(
+                        ctl = ctl,
+                        onOpenDesk = null,
+                        onOpenApps = { scope.launch { pager.animateScrollToPage(1) } },
+                        onOpenSettings = { showSettings = true },
+                    )
+                } else {
+                    AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                }
+                isRemote -> if (index == 0) {
                     RemoteScreen(
                         ctl = ctl,
                         onOpenApps = { scope.launch { pager.animateScrollToPage(1) } },
@@ -126,12 +163,13 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
                 } else {
                     AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
                 }
-            } else {
-                val page = pages.getOrNull(index)
-                if (page != null) {
-                    DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
-                } else {
-                    AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                else -> {
+                    val page = pages.getOrNull(index)
+                    if (page != null) {
+                        DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
+                    } else {
+                        AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+                    }
                 }
             }
         }

@@ -15,7 +15,14 @@ import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.data.Prefs
 import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
+import io.github.wahdanz.deskpanel.displays.DeskLedRegistry
 import io.github.wahdanz.deskpanel.displays.DisplayHub
+import io.github.wahdanz.deskpanel.host.DeskHostService
+import io.github.wahdanz.deskpanel.host.HostAnnouncer
+import io.github.wahdanz.deskpanel.host.HostDesk
+import io.github.wahdanz.deskpanel.host.HostLayout
+import io.github.wahdanz.deskpanel.host.HostRules
+import io.github.wahdanz.deskpanel.host.HostServer
 import io.github.wahdanz.deskpanel.hub.AdminState
 import io.github.wahdanz.deskpanel.hub.Cards
 import io.github.wahdanz.deskpanel.hub.DeskGrid
@@ -41,6 +48,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Calendar
 
 sealed interface WeatherState {
@@ -94,8 +102,39 @@ class DeskController(private val app: Context) {
     val hubItems: StateFlow<List<LayoutItem>?> = _hubItems
 
     /** LOY Studio hubs announced on this Wi-Fi (phase 4: join without typing). */
-    val finder = HubFinder(app)
+    val hostAnnouncer = HostAnnouncer(app)
+    val finder = HubFinder(app) { hostAnnouncer.registeredName }
     private var seenAlerts: Set<String> = emptySet()
+
+    /** In-process Desk OS hub when this phone is in Host mode. */
+    lateinit var hostDesk: HostDesk
+        private set
+    private var hostServer: HostServer? = null
+    private var hostTickerJob: Job? = null
+    private val _hostUrl = MutableStateFlow<String?>(null)
+    val hostUrl: StateFlow<String?> = _hostUrl
+    private val _hostError = MutableStateFlow<String?>(null)
+    val hostError: StateFlow<String?> = _hostError
+
+    init {
+        hostDesk = HostDesk(
+            storeFile = File(app.filesDir, "desk_host.json"),
+            hubName = prefs.settings.value.deviceName,
+            led = { scene, prev ->
+                val l = DeskLedRegistry.led ?: return@HostDesk
+                when {
+                    scene == "night" -> if (l.status.value.powerOn) l.togglePower()
+                    prev == "night" && !l.status.value.powerOn -> {
+                        l.togglePower()
+                        scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m -> l.mode(m.gif, m.label) }
+                    }
+                    else -> scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m -> l.mode(m.gif, m.label) }
+                }
+            },
+        )
+    }
+
+    val isHosting: Boolean get() = settings.value.role == "host"
 
     private val _hubDesk = MutableStateFlow<HubDesk?>(null)
     /** The desk state from the hub; null when not connected. */
@@ -189,6 +228,27 @@ class DeskController(private val app: Context) {
                 loadWeather()
             }
         }
+        scope.launch {
+            settings.map { it.role }.distinctUntilChanged().collect { role ->
+                if (role == "host") startHosting() else stopHosting()
+            }
+        }
+        scope.launch {
+            settings.map { it.deviceName }.distinctUntilChanged().collect { name ->
+                hostRun { hostDesk.hubName = name; hostDesk.broadcastState() }
+            }
+        }
+        scope.launch {
+            hostDesk.state.collect { st ->
+                if (isHosting) {
+                    val mode = st.scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }
+                    hub.phone.set(mode)
+                    pomodoroJob?.cancel()
+                    _pomodoro.value = st.timer
+                    _hubDesk.value = HubDesk.parse(hostDesk.stateMsg())
+                }
+            }
+        }
         scope.launch { settings.collect { tick() } }
         loadEvents()
         loadApps()
@@ -199,8 +259,12 @@ class DeskController(private val app: Context) {
         loadEvents()
         loadWeather()
         hub.refresh()
-        hubClient.nudge()
-        updateFinder(true)
+        if (isHosting) {
+            refreshHostUrl()
+        } else {
+            hubClient.nudge()
+            updateFinder(true)
+        }
         music.start()
         tick()
     }
@@ -232,6 +296,15 @@ class DeskController(private val app: Context) {
 
         val m = DashLogic.pickMeeting(_events.value, nowMs)
         _meeting.value = m
+        if (isHosting) {
+            val endsAt = (m as? Meeting.Now)?.event?.end?.takeIf { s.autoOnAir }
+            val nextAt = (m as? Meeting.Next)?.takeIf { s.autoOnAir && it.minutesUntil <= 60 }?.event?.begin
+            hostRun {
+                hostDesk.setHostMeeting(endsAt, nextAt)
+                hostDesk.evaluate(HostRules.Signals(minuteOfDay = minuteOfDay))
+            }
+            return
+        }
         sendMeetingSignal(m, s.autoOnAir)
         // Auto ON AIR: once per meeting, so a mode the user picks during the meeting sticks.
         // With the hub connected, the hub owns the scene (its rules come in phase 2).
@@ -350,6 +423,10 @@ class DeskController(private val app: Context) {
     }
 
     fun dismissAlert(id: String) {
+        if (isHosting) {
+            hostRun { hostDesk.dismissAlert(id) }
+            return
+        }
         hubClient.tap("alert") { put("action", "dismiss").put("id", id) }
     }
 
@@ -368,15 +445,23 @@ class DeskController(private val app: Context) {
 
     /** Look for LOY Studio on the Wi-Fi while this phone has not joined a desk. */
     fun updateFinder(inFront: Boolean) {
-        if (inFront && prefs.hubToken == null) finder.start() else finder.stop()
+        if (inFront && prefs.hubToken == null && !isHosting) finder.start() else finder.stop()
     }
 
-    /** A mode button: through the hub when connected (it sets every display), else on this phone. */
+    /** A mode button: through the host/hub when active (sets every display), else on this phone. */
     fun chooseMode(mode: DeskMode?) {
+        if (isHosting) {
+            hostSetScene(mode?.id?.let { HostDesk.MODE_TO_SCENE[it] })
+            return
+        }
         if (!hubClient.tap("mode") { put("mode", mode?.id ?: JSONObject.NULL) }) hub.setMode(mode)
     }
 
     fun chooseScene(id: String?) {
+        if (isHosting) {
+            hostSetScene(id)
+            return
+        }
         if (!hubClient.tap("scene") { put("scene", id ?: JSONObject.NULL) }) hub.say("Not connected to LOY Studio")
     }
 
@@ -428,9 +513,91 @@ class DeskController(private val app: Context) {
         if (label != null) hub.say("$label sent to the Mac")
     }
 
+    // --- host mode (this phone runs the Desk OS hub) -------------------------------------------
+
+    private fun startHosting() {
+        if (hostServer != null) return
+        finder.stop()
+        if (prefs.hubToken != null) hubClient.forget()
+        _hostError.value = null
+        val srv = HostServer(
+            desk = hostDesk,
+            assetLoader = { name ->
+                runCatching { app.assets.open("display/$name").use { it.readBytes() } }.getOrNull()
+            },
+            port = HostServer.DEFAULT_PORT,
+        )
+        try {
+            srv.startServer()
+            hostServer = srv
+            hostAnnouncer.start(settings.value.deviceName, HostServer.DEFAULT_PORT)
+            DeskHostService.start(app)
+            refreshHostUrl()
+            _hubDesk.value = HubDesk.parse(hostDesk.stateMsg())
+            hostTickerJob?.cancel()
+            hostTickerJob = scope.launch {
+                var ticks = 0
+                while (true) {
+                    delay(1_000L)
+                    ticks++
+                    srv.postHub {
+                        hostDesk.tickTimer()
+                        if (ticks % 15 == 0) {
+                            val cal = Calendar.getInstance()
+                            val min = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+                            hostDesk.evaluate(HostRules.Signals(minuteOfDay = min))
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            _hostError.value = "Can't start host on port ${HostServer.DEFAULT_PORT}: ${e.message}"
+            runCatching { srv.stopServer() }
+            hostServer = null
+        }
+    }
+
+    private fun stopHosting() {
+        hostTickerJob?.cancel()
+        hostTickerJob = null
+        hostAnnouncer.stop()
+        hostServer?.stopServer()
+        hostServer = null
+        DeskHostService.stop(app)
+        _hostUrl.value = null
+        _hostError.value = null
+        if (!hubClient.connected) _hubDesk.value = null
+    }
+
+    private fun refreshHostUrl() {
+        val ip = HostServer.localIp()
+        _hostUrl.value = ip?.let { "http://$it:${HostServer.DEFAULT_PORT}/display" }
+    }
+
+    private fun hostRun(block: () -> Unit) {
+        val srv = hostServer
+        if (srv != null) srv.postHub(block) else runCatching(block)
+    }
+
+    fun hostSetScene(scene: String?) = hostRun { hostDesk.setScene(scene) }
+    fun hostStartTimer() = hostRun { hostDesk.startTimer(settings.value.focusMinutes, settings.value.breakMinutes) }
+    fun hostStopTimer() = hostRun { hostDesk.stopTimer() }
+    fun hostAnswerJoin(id: String, allow: Boolean) = hostRun { hostDesk.answerJoin(id, allow) }
+    fun hostSetAlerts(displayId: String, on: Boolean) = hostRun { hostDesk.setDisplayAlerts(displayId, on) }
+    fun hostSetRole(displayId: String, role: String) = hostRun { hostDesk.setDisplayRole(displayId, role) }
+    fun hostSetLayout(displayId: String, scene: String, items: List<LayoutItem>?) = hostRun {
+        hostDesk.setLayout(displayId, scene, items?.let { HostLayout.itemsToJson(it) })
+    }
+    fun hostRemoveDisplay(displayId: String) = hostRun { hostDesk.removeDisplay(displayId) }
+    fun hostUpdateRules(patch: JSONObject.() -> Unit) = hostRun { hostDesk.updateRules(JSONObject().apply(patch)) }
+
     // --- pomodoro --------------------------------------------------------------------------------
 
     fun startPomodoro() {
+        if (isHosting) {
+            hostStartTimer()
+            return
+        }
         if (hubClient.tap("timer") {
                 put("action", "start").put("focusMin", settings.value.focusMinutes).put("breakMin", settings.value.breakMinutes)
             }
@@ -440,6 +607,10 @@ class DeskController(private val app: Context) {
     }
 
     fun stopPomodoro() {
+        if (isHosting) {
+            hostStopTimer()
+            return
+        }
         if (hubClient.tap("timer") { put("action", "stop") }) return
         val wasRunning = _pomodoro.value.phase != Pomodoro.Phase.IDLE
         setPomodoro(Pomodoro())

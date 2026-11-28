@@ -70,11 +70,10 @@ fun RoleChoices(selected: String?, onPick: (String) -> Unit) {
         )
         RoleOption(
             title = "Host",
-            detail = "Runs the desk hub on this phone.",
-            badge = "Coming soon",
+            detail = "Runs the desk hub on this phone: other phones and browsers join it, no Mac needed.",
             selected = selected == "host",
-            enabled = false,
-            onClick = {},
+            enabled = true,
+            onClick = { onPick("host") },
         )
     }
 }
