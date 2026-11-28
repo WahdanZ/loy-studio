@@ -33,6 +33,17 @@ dependencies {
     implementation "androidx.core:core-ktx:$androidxCoreVersion"
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    implementation 'org.nanohttpd:nanohttpd-websocket:2.3.1'
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:$orgJsonVersion"
 }
+
+tasks.register('copyDisplayAssets', Copy) {
+    from("${project.rootDir}/../../app/static") {
+        include 'display.html', 'display.js', 'display.css'
+    }
+    into("${project.projectDir}/src/main/assets/display")
+}
+
+preBuild.dependsOn(tasks.named('copyDisplayAssets'))
