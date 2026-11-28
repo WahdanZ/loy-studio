@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from app.desk_layout import catalog, clean_items, default_items
-from app.desk_rules import ALERT_RULES, RULES, active_rule, claude_alerts, clean_settings
+from app.desk_rules import ALERT_RULES, RULES, active_rule, claude_alerts, clean_settings, meeting_soon_alerts
 from app.desk_hub import (
     CARD_IDS,
     DECK_KINDS,
@@ -81,6 +81,7 @@ class DeskOS:
         media_runner: Callable[[str], str] = media,
         clock: Callable[[], float] = time.time,
         signals_fn: Optional[Callable[[], Dict[str, Any]]] = None,
+        led_alert: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
     ) -> None:
         self.store_path = store_path
         self.hub_name = hub_name
@@ -91,6 +92,7 @@ class DeskOS:
         self.media_runner = media_runner
         self.clock = clock
         self.signals_fn = signals_fn
+        self.led_alert = led_alert
 
         # Rules (phase 2)
         self.rules_settings: Dict[str, Any] = clean_settings(None)
@@ -101,6 +103,9 @@ class DeskOS:
         self.meeting: Optional[Dict[str, Any]] = None
         self.alerts: List[Dict[str, str]] = []
         self.phone_meetings: Dict[str, int] = {}  # display id -> meeting ends at (ms); no titles
+        self.phone_next: Dict[str, int] = {}  # display id -> next meeting starts at (ms); no titles
+        self.dismissed: set = set()  # alert ids someone closed; forgotten when the alert ends
+        self._alerted: set = set()  # alert ids already flashed on the LED / buzzed
         self._signals: Dict[str, Any] = {}
         self._rules_task: Optional[asyncio.Task] = None
 
@@ -260,7 +265,7 @@ class DeskOS:
             except Exception:
                 pass
         display["seen"] = int(self.clock())
-        await self._send(display["id"], self.state_msg())
+        await self._send(display["id"], self.state_msg(display))
         await self._send(display["id"], self.layout_msg(display))
         try:
             feed = await asyncio.to_thread(self.feed_fn)
@@ -284,8 +289,9 @@ class DeskOS:
             self.conns.pop(display_id, None)
 
     async def broadcast_state(self) -> None:
-        msg = self.state_msg()
-        await asyncio.gather(*(self._send(i, msg) for i in list(self.conns)), return_exceptions=True)
+        """Each display gets the desk state; alerts only where they are turned on and not dismissed."""
+        byid = {d["id"]: d for d in self.displays}
+        await asyncio.gather(*(self._send(i, self.state_msg(byid.get(i))) for i in list(self.conns)), return_exceptions=True)
 
     async def broadcast_layouts(self) -> None:
         byid = {d["id"]: d for d in self.displays}
@@ -296,7 +302,14 @@ class DeskOS:
     def scene_info(self, sid: Optional[str]) -> Optional[Dict[str, Any]]:
         return next((dict(s) for s in SCENES if s["id"] == sid), None)
 
-    def state_msg(self) -> Dict[str, Any]:
+    def gets_alerts(self, display: Optional[Dict[str, Any]]) -> bool:
+        if display is None:
+            return True
+        return bool(display.get("alerts", display.get("kind") == "android"))
+
+    def state_msg(self, display: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        alerts = [{k: a[k] for k in ("id", "text", "level")} for a in self.alerts if a["id"] not in self.dismissed] \
+            if self.gets_alerts(display) else []
         return {
             "type": "state",
             "hub": self.hub_name,
@@ -308,7 +321,8 @@ class DeskOS:
             "timer": {k: self.timer[k] for k in ("phase", "endsAt", "focusMin", "breakMin")},
             "auto": {"rule": self.rule_now, "reason": self.reason} if (self.rule_now and not self.manual) else None,
             "meeting": self.meeting,
-            "alerts": self.alerts,
+            "alerts": alerts,
+            "buzz": bool(self.rules_settings.get("alertBuzz")),
             "displays": [{"name": "LED panel", "kind": "led", "online": None}] + [
                 {"name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns} for d in self.displays
             ],
@@ -348,6 +362,7 @@ class DeskOS:
             **{k: v for k, v in self.state_msg().items() if k != "type"},
             "displayList": [
                 {"id": d["id"], "name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns, "seen": d.get("seen"),
+                 "alerts": self.gets_alerts(d),
                  "layouts": {sid: self.items_for(d, sid) for sid in SCENE_IDS},
                  "custom": sorted((d.get("layouts") or {}).keys())}
                 for d in self.displays
@@ -439,6 +454,22 @@ class DeskOS:
             else:
                 self.phone_meetings.pop(display["id"], None)
             await self.evaluate()
+        elif msg.get("kind") == "meeting_next":
+            now_ms = int(self.clock() * 1000)
+            starts = msg.get("startsAt")
+            if isinstance(starts, (int, float)) and now_ms - 60_000 < starts < now_ms + 24 * 3600 * 1000:
+                self.phone_next[display["id"]] = int(starts)
+            else:
+                self.phone_next.pop(display["id"], None)
+            await self.evaluate()
+
+    async def set_display_alerts(self, display_id: str, on: bool) -> None:
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        d["alerts"] = bool(on)
+        self.save()
+        await self.broadcast_state()
 
     async def _rules_loop(self) -> None:
         while self._running:
@@ -476,7 +507,17 @@ class DeskOS:
             self.meeting = {"title": "", "endsAt": max(self.phone_meetings.values()), "source": "phone"}
         else:
             self.meeting = None
-        self.alerts = claude_alerts(sig.get("sessions") or [], self.rules_settings)
+        self.phone_next = {k: v for k, v in self.phone_next.items() if v > now_ms - 60_000}
+        sig["phoneNext"] = list(self.phone_next.values())
+        self.alerts = claude_alerts(sig.get("sessions") or [], self.rules_settings) + \
+            meeting_soon_alerts(sig, self.rules_settings, now_ms)
+        active_ids = {a["id"] for a in self.alerts}
+        self.dismissed &= active_ids
+        new = [a for a in self.alerts if a["id"] not in self._alerted]
+        self._alerted = active_ids
+        if new and self.led_alert and self.rules_settings.get("alertLed"):
+            for a in new:
+                asyncio.create_task(self._flash(a))
 
         timer_on = self.timer["phase"] != "idle"
         if timer_on and rid not in ("meeting", "call"):
@@ -501,6 +542,12 @@ class DeskOS:
             self.reason = top[1]
         if (self.reason, self.meeting, self.alerts) != before:
             await self.broadcast_state()
+
+    async def _flash(self, alert: Dict[str, Any]) -> None:
+        try:
+            await self.led_alert(alert)
+        except Exception:
+            log.exception("LED alert failed")
 
     async def set_deck(self, deck: Any) -> None:
         self.deck = clean_deck(deck)
@@ -528,6 +575,10 @@ class DeskOS:
             button = next((b for b in self.deck if b["id"] == msg.get("id")), None)
             if button:
                 self.last_action = f"{who}: {button['label']} → " + await asyncio.to_thread(self.deck_runner, button)
+        elif kind == "alert":
+            if msg.get("action") == "dismiss" and any(a["id"] == msg.get("id") for a in self.alerts):
+                self.dismissed.add(msg["id"])
+                await self.broadcast_state()
         elif kind == "media":
             action = str(msg.get("action"))
             if action in MEDIA_ACTIONS:

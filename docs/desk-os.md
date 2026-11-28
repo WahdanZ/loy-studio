@@ -1,6 +1,6 @@
 # Desk OS: one hub, many displays
 
-Status: phases 1 to 3 built (scenes + live sync, smart rules, layout editor), 2026-11-28. Phase 4 is next.
+Status: all four phases built (scenes + live sync, smart rules, layout editor, discovery + alerts), 2026-11-28.
 Replaces the "phone app with a Mac feed" model of Desk Panel v1.
 
 ## Goal
@@ -126,6 +126,30 @@ has no phone calendar, notes or phone music). On a phone, a short card switches 
 Built-in layouts are in `DEFAULTS` in `app/desk_layout.py`. Tests: `tests/test_desk_layout.py`,
 `DeskGridTest.kt`.
 
+## Phase 4: discovery and alerts
+
+**Finding the Mac.** While LOY Studio runs in Wi-Fi (LAN) mode on a Mac, it announces itself with
+Bonjour as `_loystudio._tcp` (macOS's own `dns-sd`, wrapped so the announcement ends with LOY
+Studio, even after a crash). A phone that has not joined yet looks for it while the dashboard is in
+front: the dashboard shows "LOY Studio found: <Mac> · Join the desk", and Settings lists it with a
+**Connect** button. Joining still needs **Allow** on the Mac with matching codes.
+
+**Alerts.** Short messages that go only to some screens:
+
+| Alert | When | LED text |
+|---|---|---|
+| Claude Code needs you | A session's tool call has waited 2 min | CLAUDE / NEEDS YOU |
+| Meeting soon | 5 min before a meeting: the Mac calendar (with its title), or a phone's calendar (start time only) | MEETING / IN 4 MIN |
+
+- Each display has an **Alerts** switch in the Desk card (phones on, browsers off by default).
+- **LED panel flashes new alerts** (10 s in alert Slot 3, then back to what played) and **Phones
+  buzz on new alerts**: switches in Rules. Each alert flashes and buzzes once.
+- Tap an alert (✕) on any screen to close it everywhere; it comes back only as a new alert.
+
+Code: `meeting_soon_alerts`/`claude_alerts` in `app/desk_rules.py`, routing in `DeskOS.state_msg`,
+`desk_led_alert` and `_desk_mdns_start` in `app/server.py`, `HubFinder.kt` on the phone. Tests:
+`tests/test_desk_rules.py`.
+
 ## Build plan
 
 | Phase | What | Done when |
@@ -133,7 +157,7 @@ Built-in layouts are in `DEFAULTS` in `app/desk_layout.py`. Tests: `tests/test_d
 | 1. Scenes + live sync (done) | `app/desk/` (state, scenes, displays, ws). Join flow with approval on the Mac. Browser display at `/display`. Desk Panel connects as a WebSocket client and renders `state` + `layout`. LED follows the scene. Scene bar in LOY Studio. | Changing a scene on the Mac, phone or browser shows on all of them within 1 s. Tests for state, priority and join. |
 | 2. Smart rules (done) | Rule engine with the built-in rules (meeting, call active, Claude waiting, timer, idle/locked, night, front app), on/off toggles in LOY Studio. Phone calendar signals. | Each rule tested with fake signals; meeting start/end round trip works on the emulator. |
 | 3. Layout editor (done) | Per display, per scene card grid in LOY Studio (drag on, drag off, resize). Phone and browser render the grid. | Moving a card on the Mac moves it on the phone live. |
-| 4. Discovery + alerts | Hub advertises `_loystudio._tcp` (`dns-sd -R`); phone finds it (NsdManager). Alert routing + LED Slot 3 alert + phone buzz. | A new phone shows "Found LOY Studio, Connect" with no typing; "Claude needs you" reaches only phone + LED. |
+| 4. Discovery + alerts (done) | Hub advertises `_loystudio._tcp` (`dns-sd -R`); phone finds it (NsdManager). Alert routing + LED Slot 3 alert + phone buzz. | A new phone shows "Found LOY Studio, Connect" with no typing; "Claude needs you" reaches only phone + LED. |
 
 What stays from v1: the phone's cards and pages, the LED mode GIFs, the Mac feed (stats, music,
 Claude Code sessions), the Control deck (Mac-defined buttons, no shell), the focus timer and notes.

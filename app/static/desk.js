@@ -255,6 +255,14 @@
       h("p", { class: "muted", style: "font-size:12px;" },
         "Rules switch the scene by themselves and switch back when the reason ends. A scene you pick by hand stays until the next rule starts. The focus timer wins over Away, Night and Coding."),
       ...s.ruleList.map(row),
+      h("div", { class: "inline", style: "gap:16px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border);" },
+        h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
+          h("input", { type: "checkbox", checked: r.alertLed, disabled: !r.enabled, onchange: (e) => save({ alertLed: e.target.checked }) }),
+          "LED panel flashes new alerts"),
+        h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
+          h("input", { type: "checkbox", checked: r.alertBuzz, disabled: !r.enabled, onchange: (e) => save({ alertBuzz: e.target.checked }) }),
+          "Phones buzz on new alerts")),
+      h("p", { class: "muted", style: "font-size:12px;" }, "Alerts go only to displays with Alerts ticked (phones by default). Closing an alert on one screen closes it everywhere."),
       h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);" },
         h("span", { class: "muted", style: "font-size:12.5px;" }, "Night from"), from, h("span", { class: "muted", style: "font-size:12.5px;" }, "to"), to,
         h("span", { class: "muted", style: "font-size:12.5px;margin-left:8px;" }, "Away after"), idle, h("span", { class: "muted", style: "font-size:12.5px;" }, "min"),
@@ -270,6 +278,10 @@
         h("span", { style: `display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${d.online ? "#22c55e" : "#64748b"}` }),
         `${d.kind === "android" ? "📱" : "🖥️"} ${d.name}`,
         h("span", { class: "muted", style: "font-size:12px;margin-left:6px;" }, d.online ? "Connected" : "Offline")),
+      h("label", { class: "inline muted", style: "gap:4px;font-size:12px;margin-left:auto;margin-right:8px;cursor:pointer;" },
+        h("input", { type: "checkbox", checked: d.alerts,
+          onchange: (e) => post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/alerts`, { on: e.target.checked }, e.target.checked ? `${d.name} gets alerts` : `${d.name} gets no alerts`) }),
+        "Alerts"),
       h("button", {
         class: "btn sm danger",
         onclick: async () => {
@@ -283,7 +295,7 @@
       h("div", { style: "padding:6px 0;" }, "💡 LED panel ", h("span", { class: "muted", style: "font-size:12px;" }, "follows the scene over Bluetooth")),
       ...rows,
       h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" },
-        "Add a screen: open ", link, " in its browser, or open Desk Panel on a phone › Settings › Connect to LOY Studio. Then allow it here."));
+        "Add a screen: open ", link, " in its browser. A phone with Desk Panel finds this Mac by itself (Settings › LOY Studio on the Mac). Then allow it here."));
   }
 
   function deckEditor(s) {

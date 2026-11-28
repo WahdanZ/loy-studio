@@ -24,7 +24,9 @@ RULES: List[Dict[str, Any]] = [
 ]
 ALERT_RULES: List[Dict[str, Any]] = [
     {"id": "claude", "default": True,
-     "label": "Claude Code needs you", "detail": "Alert on phones and browsers when a session waits on a tool for 2 minutes."},
+     "label": "Claude Code needs you", "detail": "Alert when a session waits on a tool for 2 minutes."},
+    {"id": "meeting_soon", "default": True,
+     "label": "Meeting soon", "detail": "Alert 5 minutes before a meeting (Mac calendar, or a phone's calendar)."},
 ]
 RULE_IDS = [r["id"] for r in RULES] + [r["id"] for r in ALERT_RULES]
 DEFAULT_SETTINGS: Dict[str, Any] = {
@@ -33,6 +35,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "nightFrom": "22:00",
     "nightTo": "07:00",
     "idleMinutes": 10,
+    "alertLed": True,   # the LED panel flashes new alerts
+    "alertBuzz": True,  # phones vibrate on new alerts
 }
 
 
@@ -66,6 +70,9 @@ def clean_settings(raw: Any) -> Dict[str, Any]:
     for k in ("nightFrom", "nightTo"):
         if minutes_of(raw.get(k)) is not None:
             out[k] = str(raw[k]).strip()
+    for k in ("alertLed", "alertBuzz"):
+        if isinstance(raw.get(k), bool):
+            out[k] = raw[k]
     try:
         out["idleMinutes"] = max(2, min(120, int(raw.get("idleMinutes", out["idleMinutes"]))))
     except (TypeError, ValueError):
@@ -112,6 +119,23 @@ def _reason(rid: str, s: Dict[str, Any], settings: Dict[str, Any]) -> Optional[s
     return None
 
 
+def meeting_soon_alerts(signals: Dict[str, Any], settings: Dict[str, Any], now_ms: int) -> List[Dict[str, str]]:
+    """'Standup in 4 min' from the Mac calendar; 'A meeting in 4 min' from a phone (no title)."""
+    if not settings.get("enabled") or not settings.get("rules", {}).get("meeting_soon"):
+        return []
+    soon = []
+    nxt = signals.get("macNext")
+    if nxt and 0 <= int(nxt.get("minutesLeft", -1)) <= 5 and not signals.get("macMeeting"):
+        soon.append((nxt.get("title") or "A meeting", int(nxt["minutesLeft"]), "mac"))
+    for starts in signals.get("phoneNext") or []:
+        mins = (int(starts) - now_ms + 59_999) // 60_000
+        if 0 <= mins <= 5 and not soon:
+            soon.append(("A meeting", int(mins), "phone"))
+    return [{"id": f"meeting_soon:{src}:{title}", "kind": "meeting_soon", "level": "info",
+             "text": f"{title} in {m} min" if m else f"{title} starts now",
+             "led": ["MEETING", f"IN {m} MIN" if m else "NOW"], "style": "meeting"} for title, m, src in soon[:1]]
+
+
 def claude_alerts(sessions: List[Dict[str, Any]], settings: Dict[str, Any]) -> List[Dict[str, str]]:
     """One alert per Claude Code session that waits on a tool (likely a permission prompt)."""
     if not settings.get("enabled") or not settings.get("rules", {}).get("claude"):
@@ -120,6 +144,7 @@ def claude_alerts(sessions: List[Dict[str, Any]], settings: Dict[str, Any]) -> L
     for x in sessions or []:
         if x.get("status") == "needs_you":
             tool = f" ({x['detail']})" if x.get("detail") else ""
-            out.append({"id": f"claude:{x.get('project')}", "level": "attention",
-                        "text": f"Claude Code needs you: {x.get('project')}{tool}"})
+            out.append({"id": f"claude:{x.get('project')}", "kind": "claude", "level": "attention",
+                        "text": f"Claude Code needs you: {x.get('project')}{tool}",
+                        "led": ["CLAUDE", "NEEDS YOU"], "style": "warning"})
     return out

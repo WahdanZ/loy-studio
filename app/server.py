@@ -4349,6 +4349,7 @@ DESK_MODE_GIFS = {
     "break": "13_mode_coffee_break.gif",
 }
 DESK_KEY = web.AppKey("desk", DeskOS)
+DESK_MDNS_KEY = web.AppKey("desk_mdns", subprocess.Popen)
 
 
 async def _desk_led_power(on: bool) -> None:
@@ -4379,8 +4380,8 @@ async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
 _desk_cal_cache: Dict[str, Any] = {"ts": 0.0, "event": None}
 
 
-def _desk_mac_meeting(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The meeting in progress in the Mac calendar (ICS feed or EventKit). Never opens Calendar.app."""
+def _desk_mac_meeting(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """The meeting in progress and the next one, from the Mac calendar (ICS or EventKit). Never opens Calendar.app."""
     now = time.time()
     if now - _desk_cal_cache["ts"] < 45:
         return _desk_cal_cache["event"]
@@ -4393,8 +4394,14 @@ def _desk_mac_meeting(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             ev = _smart._get_macos_eventkit_event(within_minutes=120, calendar_name=str(cfg.get("calendar_name") or ""))
     except Exception:
         ev = None
-    cur = (ev or {}).get("current")
-    _desk_cal_cache.update(ts=now, event={"title": cur.get("title", ""), "endsIn": cur.get("ends_in", 0)} if cur else None)
+    ev = ev or {}
+    cur = ev.get("current")
+    nxt = {"title": ev.get("title", ""), "minutesLeft": int(ev["minutes_left"])} \
+        if ev.get("title") and isinstance(ev.get("minutes_left"), int) and ev["minutes_left"] >= 0 else None
+    _desk_cal_cache.update(ts=now, event={
+        "current": {"title": cur.get("title", ""), "endsIn": cur.get("ends_in", 0)} if cur else None,
+        "next": nxt,
+    })
     return _desk_cal_cache["event"]
 
 
@@ -4403,8 +4410,10 @@ def desk_signals() -> Dict[str, Any]:
     cfg = _load_smart_config()
     ctx = detect_mac_context(check_calendar=False)
     now = datetime.datetime.now()
+    cal = _desk_mac_meeting(cfg) or {}
     return {
-        "macMeeting": _desk_mac_meeting(cfg),
+        "macMeeting": cal.get("current"),
+        "macNext": cal.get("next"),
         "inCall": bool(ctx.get("in_call")),
         "idleSeconds": int(ctx.get("idle_seconds") or 0),
         "isCoding": bool(ctx.get("is_coding")),
@@ -4421,6 +4430,39 @@ def _desk_rules_own_led() -> bool:
     """While Desk OS rules run, they drive the LED; the older LED-only context switching steps aside."""
     desk = _DESK_REF.get("desk")
     return bool(desk and desk.rules_settings.get("enabled"))
+
+
+async def desk_led_alert(alert: Dict[str, Any]) -> None:
+    """Flash a new desk alert on the LED panel (alert Slot 3), then restore what played."""
+    if not state.transport or not state.transport.is_connected:
+        return
+    title, sub = (list(alert.get("led") or ["ALERT", ""]) + [""])[:2]
+    gif = render_notification_gif(title=str(title)[:10], subtitle=str(sub)[:10], style=str(alert.get("style") or "warning"), size=state.width)
+    await _flash_temporary_gif(gif, label=f"Desk alert: {alert.get('text', '')}"[:60], duration_s=10)
+
+
+def _desk_mdns_start(app: web.Application) -> None:
+    """Announce the hub on the Wi-Fi (Bonjour, `_loystudio._tcp`) so displays find it without typing."""
+    if sys.platform != "darwin" or not state.lan_enabled or not shutil.which("dns-sd"):
+        return
+    try:
+        # A small shell watchdog: the announcement ends with LOY Studio even after a crash. Values are
+        # passed as positional arguments ($1..$3), never pasted into the script.
+        script = ('dns-sd -R "$1" _loystudio._tcp local "$2" path=/display >/dev/null 2>&1 & P=$!; '
+                  'trap \'kill $P 2>/dev/null; exit 0\' TERM INT; '
+                  'while kill -0 "$3" 2>/dev/null && kill -0 $P 2>/dev/null; do sleep 5; done; kill $P 2>/dev/null')
+        app[DESK_MDNS_KEY] = subprocess.Popen(
+            ["/bin/sh", "-c", script, "desk-mdns", _desk_hub_name(), str(state.bound_port or 18420), str(os.getpid())],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        log.exception("Could not announce the desk hub on the Wi-Fi")
+
+
+def _desk_mdns_stop(app: web.Application) -> None:
+    proc = app.get(DESK_MDNS_KEY)
+    if proc and proc.poll() is None:
+        proc.terminate()
 
 
 def _desk_hub_name() -> str:
@@ -4514,6 +4556,15 @@ async def handle_desk_admin_layout(req: web.Request) -> web.Response:
     return web.json_response(_desk(req).public())
 
 
+async def handle_desk_admin_alerts(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_display_alerts(req.match_info["id"], bool(body.get("on")))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    return web.json_response(_desk(req).public())
+
+
 async def handle_desk_admin_rules(req: web.Request) -> web.Response:
     try:
         await _desk(req).update_rules(await _desk_json(req))
@@ -4567,12 +4618,14 @@ async def handle_desk_admin_deck(req: web.Request) -> web.Response:
 
 async def _start_bg_tasks(app: web.Application) -> None:
     await app[DESK_KEY].start()
+    _desk_mdns_start(app)
     app["reconnect_task"] = asyncio.create_task(_auto_reconnect_loop())
     app["scheduler_task"] = asyncio.create_task(_work_scheduler_loop())
     app["smart_task"] = asyncio.create_task(_smart_watcher_loop())
 
 
 async def _stop_bg_tasks(app: web.Application) -> None:
+    _desk_mdns_stop(app)
     if DESK_KEY in app:
         await app[DESK_KEY].stop()
     for key in ("reconnect_task", "scheduler_task", "smart_task"):
@@ -4591,7 +4644,8 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
-    app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene, signals_fn=desk_signals)
+    app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene,
+                           signals_fn=desk_signals, led_alert=desk_led_alert)
     _DESK_REF["desk"] = app[DESK_KEY]
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
@@ -4676,6 +4730,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/deck", handle_desk_admin_deck)
     app.router.add_post("/api/desk/admin/rules", handle_desk_admin_rules)
     app.router.add_post("/api/desk/admin/displays/{id}/layout", handle_desk_admin_layout)
+    app.router.add_post("/api/desk/admin/displays/{id}/alerts", handle_desk_admin_alerts)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

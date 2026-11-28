@@ -38,8 +38,8 @@ def test_settings_are_validated():
 def test_claude_alerts_only_for_sessions_that_need_you():
     sessions = [{"project": "desk-panel", "status": "needs_you", "detail": "Bash"},
                 {"project": "api", "status": "waiting"}, {"project": "x", "status": "working"}]
-    assert R.claude_alerts(sessions, ON) == [
-        {"id": "claude:desk-panel", "level": "attention", "text": "Claude Code needs you: desk-panel (Bash)"}]
+    got = R.claude_alerts(sessions, ON)
+    assert [(a["id"], a["text"]) for a in got] == [("claude:desk-panel", "Claude Code needs you: desk-panel (Bash)")]
     assert R.claude_alerts(sessions, R.clean_settings({"enabled": True, "rules": {"claude": False}})) == []
 
 
@@ -143,3 +143,88 @@ def test_a_desk_with_displays_from_before_rules_gets_rules_on(tmp_path):
     import json
     (tmp_path / "d.json").write_text(json.dumps({"displays": [{"id": "a", "name": "P", "kind": "android", "tokenHash": "h"}]}))
     assert D.DeskOS(tmp_path / "d.json", "Mac").rules_settings["enabled"] is True
+
+
+# --- phase 4: alerts --------------------------------------------------------------------------
+
+def test_meeting_soon_from_the_mac_or_a_phone():
+    now = 1_000_000_000_000
+    mac = R.meeting_soon_alerts({"macNext": {"title": "Standup", "minutesLeft": 4}}, ON, now)
+    assert [(a["text"], a["led"]) for a in mac] == [("Standup in 4 min", ["MEETING", "IN 4 MIN"])]
+    assert R.meeting_soon_alerts({"macNext": {"title": "Standup", "minutesLeft": 12}}, ON, now) == []
+    assert R.meeting_soon_alerts({"macNext": {"title": "Standup", "minutesLeft": 2},
+                                  "macMeeting": {"title": "Other"}}, ON, now) == []  # already in a meeting
+    phone = R.meeting_soon_alerts({"phoneNext": [now + 3 * 60_000]}, ON, now)
+    assert phone[0]["text"] == "A meeting in 3 min"
+
+
+class WS:
+    def __init__(self):
+        self.sent = []
+
+    async def send_json(self, m):
+        self.sent.append(m)
+
+    async def close(self):
+        pass
+
+    def state(self):
+        return next(m for m in reversed(self.sent) if m["type"] == "state")
+
+
+def test_alerts_go_where_they_are_on_flash_once_and_can_be_dismissed(tmp_path):
+    flashed = []
+
+    async def go():
+        async def led_alert(a):
+            flashed.append(a["id"])
+
+        desk = D.DeskOS(tmp_path / "d.json", "Mac", feed_fn=lambda: {}, led_alert=led_alert)
+        for name, kind in (("Phone", "android"), ("Tablet", "browser")):
+            j = desk.request_join(name, kind)
+            desk.answer_join(j["id"], True)
+        phone, tablet = desk.displays
+        pw, tw = WS(), WS()
+        await desk.connect(phone, pw)
+        await desk.connect(tablet, tw)
+        needs = {**QUIET, "sessions": [{"project": "api", "status": "needs_you", "detail": "Bash"}]}
+        await desk.evaluate(needs)
+        await asyncio.sleep(0)
+        assert [a["text"] for a in pw.state()["alerts"]] == ["Claude Code needs you: api (Bash)"]
+        assert pw.state()["buzz"] is True
+        assert tw.state()["alerts"] == []  # browsers get no alerts unless turned on
+        await desk.evaluate(needs)
+        await asyncio.sleep(0)
+        assert flashed == ["claude:api"]  # the LED flashes a new alert once
+
+        await desk.set_display_alerts(tablet["id"], True)
+        assert len(tw.state()["alerts"]) == 1
+        await desk.handle_tap(tablet, {"kind": "alert", "action": "dismiss", "id": "claude:api"})
+        assert pw.state()["alerts"] == [] and tw.state()["alerts"] == []
+        await desk.evaluate(QUIET)  # the session moved on: the alert ends
+        await desk.evaluate(needs)  # and comes back as a new alert
+        await asyncio.sleep(0)
+        assert len(pw.state()["alerts"]) == 1 and flashed == ["claude:api", "claude:api"]
+
+        desk.rules_settings["alertLed"] = False
+        await desk.evaluate(QUIET)
+        await desk.evaluate(needs)
+        await asyncio.sleep(0)
+        assert len(flashed) == 2
+    asyncio.run(go())
+
+
+def test_a_phone_says_a_meeting_is_coming_without_its_title(tmp_path):
+    now = [1_000_000.0]
+
+    async def go():
+        desk = D.DeskOS(tmp_path / "d.json", "Mac", feed_fn=lambda: {})
+        desk.clock = lambda: now[0]
+        j = desk.request_join("Phone", "android")
+        desk.answer_join(j["id"], True)
+        d = desk.displays[0]
+        await desk.handle_signal(d, {"kind": "meeting_next", "startsAt": int(now[0] * 1000) + 4 * 60_000, "title": "SECRET"})
+        assert [a["text"] for a in desk.alerts] == ["A meeting in 4 min"]
+        await desk.handle_signal(d, {"kind": "meeting_next", "startsAt": 0})
+        assert desk.alerts == []
+    asyncio.run(go())
