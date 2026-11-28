@@ -43,5 +43,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("com.google.zxing:core:3.5.3") // QR codes for pairing (encode only)
     testImplementation("junit:junit:4.13.2")
 }

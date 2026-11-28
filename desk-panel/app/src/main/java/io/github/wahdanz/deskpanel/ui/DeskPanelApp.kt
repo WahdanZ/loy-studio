@@ -6,28 +6,48 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.wahdanz.deskpanel.DeskController
 import kotlinx.coroutines.launch
 
-/** Pages, swipe between them: 0 = dashboard, 1 = apps. Settings opens on top. */
+/** Pages, swipe between them (or volume keys): Home, Focus, Mac, then Apps. Settings opens on top. */
 @Composable
 fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
-    val pager = rememberPagerState { 2 }
+    val layout by ctl.layout.collectAsState()
+    val server by ctl.server.state.collectAsState()
+    val enabled = layout ?: (DeskController.LOCAL_CARDS + if (server.clients.isNotEmpty()) DeskController.MAC_CARDS else emptySet())
+    val pages = DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
+    val pagesNow by rememberUpdatedState(pages)
+
+    val pager = rememberPagerState(pageCount = { pagesNow.size + 1 })
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
+    val pending by ctl.pendingAdd.collectAsState()
 
     LaunchedEffect(Unit) {
         ctl.home.collect {
             showSettings = false
             pager.animateScrollToPage(0)
+        }
+    }
+    LaunchedEffect(Unit) {
+        ctl.pageStep.collect { step ->
+            if (showSettings) return@collect
+            val n = pagesNow.size
+            val cur = pager.currentPage
+            val target = if (cur >= n) 0 else ((cur + step) % n + n) % n
+            pager.animateScrollToPage(target)
         }
     }
     BackHandler(enabled = showSettings || pager.currentPage != 0) {
@@ -42,16 +62,49 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             openLoyStudio = ctl.hub.led::openLoyStudio,
             allowCalendar = settingsActions.allowCalendar,
             openSettings = { showSettings = true },
+            pressDeck = ctl::pressDeck,
+            macMedia = ctl::macMedia,
+            startPomodoro = ctl::startPomodoro,
+            stopPomodoro = ctl::stopPomodoro,
+            addNote = ctl::addNote,
+            toggleNote = ctl::toggleNote,
+            removeNote = ctl::removeNote,
+            clearDoneNotes = ctl::clearDoneNotes,
+            phoneMusic = { action ->
+                when (action) {
+                    "next" -> ctl.music.next()
+                    "previous" -> ctl.music.previous()
+                    else -> ctl.music.playPause()
+                }
+            },
+            allowMusic = settingsActions.allowMusic,
         )
     }
 
     Box(Modifier.fillMaxSize().background(Desk.bg)) {
-        HorizontalPager(pager, beyondViewportPageCount = 1) { page ->
-            when (page) {
-                0 -> DashboardScreen(ctl, dashActions, onOpenApps = { scope.launch { pager.animateScrollToPage(1) } })
-                else -> AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
+        HorizontalPager(pager, beyondViewportPageCount = 1) { index ->
+            val page = pages.getOrNull(index)
+            if (page != null) {
+                DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } })
+            } else {
+                AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
             }
         }
         if (showSettings) SettingsScreen(ctl, settingsActions, onClose = { showSettings = false })
+    }
+
+    pending?.let { p ->
+        AlertDialog(
+            onDismissRequest = ctl::dismissPendingAdd,
+            title = { Text("Add a display?") },
+            text = { Text("Add \"${p.name}\" at ${p.url.removePrefix("http://")} as a display? Every mode you tap will show there too.") },
+            confirmButton = {
+                DeskButton("Add", onClick = {
+                    ctl.dismissPendingAdd()
+                    scope.launch { ctl.hub.say(ctl.addRemoteDisplay(p.url, p.code) ?: "Added ${p.name}") }
+                })
+            },
+            dismissButton = { DeskButton("Cancel", onClick = ctl::dismissPendingAdd) },
+        )
     }
 }

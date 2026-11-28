@@ -47,6 +47,59 @@ No token needed. Tells a hub what this display is.
 `mode` is one of the ids from `/info`, or `null` to clear. Returns the new status. `400` for an
 unknown mode, `401` without a valid token.
 
+## For a hub: layout, feed and events
+
+LOY Studio on the Mac uses these to run the phone as one of its displays
+(`app/desk_hub.py`). All need the token.
+
+### POST /api/v1/layout
+
+Which cards the phone shows, and the Control deck buttons.
+
+```json
+{"cards": ["clock", "mode", "meeting", "mac_stats", "deck"],
+ "deck": [{"id": "mute_mic", "label": "Mic", "emoji": "🎙"}]}
+```
+
+`cards` is a list of ids from `/info` (`cards`), or `null` to go back to the phone's own layout.
+Pages with no card turned on are hidden. A deck button has only an id, a label and an emoji: what
+it does stays on the hub.
+
+### POST /api/v1/feed
+
+Data for the Mac cards. Pushed every few seconds; after 60 s without a feed the cards say the
+Mac is offline.
+
+```json
+{"hub": "MacBook Pro",
+ "stats": {"cpu": 12, "ram": 61, "battery": 80, "charging": true, "diskFreeGb": 120},
+ "music": {"app": "Spotify", "title": "…", "artist": "…", "playing": true},
+ "sessions": [{"project": "desk-panel", "branch": "feat/desk-panel", "status": "working",
+               "detail": "Bash", "minutesAgo": 0}]}
+```
+
+`status` is `working`, `waiting` or `idle`. Sessions carry no message content.
+
+### GET /api/v1/events?wait=25
+
+Long poll: waits up to `wait` seconds (max 25) for taps on the phone, then returns them.
+
+```json
+{"events": [
+  {"type": "deck", "id": "mute_mic", "at": 1764320000000},
+  {"type": "media", "action": "playpause", "at": 1764320000000},
+  {"type": "mode", "mode": "on_air", "auto": true, "at": 1764320000000}
+]}
+```
+
+- `deck`: a Control deck button, by id.
+- `media`: Mac music, `playpause`, `next` or `previous`.
+- `mode`: the phone picked a mode (a tap, the focus timer, or `auto: true` when a meeting starts
+  or ends). The hub follows on the LED panel and the other displays.
+
+Taps are kept only while a hub is polling (the last poll was under a minute ago) and for at most
+30 s, so an old tap never runs later.
+
 ## Try it
 
 ```bash
@@ -60,7 +113,12 @@ curl -X POST http://192.168.1.20:8787/api/v1/mode -H "Authorization: Bearer <tok
 Desk Panel is a client of this same API: **Settings › Displays › Add a display**, type the other
 phone's address and code. From then on, every mode you tap goes to that phone too.
 
-## Ideas for v2
+## QR code
 
-Push instead of polling (a WebSocket or Server-Sent Events), text and image content (not only
-modes), and discovery with mDNS (`_deskpanel._tcp`) so no one types an IP address.
+With the Wi-Fi display on, Settings also shows a QR code: `deskpanel://add?u=<address>&c=<code>&n=<name>`.
+Another phone's camera opens it in Desk Panel, which asks before adding the display.
+
+## Ideas for later
+
+Discovery with mDNS (`_deskpanel._tcp`) so the Mac finds phones without an IP address, and text
+or image content pushed to a display (not only modes and cards).

@@ -31,6 +31,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.WeatherState
+import io.github.wahdanz.deskpanel.data.DeckButton
+import io.github.wahdanz.deskpanel.data.MacFeed
+import io.github.wahdanz.deskpanel.data.NoteItem
+import io.github.wahdanz.deskpanel.data.PhoneTrack
+import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.data.DeskSettings
 import io.github.wahdanz.deskpanel.displays.Display
 import io.github.wahdanz.deskpanel.displays.DisplayKind
@@ -47,6 +52,13 @@ import java.util.Locale
 /** Everything a dashboard card may show, read once per frame from DeskController. */
 data class DashState(
     val now: Long,
+    val macFeed: MacFeed? = null,
+    val hubListening: Boolean = false,
+    val deck: List<DeckButton> = emptyList(),
+    val notes: List<NoteItem> = emptyList(),
+    val pomodoro: Pomodoro = Pomodoro(),
+    val phoneTrack: PhoneTrack? = null,
+    val musicAccess: Boolean = false,
     val settings: DeskSettings,
     val meeting: Meeting,
     val calendarOff: Boolean,
@@ -64,24 +76,54 @@ class DashActions(
     val openLoyStudio: () -> Unit,
     val allowCalendar: () -> Unit,
     val openSettings: () -> Unit,
+    val pressDeck: (DeckButton) -> Unit = {},
+    val macMedia: (String) -> Unit = {},
+    val startPomodoro: () -> Unit = {},
+    val stopPomodoro: () -> Unit = {},
+    val addNote: (String) -> Unit = {},
+    val toggleNote: (Long) -> Unit = {},
+    val removeNote: (Long) -> Unit = {},
+    val clearDoneNotes: () -> Unit = {},
+    val phoneMusic: (String) -> Unit = {},
+    val allowMusic: () -> Unit = {},
 )
 
 enum class CardArea { MAIN, SIDE, BOTTOM }
 
+/** Dashboard pages, swiped (or volume keys). A page with no cards turned on is left out. */
+enum class DeskPage(val title: String) { HOME("Home"), FOCUS("Focus"), MAC("Mac") }
+
 /**
  * One section of the dashboard. To add a feature: write a DashCard and put it in [DashCards.all].
- * MAIN is the big left column (top in portrait), SIDE the right column, BOTTOM the full-width row.
+ * On the HOME page, MAIN is the big left column (top in portrait), SIDE the right column and
+ * BOTTOM the full-width row. Other pages show their cards as panels. The id is what the Mac hub
+ * turns on or off (POST /api/v1/layout); add new ids to DisplayApiServer.CARD_IDS too.
  */
-class DashCard(val id: String, val area: CardArea, val content: @Composable (DashState, DashActions) -> Unit)
+class DashCard(
+    val id: String,
+    val page: DeskPage,
+    val area: CardArea = CardArea.MAIN,
+    val title: String? = null,
+    val content: @Composable (DashState, DashActions) -> Unit,
+)
 
 object DashCards {
     val all: List<DashCard> = listOf(
-        DashCard("clock", CardArea.MAIN) { s, _ -> ClockCard(s) },
-        DashCard("mode", CardArea.MAIN) { s, _ -> ModeBanner(s.phoneMode) },
-        DashCard("meeting", CardArea.MAIN) { s, a -> MeetingLine(s, a) },
-        DashCard("weather", CardArea.MAIN) { s, a -> WeatherLine(s, a) },
-        DashCard("displays", CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
-        DashCard("controls", CardArea.BOTTOM) { s, a -> ControlsRow(s, a) },
+        DashCard("clock", DeskPage.HOME, CardArea.MAIN) { s, _ -> ClockCard(s) },
+        DashCard("mode", DeskPage.HOME, CardArea.MAIN) { s, _ -> ModeBanner(s.phoneMode) },
+        DashCard("meeting", DeskPage.HOME, CardArea.MAIN) { s, a -> MeetingLine(s, a) },
+        DashCard("weather", DeskPage.HOME, CardArea.MAIN) { s, a -> WeatherLine(s, a) },
+        DashCard("displays", DeskPage.HOME, CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
+        DashCard("controls", DeskPage.HOME, CardArea.BOTTOM) { s, a -> ControlsRow(s, a) },
+
+        DashCard("pomodoro", DeskPage.FOCUS, title = "Focus timer") { s, a -> PomodoroCard(s, a) },
+        DashCard("notes", DeskPage.FOCUS, title = "Notes") { s, a -> NotesCard(s, a) },
+        DashCard("music", DeskPage.FOCUS, title = "Playing on this phone") { s, a -> PhoneMusicCard(s, a) },
+
+        DashCard("mac_stats", DeskPage.MAC, title = "Mac") { s, _ -> MacStatsCard(s) },
+        DashCard("mac_music", DeskPage.MAC, title = "Playing on the Mac") { s, a -> MacMusicCard(s, a) },
+        DashCard("mac_sessions", DeskPage.MAC, title = "Claude Code") { s, _ -> SessionsCard(s) },
+        DashCard("deck", DeskPage.MAC, title = "Control deck") { s, a -> DeckCard(s, a) },
     )
 }
 

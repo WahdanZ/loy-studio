@@ -33,6 +33,9 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
     private var modeBeforeAuto: DeskMode? = null
     val autoOnAirActive: Boolean get() = autoSnapshot != null
 
+    /** Told about every mode this phone picks (by a tap, a meeting or the pomodoro), so the Mac hub can follow. */
+    var onModeChosen: ((mode: DeskMode?, auto: Boolean) -> Unit)? = null
+
     fun start() = _displays.value.forEach { it.start() }
     fun stop() = _displays.value.forEach { it.stop() }
     fun refresh() = _displays.value.forEach { it.refresh() }
@@ -41,6 +44,7 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
     fun setMode(mode: DeskMode?) {
         autoSnapshot = null
         sendToAll(mode)
+        onModeChosen?.invoke(mode, false)
         val online = _displays.value.count { it.status.value.online }
         _messages.tryEmit(mode?.let { "${it.label} on $online display${if (online == 1) "" else "s"}" } ?: "Mode cleared")
     }
@@ -64,6 +68,7 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
         autoSnapshot = _displays.value.associate { it.id to it.snapshot() }
         modeBeforeAuto = _mode.value
         sendToAll(DeskMode.ON_AIR)
+        onModeChosen?.invoke(DeskMode.ON_AIR, true)
         _messages.tryEmit("Meeting started: ON AIR")
     }
 
@@ -72,6 +77,7 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
         val snap = autoSnapshot ?: return
         autoSnapshot = null
         _mode.value = modeBeforeAuto
+        onModeChosen?.invoke(modeBeforeAuto, true)
         for (d in _displays.value) {
             scope.launch {
                 try {
@@ -81,6 +87,10 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
             }
         }
         _messages.tryEmit("Meeting ended")
+    }
+
+    fun say(message: String) {
+        _messages.tryEmit(message)
     }
 
     fun togglePower(d: Display) = scope.launch { d.togglePower(); d.refresh() }

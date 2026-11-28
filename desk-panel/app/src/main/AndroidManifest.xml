@@ -42,11 +42,29 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Pairing QR codes: deskpanel://add?u=...&c=...&n=... (asks before adding). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="deskpanel" android:host="add" />
+            </intent-filter>
             <!-- Also an icon in the old launcher, to try it before switching. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Lets the user allow "what is playing" info (Notification access). Reads no notifications. -->
+        <service
+            android:name=".data.MediaAccessService"
+            android:exported="false"
+            android:label="Desk Panel music info"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

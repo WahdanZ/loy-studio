@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -51,10 +52,12 @@ class MainActivity : ComponentActivity() {
 
         val settingsActions = SettingsActions(
             allowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) },
+            allowMusic = { tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             openHomeSettings = ::openHomeSettings,
             isDefaultHome = ::isDefaultHome,
         )
         setContent { DeskTheme { DeskPanelApp(ctl, settingsActions) } }
+        if (intent?.action == Intent.ACTION_VIEW) ctl.handleLink(intent.data)
 
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
 
@@ -77,8 +80,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home pressed while we are already in front: back to the dashboard.
-        ctl.homePressed()
+        // A deskpanel:// link (QR code), or Home pressed while we are in front: back to the dashboard.
+        if (intent.action == Intent.ACTION_VIEW) ctl.handleLink(intent.data) else ctl.homePressed()
+    }
+
+    /** Volume keys move between pages (Settings can turn this off). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+            KeyEvent.KEYCODE_VOLUME_UP -> -1
+            else -> 0
+        }
+        if (step != 0 && ctl.settings.value.volumeKeysPages) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) ctl.stepPage(step)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {
@@ -112,6 +129,13 @@ class MainActivity : ComponentActivity() {
                 return
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun tryStart(i: Intent) {
+        try {
+            startActivity(i)
+        } catch (_: Exception) {
         }
     }
 

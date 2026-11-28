@@ -1,9 +1,17 @@
 package io.github.wahdanz.deskpanel
 
 import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.Uri
 import io.github.wahdanz.deskpanel.data.AppsRepo
 import io.github.wahdanz.deskpanel.data.CalendarRepo
+import io.github.wahdanz.deskpanel.data.DeckButton
 import io.github.wahdanz.deskpanel.data.LaunchableApp
+import io.github.wahdanz.deskpanel.data.MacFeed
+import io.github.wahdanz.deskpanel.data.NoteItem
+import io.github.wahdanz.deskpanel.data.PhoneMusic
+import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.data.Prefs
 import io.github.wahdanz.deskpanel.data.RemoteDisplayConfig
 import io.github.wahdanz.deskpanel.data.Weather
@@ -11,11 +19,14 @@ import io.github.wahdanz.deskpanel.data.WeatherRepo
 import io.github.wahdanz.deskpanel.displays.DisplayHub
 import io.github.wahdanz.deskpanel.logic.CalEvent
 import io.github.wahdanz.deskpanel.logic.DashLogic
+import io.github.wahdanz.deskpanel.logic.DeskMode
 import io.github.wahdanz.deskpanel.logic.Meeting
 import io.github.wahdanz.deskpanel.server.DisplayApiServer
 import io.github.wahdanz.deskpanel.server.HttpJson
+import io.github.wahdanz.deskpanel.server.HubBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,18 +47,22 @@ sealed interface WeatherState {
     data class Failed(val message: String) : WeatherState
 }
 
+/** A display offered by a QR code / deskpanel:// link, waiting for the user to say yes. */
+data class PendingAdd(val url: String, val code: String, val name: String)
+
 /**
- * The app's brain, alive as long as the process: clock ticks, calendar, weather, displays and the
- * Wi-Fi Display API. The UI only reads its flows and calls its functions.
+ * The app's brain, alive as long as the process: clock ticks, calendar, weather, displays, the
+ * Mac hub link and the Wi-Fi Display API. The UI only reads its flows and calls its functions.
  */
-class DeskController(private val app: Application) {
+class DeskController(private val app: Application) : HubBridge {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val prefs = Prefs(app)
     private val weatherRepo = WeatherRepo()
     val calendar = CalendarRepo(app)
     val appsRepo = AppsRepo(app)
+    val music = PhoneMusic(app)
     val hub = DisplayHub(app, prefs, scope)
-    val server = DisplayApiServer(prefs, hub.phone, BuildConfig.VERSION_NAME)
+    val server = DisplayApiServer(prefs, hub.phone, BuildConfig.VERSION_NAME, this)
 
     val settings get() = prefs.settings
 
@@ -70,9 +85,36 @@ class DeskController(private val app: Application) {
     private val _apps = MutableStateFlow<List<LaunchableApp>?>(null)
     val apps: StateFlow<List<LaunchableApp>?> = _apps
 
+    // --- Mac hub -------------------------------------------------------------------------------
+    private val _macFeed = MutableStateFlow<MacFeed?>(null)
+    val macFeed: StateFlow<MacFeed?> = _macFeed
+
+    private val _layout = MutableStateFlow(prefs.layoutCards)
+    /** Cards the Mac hub turned on; null = this phone's own choice. */
+    val layout: StateFlow<Set<String>?> = _layout
+
+    private val _deck = MutableStateFlow(prefs.deck)
+    val deck: StateFlow<List<DeckButton>> = _deck
+
+    // --- focus tools ---------------------------------------------------------------------------
+    private val _notes = MutableStateFlow(prefs.notes)
+    val notes: StateFlow<List<NoteItem>> = _notes
+
+    private val _pomodoro = MutableStateFlow(prefs.pomodoro)
+    val pomodoro: StateFlow<Pomodoro> = _pomodoro
+    private var pomodoroJob: Job? = null
+
+    // --- UI events -----------------------------------------------------------------------------
     /** Fired when Home is pressed while Desk Panel is already in front: go back to the dashboard. */
     private val _home = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val home: SharedFlow<Unit> = _home
+
+    /** +1 / -1 from the volume keys: next or previous page. */
+    private val _pageStep = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    val pageStep: SharedFlow<Int> = _pageStep
+
+    private val _pendingAdd = MutableStateFlow<PendingAdd?>(null)
+    val pendingAdd: StateFlow<PendingAdd?> = _pendingAdd
 
     private var started = false
     private var autoEvent: CalEvent? = null
@@ -80,7 +122,12 @@ class DeskController(private val app: Application) {
     fun start() {
         if (started) return
         started = true
+        hub.onModeChosen = { mode, auto ->
+            server.postEvent(JSONObject().put("type", "mode").put("mode", mode?.id ?: JSONObject.NULL).put("auto", auto))
+        }
         hub.start()
+        music.start()
+        schedulePomodoro()
         scope.launch { ticker() }
         scope.launch {
             while (true) {
@@ -111,11 +158,16 @@ class DeskController(private val app: Application) {
         loadWeather()
         hub.refresh()
         server.refreshAddress()
+        music.start()
         tick()
     }
 
     fun homePressed() {
         _home.tryEmit(Unit)
+    }
+
+    fun stepPage(delta: Int) {
+        _pageStep.tryEmit(delta)
     }
 
     private suspend fun ticker() {
@@ -186,9 +238,127 @@ class DeskController(private val app: Application) {
         }
     }
 
+    // --- Mac hub (HubBridge: called on a server thread) ----------------------------------------
+
+    override fun onLayout(cards: Set<String>?, deck: List<DeckButton>?) {
+        prefs.layoutCards = cards
+        _layout.value = cards
+        if (deck != null) {
+            prefs.deck = deck
+            _deck.value = deck
+        }
+    }
+
+    override fun onFeed(feed: MacFeed) {
+        _macFeed.value = feed
+    }
+
+    /** Back to this phone's own layout (Settings). */
+    fun resetLayout() = onLayout(null, null)
+
+    fun pressDeck(button: DeckButton) = toMac(JSONObject().put("type", "deck").put("id", button.id), "${button.emoji} ${button.label}")
+
+    fun macMedia(action: String) = toMac(JSONObject().put("type", "media").put("action", action), null)
+
+    private fun toMac(event: JSONObject, label: String?) {
+        if (!server.hubListening) {
+            hub.say("The Mac is not connected")
+            return
+        }
+        server.postEvent(event)
+        if (label != null) hub.say("$label sent to the Mac")
+    }
+
+    // --- pomodoro --------------------------------------------------------------------------------
+
+    fun startPomodoro() {
+        setPomodoro(Pomodoro(Pomodoro.Phase.FOCUS, System.currentTimeMillis() + settings.value.focusMinutes * 60_000L))
+        hub.setMode(DeskMode.FOCUS)
+    }
+
+    fun stopPomodoro() {
+        val wasRunning = _pomodoro.value.phase != Pomodoro.Phase.IDLE
+        setPomodoro(Pomodoro())
+        if (wasRunning && hub.phone.status.value.mode in setOf(DeskMode.FOCUS, DeskMode.BREAK)) hub.setMode(null)
+    }
+
+    private fun setPomodoro(p: Pomodoro) {
+        prefs.pomodoro = p
+        _pomodoro.value = p
+        schedulePomodoro()
+    }
+
+    private fun schedulePomodoro() {
+        pomodoroJob?.cancel()
+        val p = _pomodoro.value
+        if (p.phase == Pomodoro.Phase.IDLE) return
+        pomodoroJob = scope.launch {
+            delay((p.endsAt - System.currentTimeMillis()).coerceAtLeast(0))
+            beep()
+            when (p.phase) {
+                Pomodoro.Phase.FOCUS -> {
+                    setPomodoro(Pomodoro(Pomodoro.Phase.BREAK, System.currentTimeMillis() + settings.value.breakMinutes * 60_000L))
+                    hub.setMode(DeskMode.BREAK)
+                }
+                else -> {
+                    setPomodoro(Pomodoro())
+                    hub.setMode(null)
+                }
+            }
+        }
+    }
+
+    private fun beep() {
+        try {
+            ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).apply {
+                startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
+                scope.launch {
+                    delay(600)
+                    release()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // --- notes -----------------------------------------------------------------------------------
+
+    fun addNote(text: String) {
+        val t = text.trim().take(120)
+        if (t.isEmpty()) return
+        saveNotes(_notes.value + NoteItem(System.currentTimeMillis(), t, false))
+    }
+
+    fun toggleNote(id: Long) = saveNotes(_notes.value.map { if (it.id == id) it.copy(done = !it.done) else it })
+    fun removeNote(id: Long) = saveNotes(_notes.value.filterNot { it.id == id })
+    fun clearDoneNotes() = saveNotes(_notes.value.filterNot { it.done })
+
+    private fun saveNotes(list: List<NoteItem>) {
+        val l = list.takeLast(30)
+        prefs.notes = l
+        _notes.value = l
+    }
+
+    // --- adding displays ---------------------------------------------------------------------------
+
+    /** A deskpanel://add?u=...&c=...&n=... link (from a QR code). Waits for the user to confirm. */
+    fun handleLink(uri: Uri?) {
+        if (uri == null || uri.scheme != "deskpanel" || uri.host != "add") return
+        val url = uri.getQueryParameter("u").orEmpty()
+        val code = uri.getQueryParameter("c").orEmpty().filter(Char::isDigit)
+        val name = uri.getQueryParameter("n").orEmpty().take(40).ifBlank { "Display" }
+        val host = Uri.parse(url).host.orEmpty()
+        if (!url.startsWith("http://") || host.isEmpty() || code.length != 6) return
+        _pendingAdd.value = PendingAdd(url, code, name)
+    }
+
+    fun dismissPendingAdd() {
+        _pendingAdd.value = null
+    }
+
     /**
-     * Pair with another display's Wi-Fi Display API and add it. `address` is "192.168.1.20" or
-     * "192.168.1.20:8787". Returns null on success or a short error.
+     * Pair with another display's Wi-Fi Display API and add it. `address` is "192.168.1.20",
+     * "192.168.1.20:8787" or "http://192.168.1.20:8787". Returns null on success or a short error.
      */
     suspend fun addRemoteDisplay(address: String, code: String): String? {
         val host = address.trim().removePrefix("http://").removeSuffix("/")
@@ -205,5 +375,11 @@ class DeskController(private val app: Application) {
         val name = res.json?.optString("name")?.ifBlank { null } ?: info.json.optString("name", host)
         hub.addRemote(RemoteDisplayConfig(UUID.randomUUID().toString(), name, base, token))
         return null
+    }
+
+    companion object {
+        /** What the phone shows when no hub chose a layout. Mac cards appear once a hub is paired. */
+        val LOCAL_CARDS = setOf("clock", "mode", "meeting", "weather", "displays", "controls", "pomodoro", "notes", "music")
+        val MAC_CARDS = setOf("mac_stats", "mac_music", "mac_sessions", "deck")
     }
 }

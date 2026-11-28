@@ -1,6 +1,8 @@
 package io.github.wahdanz.deskpanel.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +41,7 @@ import kotlinx.coroutines.launch
 
 class SettingsActions(
     val allowCalendar: () -> Unit,
+    val allowMusic: () -> Unit,
     val openHomeSettings: () -> Unit,
     val isDefaultHome: () -> Boolean,
 )
@@ -71,8 +74,37 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             if (!isHome) DeskButton("Choose home app", onClick = actions.openHomeSettings)
         }
 
-        Section("Clock") {
+        Section("Clock and pages") {
             Toggle("12-hour clock", s.hour12) { v -> ctl.prefs.update { it.copy(hour12 = v) } }
+            Toggle("Volume keys switch pages", s.volumeKeysPages) { v -> ctl.prefs.update { it.copy(volumeKeysPages = v) } }
+            Hint("Swipe left and right for the Home, Focus and Mac pages, then Apps.")
+            val layout by ctl.layout.collectAsState()
+            if (layout != null) {
+                Text("The Mac chooses which cards this phone shows.", color = Desk.muted)
+                DeskButton("Use this phone's own layout", small = true, onClick = { ctl.resetLayout() })
+            }
+        }
+
+        Section("Focus timer") {
+            var focus by remember(s.focusMinutes) { mutableStateOf(s.focusMinutes.toString()) }
+            var pause by remember(s.breakMinutes) { mutableStateOf(s.breakMinutes.toString()) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(focus, { focus = it.filter(Char::isDigit).take(3) }, label = { Text("Focus min") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                OutlinedTextField(pause, { pause = it.filter(Char::isDigit).take(2) }, label = { Text("Break min") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                DeskButton("Save", enabled = (focus.toIntOrNull() ?: 0) > 0 && (pause.toIntOrNull() ?: 0) > 0, onClick = {
+                    ctl.prefs.update { it.copy(focusMinutes = focus.toInt(), breakMinutes = pause.toInt()) }
+                })
+            }
+        }
+
+        Section("Music") {
+            if (ctl.music.hasAccess()) Text("Music info is on.", color = Desk.muted)
+            else {
+                Text("Allow Desk Panel under Notification access to show what plays on this phone. It reads only what is playing.", color = Desk.muted)
+                DeskButton("Allow music info", onClick = actions.allowMusic)
+            }
         }
 
         Section("Weather") {
@@ -166,6 +198,11 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                 if (server.running) {
                     Text("Address: ${server.address ?: "no Wi-Fi"}", color = Desk.text)
                     Text("Pairing code: ${server.pairingCode.chunked(3).joinToString(" ")}", color = Desk.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    server.address?.let { addr ->
+                        val qr = remember(addr, server.pairingCode, s.deviceName) { pairingQr(addr, server.pairingCode, s.deviceName) }
+                        Image(qr, contentDescription = "Pairing QR code", modifier = Modifier.size(200.dp))
+                        Hint("Another phone with Desk Panel: scan this with its camera to add this phone as a display.")
+                    }
                     Hint("Only phones and apps on the same Wi-Fi can reach it. The code changes after each pairing. Your calendar is never shared.")
                 }
                 if (server.clients.isNotEmpty()) {

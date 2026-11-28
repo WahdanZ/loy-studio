@@ -5,7 +5,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -38,7 +45,7 @@ import kotlinx.coroutines.delay
 import java.util.Calendar
 
 @Composable
-fun DashboardScreen(ctl: DeskController, actions: DashActions, onOpenApps: () -> Unit) {
+fun DashboardScreen(ctl: DeskController, actions: DashActions, page: DeskPage, enabled: Set<String>, onOpenApps: () -> Unit) {
     val now by ctl.now.collectAsState()
     val settings by ctl.settings.collectAsState()
     val meeting by ctl.meeting.collectAsState()
@@ -47,6 +54,12 @@ fun DashboardScreen(ctl: DeskController, actions: DashActions, onOpenApps: () ->
     val night by ctl.night.collectAsState()
     val displays by ctl.hub.displays.collectAsState()
     val phoneStatus by ctl.hub.phone.status.collectAsState()
+    val macFeed by ctl.macFeed.collectAsState()
+    val deck by ctl.deck.collectAsState()
+    val notes by ctl.notes.collectAsState()
+    val pomodoro by ctl.pomodoro.collectAsState()
+    val phoneTrack by ctl.music.track.collectAsState()
+    val server by ctl.server.state.collectAsState()
     // Collect every display's status so the cards recompose when one changes.
     val statuses = displays.map { d -> d to d.status.collectAsState().value }
 
@@ -95,6 +108,13 @@ fun DashboardScreen(ctl: DeskController, actions: DashActions, onOpenApps: () ->
             else (maxWidth.value * 0.27f).coerceIn(72f, 160f)
             val state = DashState(
                 now = now,
+                macFeed = macFeed,
+                hubListening = server.running && ctl.server.hubListening,
+                deck = deck,
+                notes = notes,
+                pomodoro = pomodoro,
+                phoneTrack = phoneTrack,
+                musicAccess = ctl.music.hasAccess(),
                 settings = settings,
                 meeting = meeting,
                 calendarOff = events == null,
@@ -103,11 +123,14 @@ fun DashboardScreen(ctl: DeskController, actions: DashActions, onOpenApps: () ->
                 displays = statuses,
                 clockSize = clock,
             )
-            val main = DashCards.all.filter { it.area == CardArea.MAIN }
-            val side = DashCards.all.filter { it.area == CardArea.SIDE }
-            val bottom = DashCards.all.filter { it.area == CardArea.BOTTOM }
+            val cards = DashCards.all.filter { it.page == page && it.id in enabled }
+            val main = cards.filter { it.area == CardArea.MAIN }
+            val side = cards.filter { it.area == CardArea.SIDE }
+            val bottom = cards.filter { it.area == CardArea.BOTTOM }
 
-            if (landscape) {
+            if (page != DeskPage.HOME) {
+                PanelsPage(page, cards, state, actions, landscape)
+            } else if (landscape) {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.Center) { main.forEach { it.content(state, actions) } }
@@ -141,5 +164,45 @@ fun DashboardScreen(ctl: DeskController, actions: DashActions, onOpenApps: () ->
                 DeskButton("Settings", onClick = actions.openSettings, small = true)
             }
         }
+    }
+}
+
+/** Focus and Mac pages: each card in a panel; two columns in landscape, one scrolling column in portrait. */
+@Composable
+private fun PanelsPage(page: DeskPage, cards: List<DashCard>, state: DashState, actions: DashActions, landscape: Boolean) {
+    Column(Modifier.fillMaxSize()) {
+        Text(page.title, color = Desk.dim, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+        if (landscape) {
+            val left = cards.filterIndexed { i, _ -> i % 2 == 0 }
+            val right = cards.filterIndexed { i, _ -> i % 2 == 1 }
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (col in listOf(left, right)) {
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) { col.forEach { Panel(it, state, actions) } }
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) { cards.forEach { Panel(it, state, actions) } }
+        }
+    }
+}
+
+@Composable
+private fun Panel(card: DashCard, state: DashState, actions: DashActions) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Desk.card)
+            .border(1.dp, Desk.border, RoundedCornerShape(18.dp))
+            .padding(18.dp),
+    ) {
+        card.title?.let { Text(it, color = Desk.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp)) }
+        card.content(state, actions)
     }
 }

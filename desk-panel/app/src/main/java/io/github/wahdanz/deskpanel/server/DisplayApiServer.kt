@@ -1,5 +1,8 @@
 package io.github.wahdanz.deskpanel.server
 
+import io.github.wahdanz.deskpanel.data.DeckButton
+import io.github.wahdanz.deskpanel.data.MacFeed
+import io.github.wahdanz.deskpanel.data.MacFeedJson
 import io.github.wahdanz.deskpanel.data.PairedClient
 import io.github.wahdanz.deskpanel.data.Prefs
 import io.github.wahdanz.deskpanel.displays.ThisPhoneDisplay
@@ -19,6 +22,8 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 data class ServerState(
@@ -29,6 +34,13 @@ data class ServerState(
     val error: String? = null,
 )
 
+/** What a hub (LOY Studio on the Mac) sends us. Called on a server thread. */
+interface HubBridge {
+    /** cards = null: back to this phone's own layout. deck = null: keep the deck. */
+    fun onLayout(cards: Set<String>?, deck: List<DeckButton>?)
+    fun onFeed(feed: MacFeed)
+}
+
 /**
  * The Wi-Fi Display API (docs/display-api.md): lets LOY Studio on the Mac, or another Desk Panel,
  * add this phone as a display and set its mode. Off by default. Pairing needs the 6-digit code
@@ -38,14 +50,29 @@ class DisplayApiServer(
     private val prefs: Prefs,
     private val phone: ThisPhoneDisplay,
     private val appVersion: String,
+    private val bridge: HubBridge,
 ) {
     private val _state = MutableStateFlow(ServerState(pairingCode = prefs.pairingCode, clients = prefs.pairedClients.map { it.name }))
     val state: StateFlow<ServerState> = _state
 
     @Volatile private var socket: ServerSocket? = null
-    private val pool = Executors.newFixedThreadPool(3) { r -> Thread(r, "desk-api-conn").apply { isDaemon = true } }
+    private val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "desk-api-conn").apply { isDaemon = true } }
     private val failedPairs = ArrayDeque<Long>()
     private val random = SecureRandom()
+
+    /** Taps waiting for the hub (deck buttons, modes, media keys), picked up by GET /events. */
+    private val events = LinkedBlockingQueue<JSONObject>(64)
+    @Volatile private var lastHubPollAt = 0L
+
+    /** A hub polled /events in the last minute: it will see what we post. */
+    val hubListening: Boolean get() = System.currentTimeMillis() - lastHubPollAt < 60_000
+
+    /** Queue an event for the hub. Dropped when no hub is listening, so old taps never run later. */
+    fun postEvent(event: JSONObject) {
+        if (!hubListening) return
+        event.put("at", System.currentTimeMillis())
+        while (!events.offer(event)) events.poll()
+    }
 
     @Synchronized
     fun start() {
@@ -100,7 +127,7 @@ class DisplayApiServer(
 
     // --- HTTP ----------------------------------------------------------------------------------
 
-    private class Request(val method: String, val path: String, val headers: Map<String, String>, val body: String)
+    private class Request(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String)
 
     private fun handle(c: Socket) {
         c.use { sock ->
@@ -152,7 +179,7 @@ class DisplayApiServer(
             if (n < 0) return null
             off += n
         }
-        return Request(parts[0].uppercase(), parts[1].substringBefore('?'), headers, String(body, Charsets.UTF_8))
+        return Request(parts[0].uppercase(), parts[1].substringBefore('?'), parts[1].substringAfter('?', ""), headers, String(body, Charsets.UTF_8))
     }
 
     private fun route(r: Request): Pair<Int, JSONObject> {
@@ -160,11 +187,14 @@ class DisplayApiServer(
         return when {
             r.method == "GET" && path == "/api/v1/info" -> 200 to info()
             r.method == "POST" && path == "/api/v1/pair" -> pair(r)
-            path == "/api/v1/status" || path == "/api/v1/mode" -> {
+            path in AUTH_PATHS -> {
                 if (!authorized(r)) return 401 to error("Pair first: POST /api/v1/pair with the code shown on the phone.")
                 when {
                     r.method == "GET" && path == "/api/v1/status" -> 200 to status()
                     r.method == "POST" && path == "/api/v1/mode" -> setMode(r)
+                    r.method == "POST" && path == "/api/v1/layout" -> setLayout(r)
+                    r.method == "POST" && path == "/api/v1/feed" -> feed(r)
+                    r.method == "GET" && path == "/api/v1/events" -> waitEvents(r)
                     else -> 405 to error("Method not allowed")
                 }
             }
@@ -179,6 +209,8 @@ class DisplayApiServer(
         .put("name", prefs.settings.value.deviceName)
         .put("kind", "android-phone")
         .put("modes", JSONArray(DeskMode.entries.map { it.id }))
+        .put("features", JSONArray(listOf("mode", "layout", "feed", "events")))
+        .put("cards", JSONArray(CARD_IDS))
 
     private fun status(): JSONObject {
         val mode = phone.status.value.mode
@@ -195,6 +227,36 @@ class DisplayApiServer(
         if (id != null && mode == null) return 400 to error("Unknown mode. Use one of: ${DeskMode.entries.joinToString { it.id }}, or null.")
         phone.set(mode)
         return 200 to status()
+    }
+
+    private fun setLayout(r: Request): Pair<Int, JSONObject> {
+        val json = runCatching { JSONObject(r.body) }.getOrNull() ?: return 400 to error("Send JSON: {\"cards\": [\"clock\", ...]}")
+        val cards = if (!json.has("cards") || json.isNull("cards")) null
+        else json.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it in CARD_IDS }.toSet() }
+            ?: return 400 to error("cards must be a list of card ids, or null")
+        val deck = if (json.has("deck")) MacFeedJson.parseDeck(json.optJSONArray("deck")) else null
+        bridge.onLayout(cards, deck)
+        return 200 to JSONObject().put("ok", true)
+    }
+
+    private fun feed(r: Request): Pair<Int, JSONObject> {
+        val json = runCatching { JSONObject(r.body) }.getOrNull() ?: return 400 to error("Send JSON")
+        bridge.onFeed(MacFeedJson.parse(json, System.currentTimeMillis()))
+        return 200 to JSONObject().put("ok", true)
+    }
+
+    /** Long poll: waits up to `wait` seconds (max 25) for taps on the phone. */
+    private fun waitEvents(r: Request): Pair<Int, JSONObject> {
+        lastHubPollAt = System.currentTimeMillis()
+        val wait = r.query.split('&').firstOrNull { it.startsWith("wait=") }?.substringAfter('=')?.toLongOrNull()?.coerceIn(0, 25) ?: 0
+        val out = JSONArray()
+        val first = events.poll(wait, TimeUnit.SECONDS)
+        lastHubPollAt = System.currentTimeMillis()
+        val now = lastHubPollAt
+        (listOfNotNull(first) + generateSequence { events.poll() }.take(32).toList())
+            .filter { now - it.optLong("at") < 30_000 }
+            .forEach { out.put(it) }
+        return 200 to JSONObject().put("events", out)
     }
 
     @Synchronized
@@ -238,6 +300,14 @@ class DisplayApiServer(
         private const val MAX_BODY = 4 * 1024
         private const val MAX_FAILED_PAIRS = 5
         private const val MAX_CLIENTS = 8
+        private val AUTH_PATHS = setOf("/api/v1/status", "/api/v1/mode", "/api/v1/layout", "/api/v1/feed", "/api/v1/events")
+
+        /** Every card a hub may turn on or off (POST /api/v1/layout). */
+        val CARD_IDS = listOf(
+            "clock", "mode", "meeting", "weather", "displays", "controls",
+            "pomodoro", "notes", "music",
+            "mac_stats", "mac_music", "mac_sessions", "deck",
+        )
 
         /** This phone's Wi-Fi address, e.g. 192.168.1.20. */
         fun localIp(): String? = try {
