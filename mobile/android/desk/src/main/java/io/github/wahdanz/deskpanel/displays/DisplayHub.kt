@@ -2,7 +2,6 @@ package io.github.wahdanz.deskpanel.displays
 
 import android.content.Context
 import io.github.wahdanz.deskpanel.data.Prefs
-import io.github.wahdanz.deskpanel.data.RemoteDisplayConfig
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,7 +18,7 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
     val phone = ThisPhoneDisplay(prefs)
     val led = LoyLedDisplay(context.applicationContext, scope)
 
-    private val _displays = MutableStateFlow<List<Display>>(listOf(phone, led) + prefs.remoteDisplays.map { RemoteDisplay(it, scope) })
+    private val _displays = MutableStateFlow<List<Display>>(listOf(phone, led))
     val displays: StateFlow<List<Display>> = _displays
 
     /** The mode picked on this phone (highlighted button). */
@@ -95,18 +94,4 @@ class DisplayHub(context: Context, private val prefs: Prefs, private val scope: 
 
     fun togglePower(d: Display) = scope.launch { d.togglePower(); d.refresh() }
     fun changeBrightness(d: Display, delta: Int) = scope.launch { d.changeBrightness(delta); d.refresh() }
-
-    fun addRemote(config: RemoteDisplayConfig) {
-        prefs.remoteDisplays = prefs.remoteDisplays.filter { it.baseUrl != config.baseUrl } + config
-        _displays.value.filter { it is RemoteDisplay && it.config.baseUrl == config.baseUrl }.forEach { it.stop() }
-        val d = RemoteDisplay(config, scope)
-        _displays.value = _displays.value.filterNot { it is RemoteDisplay && it.config.baseUrl == config.baseUrl } + d
-        d.start()
-    }
-
-    fun removeRemote(id: String) {
-        prefs.remoteDisplays = prefs.remoteDisplays.filter { it.id != id }
-        _displays.value.filter { it.id == id }.forEach { it.stop() }
-        _displays.value = _displays.value.filterNot { it.id == id }
-    }
 }

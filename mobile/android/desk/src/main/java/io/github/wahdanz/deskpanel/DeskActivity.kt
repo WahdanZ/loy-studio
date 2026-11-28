@@ -57,7 +57,6 @@ class DeskActivity : ComponentActivity() {
             isDefaultHome = ::isDefaultHome,
         )
         setContent { DeskTheme { DeskPanelApp(ctl, settingsActions) } }
-        if (intent?.action == Intent.ACTION_VIEW) ctl.handleLink(intent.data)
 
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
 
@@ -80,8 +79,8 @@ class DeskActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // A deskpanel:// link (QR code), or Home pressed while we are in front: back to the dashboard.
-        if (intent.action == Intent.ACTION_VIEW) ctl.handleLink(intent.data) else ctl.homePressed()
+        // Home pressed while we are in front: back to the dashboard.
+        ctl.homePressed()
     }
 
     /** Volume keys move between pages (Settings can turn this off). */

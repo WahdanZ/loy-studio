@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,10 +23,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val layout by ctl.layout.collectAsState()
-    val server by ctl.server.state.collectAsState()
     val link by ctl.hubClient.link.collectAsState()
     val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
-    val enabled = layout ?: (DeskController.LOCAL_CARDS + if (paired || server.clients.isNotEmpty()) DeskController.MAC_CARDS else emptySet())
+    val enabled = layout ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
     val hubItems by ctl.hubItems.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
     // With the Mac, its grid is the whole dashboard (one page, then Apps). Without, the phone's own pages.
@@ -40,7 +37,6 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val pager = rememberPagerState(pageCount = { pagesNow.size + 1 })
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
-    val pending by ctl.pendingAdd.collectAsState()
 
     LaunchedEffect(Unit) {
         ctl.home.collect {
@@ -108,20 +104,5 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             }
         }
         if (showSettings) SettingsScreen(ctl, settingsActions, onClose = { showSettings = false })
-    }
-
-    pending?.let { p ->
-        AlertDialog(
-            onDismissRequest = ctl::dismissPendingAdd,
-            title = { Text("Add a display?") },
-            text = { Text("Add \"${p.name}\" at ${p.url.removePrefix("http://")} as a display? Every mode you tap will show there too.") },
-            confirmButton = {
-                DeskButton("Add", onClick = {
-                    ctl.dismissPendingAdd()
-                    scope.launch { ctl.hub.say(ctl.addRemoteDisplay(p.url, p.code) ?: "Added ${p.name}") }
-                })
-            },
-            dismissButton = { DeskButton("Cancel", onClick = ctl::dismissPendingAdd) },
-        )
     }
 }

@@ -1,8 +1,6 @@
 package io.github.wahdanz.deskpanel.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +33,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
-import io.github.wahdanz.deskpanel.displays.RemoteDisplay
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import kotlinx.coroutines.launch
 
@@ -50,9 +47,6 @@ class SettingsActions(
 fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () -> Unit) {
     val s by ctl.settings.collectAsState()
     val events by ctl.events.collectAsState()
-    val server by ctl.server.state.collectAsState()
-    val displays by ctl.hub.displays.collectAsState()
-    val scope = rememberCoroutineScope()
 
     Column(
         Modifier
@@ -168,73 +162,6 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 DeskButton("Save", enabled = DashLogic.minutesOf(from) != null && DashLogic.minutesOf(to) != null,
                     onClick = { ctl.prefs.update { it.copy(nightFrom = from, nightTo = to) } })
-            }
-        }
-
-        Section("Phone to phone (without the Mac)") {
-            Hint("A mode goes to every display at once.")
-            for (d in displays) {
-                val st by d.status.collectAsState()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name, color = Desk.text)
-                        Text(st.summary, color = Desk.muted, fontSize = 13.sp)
-                    }
-                    if (d is RemoteDisplay) DeskButton("Remove", small = true, onClick = { ctl.hub.removeRemote(d.id) })
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text("Add a display", color = Desk.text, fontWeight = FontWeight.SemiBold)
-            Hint("On the other phone, open Desk Panel › Settings › Wi-Fi display and turn it on. Then type its address and code here.")
-            var address by remember { mutableStateOf("") }
-            var code by remember { mutableStateOf("") }
-            var msg by remember { mutableStateOf<String?>(null) }
-            var busy by remember { mutableStateOf(false) }
-            OutlinedTextField(address, { address = it.trim().take(60) }, label = { Text("Address") }, placeholder = { Text("192.168.1.20") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Code") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.weight(1f))
-                DeskButton(if (busy) "Adding…" else "Add", enabled = !busy && address.isNotBlank() && code.length == 6, onClick = {
-                    busy = true
-                    msg = null
-                    scope.launch {
-                        val err = ctl.addRemoteDisplay(address, code)
-                        busy = false
-                        msg = err ?: "Added."
-                        if (err == null) {
-                            address = ""
-                            code = ""
-                        }
-                    }
-                })
-            }
-            msg?.let { Text(it, color = Desk.muted) }
-        }
-
-        Section("Wi-Fi display (phone to phone)") {
-            Toggle("Let other apps add this phone as a display", s.serverEnabled) { v -> ctl.prefs.update { it.copy(serverEnabled = v) } }
-            var name by remember(s.deviceName) { mutableStateOf(s.deviceName) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("This phone's name") }, singleLine = true, modifier = Modifier.weight(1f))
-                DeskButton("Save", enabled = name.isNotBlank(), onClick = { ctl.prefs.update { it.copy(deviceName = name) } })
-            }
-            if (s.serverEnabled) {
-                server.error?.let { Text(it, color = Desk.now) }
-                if (server.running) {
-                    Text("Address: ${server.address ?: "no Wi-Fi"}", color = Desk.text)
-                    Text("Pairing code: ${server.pairingCode.chunked(3).joinToString(" ")}", color = Desk.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    server.address?.let { addr ->
-                        val qr = remember(addr, server.pairingCode, s.deviceName) { pairingQr(addr, server.pairingCode, s.deviceName) }
-                        Image(qr, contentDescription = "Pairing QR code", modifier = Modifier.size(200.dp))
-                        Hint("Another phone with Desk Panel: scan this with its camera to add this phone as a display.")
-                    }
-                    Hint("Only phones and apps on the same Wi-Fi can reach it. The code changes after each pairing. Your calendar is never shared.")
-                }
-                if (server.clients.isNotEmpty()) {
-                    Text("Paired: ${server.clients.joinToString()}", color = Desk.muted)
-                    DeskButton("Forget paired apps", small = true, onClick = { ctl.server.forgetClients() })
-                }
             }
         }
         Spacer(Modifier.height(24.dp))

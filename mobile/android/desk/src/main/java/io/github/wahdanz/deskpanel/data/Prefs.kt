@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.SecureRandom
 
 /** Everything the user can change. Kept on the phone (SharedPreferences). */
 data class DeskSettings(
@@ -19,20 +18,12 @@ data class DeskSettings(
     val nightTo: String = "07:00",
     /** Switch every display to ON AIR while a meeting runs, then back. */
     val autoOnAir: Boolean = true,
-    /** Serve the Wi-Fi Display API so other apps can add this phone as a display. */
-    val serverEnabled: Boolean = false,
     val deviceName: String = Build.MODEL ?: "Android phone",
     /** Volume up/down move between dashboard pages (like PhoneBox). */
     val volumeKeysPages: Boolean = true,
     val focusMinutes: Int = 25,
     val breakMinutes: Int = 5,
 )
-
-/** A display this phone controls over Wi-Fi (another Desk Panel, or anything with the same API). */
-data class RemoteDisplayConfig(val id: String, val name: String, val baseUrl: String, val token: String)
-
-/** An app that paired with this phone's Wi-Fi Display API. */
-data class PairedClient(val name: String, val token: String, val pairedAt: Long)
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("desk_panel", Context.MODE_PRIVATE)
@@ -50,7 +41,6 @@ class Prefs(context: Context) {
             .putString("nightFrom", next.nightFrom)
             .putString("nightTo", next.nightTo)
             .putBoolean("autoOnAir", next.autoOnAir)
-            .putBoolean("serverEnabled", next.serverEnabled)
             .putString("deviceName", next.deviceName.trim().take(40))
             .putBoolean("volumeKeysPages", next.volumeKeysPages)
             .putInt("focusMinutes", next.focusMinutes.coerceIn(1, 120))
@@ -69,40 +59,11 @@ class Prefs(context: Context) {
             nightFrom = sp.getString("nightFrom", d.nightFrom) ?: d.nightFrom,
             nightTo = sp.getString("nightTo", d.nightTo) ?: d.nightTo,
             autoOnAir = sp.getBoolean("autoOnAir", d.autoOnAir),
-            serverEnabled = sp.getBoolean("serverEnabled", d.serverEnabled),
             deviceName = (sp.getString("deviceName", d.deviceName) ?: d.deviceName).ifBlank { d.deviceName },
             volumeKeysPages = sp.getBoolean("volumeKeysPages", d.volumeKeysPages),
             focusMinutes = sp.getInt("focusMinutes", d.focusMinutes),
             breakMinutes = sp.getInt("breakMinutes", d.breakMinutes),
         )
-    }
-
-    // --- displays this phone controls ---------------------------------------------------------
-    var remoteDisplays: List<RemoteDisplayConfig>
-        get() = parse(sp.getString("remoteDisplays", "[]")) {
-            RemoteDisplayConfig(it.getString("id"), it.getString("name"), it.getString("baseUrl"), it.getString("token"))
-        }
-        set(value) = sp.edit().putString("remoteDisplays", JSONArray(value.map {
-            JSONObject().put("id", it.id).put("name", it.name).put("baseUrl", it.baseUrl).put("token", it.token)
-        }).toString()).apply()
-
-    // --- apps that may control this phone -----------------------------------------------------
-    var pairedClients: List<PairedClient>
-        get() = parse(sp.getString("pairedClients", "[]")) {
-            PairedClient(it.getString("name"), it.getString("token"), it.optLong("pairedAt"))
-        }
-        set(value) = sp.edit().putString("pairedClients", JSONArray(value.map {
-            JSONObject().put("name", it.name).put("token", it.token).put("pairedAt", it.pairedAt)
-        }).toString()).apply()
-
-    /** The 6-digit code another app types to pair. A new one after every pairing. */
-    val pairingCode: String
-        get() = sp.getString("pairingCode", null) ?: newPairingCode()
-
-    fun newPairingCode(): String {
-        val code = (SecureRandom().nextInt(900_000) + 100_000).toString()
-        sp.edit().putString("pairingCode", code).apply()
-        return code
     }
 
     // --- the LOY Studio hub this phone joined (docs/desk-os.md) ---------------------------------

@@ -105,7 +105,7 @@ enum class DeskPage(val title: String) { HOME("Home"), FOCUS("Focus"), MAC("Mac"
  * One section of the dashboard. To add a feature: write a DashCard and put it in [DashCards.all].
  * On the HOME page, MAIN is the big left column (top in portrait), SIDE the right column and
  * BOTTOM the full-width row. Other pages show their cards as panels. The id is what the Mac hub
- * turns on or off (POST /api/v1/layout); add new ids to DisplayApiServer.CARD_IDS too.
+ * turns on or off; add new ids to Cards.IDS too.
  */
 class DashCard(
     val id: String,

@@ -1,35 +1,31 @@
 package io.github.wahdanz.deskpanel
 
-import android.app.Application
+import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.net.Uri
 import io.github.wahdanz.deskpanel.data.AppsRepo
 import io.github.wahdanz.deskpanel.data.CalendarRepo
 import io.github.wahdanz.deskpanel.data.DeckButton
 import io.github.wahdanz.deskpanel.data.LaunchableApp
 import io.github.wahdanz.deskpanel.data.MacFeed
+import io.github.wahdanz.deskpanel.data.MacFeedJson
 import io.github.wahdanz.deskpanel.data.NoteItem
 import io.github.wahdanz.deskpanel.data.PhoneMusic
 import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.data.Prefs
-import io.github.wahdanz.deskpanel.data.RemoteDisplayConfig
 import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
 import io.github.wahdanz.deskpanel.displays.DisplayHub
-import io.github.wahdanz.deskpanel.hub.HubClient
+import io.github.wahdanz.deskpanel.hub.Cards
 import io.github.wahdanz.deskpanel.hub.DeskGrid
+import io.github.wahdanz.deskpanel.hub.HubClient
 import io.github.wahdanz.deskpanel.hub.HubDesk
 import io.github.wahdanz.deskpanel.hub.HubFinder
 import io.github.wahdanz.deskpanel.hub.LayoutItem
-import io.github.wahdanz.deskpanel.data.MacFeedJson
 import io.github.wahdanz.deskpanel.logic.CalEvent
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import io.github.wahdanz.deskpanel.logic.Meeting
-import io.github.wahdanz.deskpanel.server.DisplayApiServer
-import io.github.wahdanz.deskpanel.server.HttpJson
-import io.github.wahdanz.deskpanel.server.HubBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,7 +40,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Calendar
-import java.util.UUID
 
 sealed interface WeatherState {
     data object Off : WeatherState
@@ -53,14 +48,11 @@ sealed interface WeatherState {
     data class Failed(val message: String) : WeatherState
 }
 
-/** A display offered by a QR code / deskpanel:// link, waiting for the user to say yes. */
-data class PendingAdd(val url: String, val code: String, val name: String)
-
 /**
- * The app's brain, alive as long as the process: clock ticks, calendar, weather, displays, the
- * Mac hub link and the Wi-Fi Display API. The UI only reads its flows and calls its functions.
+ * The app's brain, alive as long as the process: clock ticks, calendar, weather, displays and the
+ * Mac hub link. The UI only reads its flows and calls its functions.
  */
-class DeskController(private val app: android.content.Context) : HubBridge {
+class DeskController(private val app: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val prefs = Prefs(app)
     private val weatherRepo = WeatherRepo()
@@ -68,12 +60,6 @@ class DeskController(private val app: android.content.Context) : HubBridge {
     val appsRepo = AppsRepo(app)
     val music = PhoneMusic(app)
     val hub = DisplayHub(app, prefs, scope)
-    private val appVersion: String = try {
-        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
-    } catch (_: Exception) {
-        ""
-    }
-    val server = DisplayApiServer(prefs, hub.phone, appVersion, this)
 
     /** The live link to LOY Studio on the Mac (Desk OS hub). */
     lateinit var hubClient: HubClient
@@ -163,18 +149,12 @@ class DeskController(private val app: android.content.Context) : HubBridge {
     private val _pageStep = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val pageStep: SharedFlow<Int> = _pageStep
 
-    private val _pendingAdd = MutableStateFlow<PendingAdd?>(null)
-    val pendingAdd: StateFlow<PendingAdd?> = _pendingAdd
-
     private var started = false
     private var autoEvent: CalEvent? = null
 
     fun start() {
         if (started) return
         started = true
-        hub.onModeChosen = { mode, auto ->
-            server.postEvent(JSONObject().put("type", "mode").put("mode", mode?.id ?: JSONObject.NULL).put("auto", auto))
-        }
         hub.start()
         hubClient.start()
         music.start()
@@ -193,11 +173,6 @@ class DeskController(private val app: android.content.Context) : HubBridge {
                 loadWeather()
             }
         }
-        scope.launch {
-            settings.map { it.serverEnabled }.distinctUntilChanged().collect { on ->
-                if (on) server.start() else server.stop()
-            }
-        }
         scope.launch { settings.collect { tick() } }
         loadEvents()
         loadApps()
@@ -208,7 +183,6 @@ class DeskController(private val app: android.content.Context) : HubBridge {
         loadEvents()
         loadWeather()
         hub.refresh()
-        server.refreshAddress()
         hubClient.nudge()
         updateFinder(true)
         music.start()
@@ -294,19 +268,15 @@ class DeskController(private val app: android.content.Context) : HubBridge {
         }
     }
 
-    // --- Mac hub (HubBridge: called on a server thread) ----------------------------------------
+    // --- layout --------------------------------------------------------------------------------
 
-    override fun onLayout(cards: Set<String>?, deck: List<DeckButton>?) {
+    private fun onLayout(cards: Set<String>?, deck: List<DeckButton>?) {
         prefs.layoutCards = cards
         _layout.value = cards
         if (deck != null) {
             prefs.deck = deck
             _deck.value = deck
         }
-    }
-
-    override fun onFeed(feed: MacFeed) {
-        _macFeed.value = feed
     }
 
     /** Back to this phone's own layout (Settings). */
@@ -352,7 +322,7 @@ class DeskController(private val app: android.content.Context) : HubBridge {
 
     private fun applyHubLayout(j: JSONObject) {
         val a = j.optJSONArray("cards")
-        val cards = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.filter { it in DisplayApiServer.CARD_IDS }.toSet()
+        val cards = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.filter { it in Cards.IDS }.toSet()
         onLayout(cards, MacFeedJson.parseDeck(j.optJSONArray("deck")))
         _hubItems.value = if (j.has("items")) DeskGrid.parse(j.optJSONArray("items")) else null
         val scene = if (j.isNull("scene")) null else j.optString("scene")
@@ -398,18 +368,13 @@ class DeskController(private val app: android.content.Context) : HubBridge {
     fun macMedia(action: String) = toMac(JSONObject().put("type", "media").put("action", action), null)
 
     private fun toMac(event: JSONObject, label: String?) {
-        if (hubClient.connected) {
-            hubClient.tap(event.getString("type")) {
-                event.keys().forEach { k -> if (k != "type") put(k, event.get(k)) }
-            }
-            if (label != null) hub.say("$label sent to the Mac")
-            return
-        }
-        if (!server.hubListening) {
+        if (!hubClient.connected) {
             hub.say("The Mac is not connected")
             return
         }
-        server.postEvent(event)
+        hubClient.tap(event.getString("type")) {
+            event.keys().forEach { k -> if (k != "type") put(k, event.get(k)) }
+        }
         if (label != null) hub.say("$label sent to the Mac")
     }
 
@@ -486,44 +451,6 @@ class DeskController(private val app: android.content.Context) : HubBridge {
         val l = list.takeLast(30)
         prefs.notes = l
         _notes.value = l
-    }
-
-    // --- adding displays ---------------------------------------------------------------------------
-
-    /** A deskpanel://add?u=...&c=...&n=... link (from a QR code). Waits for the user to confirm. */
-    fun handleLink(uri: Uri?) {
-        if (uri == null || uri.scheme != "deskpanel" || uri.host != "add") return
-        val url = uri.getQueryParameter("u").orEmpty()
-        val code = uri.getQueryParameter("c").orEmpty().filter(Char::isDigit)
-        val name = uri.getQueryParameter("n").orEmpty().take(40).ifBlank { "Display" }
-        val host = Uri.parse(url).host.orEmpty()
-        if (!url.startsWith("http://") || host.isEmpty() || code.length != 6) return
-        _pendingAdd.value = PendingAdd(url, code, name)
-    }
-
-    fun dismissPendingAdd() {
-        _pendingAdd.value = null
-    }
-
-    /**
-     * Pair with another display's Wi-Fi Display API and add it. `address` is "192.168.1.20",
-     * "192.168.1.20:8787" or "http://192.168.1.20:8787". Returns null on success or a short error.
-     */
-    suspend fun addRemoteDisplay(address: String, code: String): String? {
-        val host = address.trim().removePrefix("http://").removeSuffix("/")
-        if (host.isEmpty()) return "Type the address shown on the other display."
-        val base = "http://" + if (':' in host) host else "$host:${DisplayApiServer.PORT}"
-        val info = HttpJson.request("GET", "$base/api/v1/info")
-        if (info.code != 200 || info.json == null) return "Can't reach $host. Is it on the same Wi-Fi, with the Wi-Fi API on?"
-        val res = HttpJson.request(
-            "POST", "$base/api/v1/pair", null,
-            JSONObject().put("code", code.filter(Char::isDigit)).put("client", "Desk Panel · ${settings.value.deviceName}"),
-        )
-        val token = res.json?.optString("token").orEmpty()
-        if (res.code != 200 || token.isEmpty()) return res.json?.optString("error")?.ifBlank { null } ?: "Pairing failed (${res.code})"
-        val name = res.json?.optString("name")?.ifBlank { null } ?: info.json.optString("name", host)
-        hub.addRemote(RemoteDisplayConfig(UUID.randomUUID().toString(), name, base, token))
-        return null
     }
 
     companion object {

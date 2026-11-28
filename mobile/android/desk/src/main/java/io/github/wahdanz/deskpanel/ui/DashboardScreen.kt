@@ -73,7 +73,6 @@ fun DashboardScreen(
     val notes by ctl.notes.collectAsState()
     val pomodoro by ctl.pomodoro.collectAsState()
     val phoneTrack by ctl.music.track.collectAsState()
-    val server by ctl.server.state.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
     // Collect every display's status so the cards recompose when one changes.
     val statuses = displays.map { d -> d to d.status.collectAsState().value }
@@ -124,7 +123,7 @@ fun DashboardScreen(
             val state = DashState(
                 now = now,
                 macFeed = macFeed,
-                hubListening = ctl.hubClient.connected || (server.running && ctl.server.hubListening),
+                hubListening = ctl.hubClient.connected,
                 deck = deck,
                 notes = notes,
                 pomodoro = pomodoro,
