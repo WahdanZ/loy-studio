@@ -86,6 +86,7 @@ from protocol import (
     recommend_profile,
 )
 from app.catalog import CATEGORIES, gif_meta
+from app.desk_hub import DeskHub
 from app.creative import (
     PROCEDURAL_EFFECTS,
     convert_video_to_gif,
@@ -671,6 +672,7 @@ def _is_lan_authenticated(req: web.Request) -> bool:
 # the Mac or replace the app itself.
 LOOPBACK_ONLY_PREFIXES = (
     "/api/display/repair",
+    "/api/desk/",  # desk displays: pairing tokens and deck buttons that run on the Mac
     "/api/auth/set_password",
     "/api/auth/sessions",
     "/api/update/",
@@ -1873,12 +1875,16 @@ async def handle_gif_pack_send(req: web.Request) -> web.Response:
     raw_name = body.get("file") or body.get("filename") or ""
     if not raw_name:
         return web.json_response({"error": "Missing file/filename"}, status=400)
+    return await present_gif(raw_name, _detect_req_source(req))
+
+
+async def present_gif(raw_name: str, src: str) -> web.Response:
+    """Play a bundled or saved GIF on the panel (used by the GIF pack and the desk displays hub)."""
     gif_path = _resolve_gif(raw_name)
     if gif_path is None:
         return web.json_response({"error": f"GIF not found: {Path(str(raw_name)).name}"}, status=404)
     filename = gif_path.name
     raw = gif_path.read_bytes()
-    src = _detect_req_source(req)
     meta = gif_meta(filename)
     pretty = meta["label"]
     pin = "pinOnAir" if "on_air" in filename else ("pinCoding" if "coding" in filename else "")
@@ -4326,13 +4332,119 @@ async def _shutdown_ble_hook(_app: web.Application) -> None:
     await shutdown_ble("server shutdown")
 
 
+# ---------------------------------------------------------------------------
+# Desk displays: Desk Panel phones next to the LED panel (app/desk_hub.py)
+# ---------------------------------------------------------------------------
+
+DESK_MODE_GIFS = {
+    "coding": "10_mode_coding.gif",
+    "on_air": "11_mode_on_air_meeting.gif",
+    "focus": "09_mode_deep_focus.gif",
+    "break": "13_mode_coffee_break.gif",
+}
+_desk_led_before: Dict[str, Optional[str]] = {}
+DESK_KEY = web.AppKey("desk", DeskHub)
+
+
+async def desk_play_mode(mode: Optional[str], auto: bool) -> None:
+    """A desk mode on the LED panel. After an automatic mode (meeting) ends, put back the earlier GIF."""
+    if not state.transport or not state.transport.is_connected:
+        return
+    if mode is None:
+        prev = _desk_led_before.pop("gif", None)
+        if auto and prev:
+            await present_gif(prev, "Desk Panel")
+        return
+    if auto and "gif" not in _desk_led_before:
+        preview = str(state.now_playing.get("preview_url") or "")
+        _desk_led_before["gif"] = preview.rsplit("/", 1)[-1] if preview.endswith(".gif") else None
+    elif not auto:
+        _desk_led_before.pop("gif", None)
+    gif = DESK_MODE_GIFS.get(mode)
+    if gif:
+        await present_gif(gif, "Desk Panel")
+
+
+def _desk_hub_name() -> str:
+    name = ""
+    if sys.platform == "darwin":
+        try:
+            name = subprocess.check_output(["scutil", "--get", "ComputerName"], text=True, timeout=2).strip()
+        except Exception:
+            name = ""
+    return (name or socket.gethostname() or "Mac")[:30]
+
+
+def _desk(req: web.Request) -> DeskHub:
+    return req.app[DESK_KEY]
+
+
+async def _desk_json(req: web.Request) -> Dict[str, Any]:
+    try:
+        body = await req.json()
+    except Exception:
+        body = None
+    return body if isinstance(body, dict) else {}
+
+
+async def handle_desk_list(req: web.Request) -> web.Response:
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_add(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        d = await _desk(req).add(str(body.get("address", "")), str(body.get("code", "")))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"ok": True, "id": d["id"], "name": d["name"], **_desk(req).public()})
+
+
+async def handle_desk_remove(req: web.Request) -> web.Response:
+    _desk(req).remove(req.match_info["id"])
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_cards(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_cards(req.match_info["id"], body.get("cards"))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_deck(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_deck(body.get("deck"))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_mode(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    mode = body.get("mode")
+    try:
+        await _desk(req).set_mode(None if mode in (None, "") else str(mode))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
 async def _start_bg_tasks(app: web.Application) -> None:
+    await app[DESK_KEY].start()
     app["reconnect_task"] = asyncio.create_task(_auto_reconnect_loop())
     app["scheduler_task"] = asyncio.create_task(_work_scheduler_loop())
     app["smart_task"] = asyncio.create_task(_smart_watcher_loop())
 
 
 async def _stop_bg_tasks(app: web.Application) -> None:
+    if DESK_KEY in app:
+        await app[DESK_KEY].stop()
     for key in ("reconnect_task", "scheduler_task", "smart_task"):
         task = app.get(key)
         if task and not task.done():
@@ -4349,6 +4461,7 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
+    app[DESK_KEY] = DeskHub(DATA_DIR / "desk_displays.json", _desk_hub_name(), desk_play_mode)
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/static", STATIC_DIR)
@@ -4420,6 +4533,12 @@ def create_app() -> web.Application:
     app.router.add_post("/api/update/token", handle_update_token)
     app.router.add_post("/api/update/apply", handle_update_apply)
     app.router.add_get("/api/smart_config", handle_smart_config)
+    app.router.add_get("/api/desk/displays", handle_desk_list)
+    app.router.add_post("/api/desk/displays", handle_desk_add)
+    app.router.add_delete("/api/desk/displays/{id}", handle_desk_remove)
+    app.router.add_post("/api/desk/displays/{id}/cards", handle_desk_cards)
+    app.router.add_post("/api/desk/deck", handle_desk_deck)
+    app.router.add_post("/api/desk/mode", handle_desk_mode)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

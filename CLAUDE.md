@@ -22,6 +22,8 @@ This file gives Claude (Claude Code / Claude Chat) complete architectural contex
 | `app/creative.py` | Procedural pixel effects, image/video-to-GIF conversion, palette extraction, local system stats, and macOS Now Playing helper. |
 | `app/smart_features.py` | Open-Meteo weather clock rendering (using `truststore` + `certifi` for corporate/Keychain SSL), macOS EventKit & `.ics` Calendar clock/alerts, active app context detection, and hydration/notification GIF generators. |
 | `app/static/` | Vanilla JS/CSS/HTML v4.0 "Effortless Control" UI: 4 tabs (`Now Playing`, `Gallery`, `Create Studio`, `Auto Routines`), live screen bezel mirror with ticking clock overlay, multi-touch mobile pixel editor, storyboard grid, and device/update settings. |
+| `app/desk_hub.py` + `app/static/desk.js` | Desk displays hub: Desk Panel phones as displays next to the LED panel (pairing, per-phone cards, modes to all, Mac stats/music/Claude Code feed, Control deck). `/api/desk/*` is loopback-only. Tests: `tests/test_desk_hub.py`. |
+| `desk-panel/` | **Desk Panel**, the Android home-screen app (Kotlin + Compose) that turns an old phone into a desk display. See `desk-panel/README.md`. |
 | `desktop_app.py` | Launches the local `aiohttp` server in a background thread, opens `pywebview`, and registers the native macOS `▣ LOY` menu bar menu. |
 | `build_portable.py` | PyInstaller bundler for macOS `.app` (patches `Info.plist` permissions + version + ad-hoc `codesign`) and Windows `.exe`. |
 | `matter/bridge.mjs` | Local Matter bridge exposing display power & modes to Google Home / Nest Hub. |
