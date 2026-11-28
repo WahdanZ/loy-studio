@@ -118,6 +118,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             },
             allowMusic = settingsActions.allowMusic,
             chooseScene = ctl::chooseScene,
+            setCity = { city -> ctl.prefs.update { it.copy(city = city.trim()) } },
         )
     }
 

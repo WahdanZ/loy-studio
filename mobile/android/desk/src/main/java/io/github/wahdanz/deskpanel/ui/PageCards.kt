@@ -245,12 +245,13 @@ fun SessionsCard(s: DashState) {
 @Composable
 fun DeckCard(s: DashState, a: DashActions) {
     if (s.deck.isEmpty()) {
-        Text("No buttons yet. Set them in LOY Studio on the Mac, under Displays.", color = Desk.muted)
+        Text("No buttons yet. Set them in LOY Studio on the Mac, under Displays.", color = Desk.muted, fontSize = if (s.inGrid) 13.sp else 15.sp)
         return
     }
-    if (!s.hubListening) Text("The Mac is not connected.", color = Desk.dim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (b in s.deck) DeskButton("${b.emoji} ${b.label}".trim(), enabled = s.hubListening, onClick = { a.pressDeck(b) })
+    if (!s.hubListening) Text("The Mac is not connected.", color = Desk.dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+    val gap = if (s.inGrid) 6.dp else 10.dp
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (b in s.deck) DeskButton("${b.emoji} ${b.label}".trim(), enabled = s.hubListening, small = s.inGrid, onClick = { a.pressDeck(b) })
     }
 }
 

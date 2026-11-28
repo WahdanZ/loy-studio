@@ -26,7 +26,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,6 +84,34 @@ fun DashboardScreen(
     var barVisible by remember { mutableStateOf(false) }
     var barText by remember { mutableStateOf("") }
     var barPokes by remember { mutableIntStateOf(0) }
+    var showCityDialog by remember { mutableStateOf(false) }
+    var cityDraft by remember(settings.city) { mutableStateOf(settings.city) }
+    val dashActions = remember(actions) {
+        DashActions(
+            setMode = actions.setMode,
+            togglePower = actions.togglePower,
+            brightness = actions.brightness,
+            openLoyStudio = actions.openLoyStudio,
+            allowCalendar = actions.allowCalendar,
+            openSettings = actions.openSettings,
+            pressDeck = actions.pressDeck,
+            macMedia = actions.macMedia,
+            startPomodoro = actions.startPomodoro,
+            stopPomodoro = actions.stopPomodoro,
+            addNote = actions.addNote,
+            toggleNote = actions.toggleNote,
+            removeNote = actions.removeNote,
+            clearDoneNotes = actions.clearDoneNotes,
+            phoneMusic = actions.phoneMusic,
+            allowMusic = actions.allowMusic,
+            chooseScene = actions.chooseScene,
+            setCity = actions.setCity,
+            pickCity = {
+                cityDraft = settings.city
+                showCityDialog = true
+            },
+        )
+    }
     LaunchedEffect(Unit) {
         ctl.hub.messages.collect {
             barText = it
@@ -114,7 +145,7 @@ fun DashboardScreen(
             Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .padding(horizontal = if (gridItems != null) 14.dp else 24.dp, vertical = if (gridItems != null) 10.dp else 20.dp)
                 .offset(ox.dp, oy.dp)
                 .alpha(dim),
         ) {
@@ -145,26 +176,26 @@ fun DashboardScreen(
             val bottom = cards.filter { it.area == CardArea.BOTTOM }
 
             if (gridItems != null) {
-                GridPage(gridItems, state, actions)
+                GridPage(gridItems, state, dashActions)
             } else if (page != DeskPage.HOME) {
-                PanelsPage(page, cards, state, actions, landscape)
+                PanelsPage(page, cards, state, dashActions, landscape)
             } else if (landscape) {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.Center) { main.forEach { it.content(state, actions) } }
+                        Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.Center) { main.forEach { it.content(state, dashActions) } }
                         Spacer(Modifier.width(22.dp))
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { side.forEach { it.content(state, actions) } }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { side.forEach { it.content(state, dashActions) } }
                     }
-                    bottom.forEach { it.content(state, actions) }
+                    bottom.forEach { it.content(state, dashActions) }
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-                        main.forEach { it.content(state, actions) }
+                        main.forEach { it.content(state, dashActions) }
                     }
-                    side.forEach { it.content(state, actions) }
+                    side.forEach { it.content(state, dashActions) }
                     Spacer(Modifier.height(18.dp))
-                    bottom.forEach { it.content(state, actions) }
+                    bottom.forEach { it.content(state, dashActions) }
                 }
             }
         }
@@ -230,6 +261,43 @@ fun DashboardScreen(
                 DeskButton("Settings", onClick = actions.openSettings, small = true)
             }
         }
+
+        if (showCityDialog) {
+            AlertDialog(
+                onDismissRequest = { showCityDialog = false },
+                containerColor = Desk.card,
+                title = { Text("Weather city", color = Desk.text) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Only the city name is sent to Open-Meteo.", color = Desk.muted, fontSize = 13.sp)
+                        OutlinedTextField(
+                            value = cityDraft,
+                            onValueChange = { cityDraft = it.take(60) },
+                            placeholder = { Text("e.g. Berlin") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        actions.setCity(cityDraft)
+                        showCityDialog = false
+                    }) { Text("Save", color = Desk.accent) }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (settings.city.isNotBlank()) {
+                            TextButton(onClick = {
+                                actions.setCity("")
+                                showCityDialog = false
+                            }) { Text("Clear", color = Desk.dim) }
+                        }
+                        TextButton(onClick = { showCityDialog = false }) { Text("Cancel", color = Desk.muted) }
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -285,7 +353,7 @@ private fun GridPage(items: List<LayoutItem>, state: DashState, actions: DashAct
         return
     }
     val rows = DeskGrid.rows(placed)
-    val gap = 12.dp
+    val gap = 8.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val unitW = (maxWidth - gap * (DeskGrid.COLS - 1)) / DeskGrid.COLS
         val unitH = (maxHeight - gap * (rows - 1)) / rows
@@ -294,20 +362,20 @@ private fun GridPage(items: List<LayoutItem>, state: DashState, actions: DashAct
             val h = unitH * p.h + gap * (p.h - 1)
             val card = byId.getValue(p.item.card)
             val bare = card.id in setOf("clock", "mode", "controls", "meeting", "weather")
-            val cellState = state.copy(clockSize = minOf(h.value * 0.5f, w.value * 0.26f).coerceIn(28f, 190f), cellHeight = h.value)
+            val cellState = state.copy(clockSize = minOf(h.value * 0.56f, w.value * 0.25f).coerceIn(28f, 160f), cellHeight = h.value)
             Box(
                 Modifier
                     .offset(x = (unitW + gap) * p.x, y = (unitH + gap) * p.y)
                     .size(w, h)
                     .then(
-                        if (bare) Modifier
-                        else Modifier.clip(RoundedCornerShape(18.dp)).background(Desk.card)
-                            .border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(if (cellState.compact) 10.dp else 14.dp),
+                        if (bare) Modifier.padding(horizontal = 4.dp)
+                        else Modifier.clip(RoundedCornerShape(14.dp)).background(Desk.card)
+                            .border(1.dp, Desk.border, RoundedCornerShape(14.dp)).padding(if (cellState.compact) 8.dp else 12.dp),
                     ),
                 contentAlignment = if (bare || cellState.compact) Alignment.CenterStart else Alignment.TopStart,
             ) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    if (!bare && !cellState.compact) card.title?.let { Text(it, color = Desk.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp)) }
+                    if (!bare && !cellState.compact) card.title?.let { Text(it, color = Desk.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp)) }
                     card.content(cellState, actions)
                 }
             }

@@ -72,6 +72,7 @@ data class DashState(
     /** Height of the card's cell in dp on the hub grid; 0 = not on a grid. Short cells get compact cards. */
     val cellHeight: Float = 0f,
 ) {
+    val inGrid: Boolean get() = cellHeight > 0f
     val compact: Boolean get() = cellHeight in 1f..150f
 }
 
@@ -94,6 +95,8 @@ class DashActions(
     val phoneMusic: (String) -> Unit = {},
     val allowMusic: () -> Unit = {},
     val chooseScene: (String?) -> Unit = {},
+    val setCity: (String) -> Unit = {},
+    val pickCity: () -> Unit = {},
 )
 
 enum class CardArea { MAIN, SIDE, BOTTOM }
@@ -118,7 +121,7 @@ class DashCard(
 object DashCards {
     val all: List<DashCard> = listOf(
         DashCard("clock", DeskPage.HOME, CardArea.MAIN) { s, _ -> ClockCard(s) },
-        DashCard("mode", DeskPage.HOME, CardArea.MAIN) { s, _ -> s.hubDesk?.let { HubSceneBanner(it) } ?: ModeBanner(s.phoneMode) },
+        DashCard("mode", DeskPage.HOME, CardArea.MAIN) { s, _ -> s.hubDesk?.let { HubSceneBanner(s, it) } ?: ModeBanner(s.phoneMode, s.inGrid, s.compact) },
         DashCard("meeting", DeskPage.HOME, CardArea.MAIN) { s, a -> MeetingLine(s, a) },
         DashCard("weather", DeskPage.HOME, CardArea.MAIN) { s, a -> WeatherLine(s, a) },
         DashCard("displays", DeskPage.HOME, CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
@@ -155,9 +158,11 @@ private fun ClockCard(s: DashState) {
     )
     Text(
         SimpleDateFormat(dateSkeleton(), Locale.getDefault()).format(Date(s.now)),
-        fontSize = (s.clockSize * 0.17f).coerceIn(18f, 30f).sp,
+        fontSize = if (s.inGrid) (s.clockSize * 0.2f).coerceIn(13f, 22f).sp else (s.clockSize * 0.17f).coerceIn(18f, 30f).sp,
         color = Desk.muted,
-        modifier = Modifier.padding(top = 6.dp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = if (s.inGrid) 2.dp else 6.dp),
     )
 }
 
@@ -166,40 +171,48 @@ private fun dateSkeleton(): String =
         ?: (DateFormat.getDateInstance(DateFormat.FULL) as? SimpleDateFormat)?.toPattern() ?: "EEEE d MMMM"
 
 @Composable
-private fun ModeBanner(mode: DeskMode?) {
+private fun ModeBanner(mode: DeskMode?, inGrid: Boolean = false, compact: Boolean = false) {
     if (mode == null) return
     val c = Color(mode.color)
     Row(
         Modifier
-            .padding(top = 18.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(top = if (inGrid) 0.dp else 18.dp)
+            .clip(RoundedCornerShape(if (compact) 12.dp else 16.dp))
             .background(c.copy(alpha = 0.16f))
-            .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(if (compact) 12.dp else 16.dp))
+            .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 5.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(mode.emoji, fontSize = 26.sp)
-        Spacer(Modifier.width(10.dp))
-        Text(mode.label, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = c)
+        Text(mode.emoji, fontSize = if (compact) 18.sp else 26.sp)
+        Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
+        Text(mode.label, fontSize = if (compact) 18.sp else 26.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1)
     }
 }
 
 @Composable
-private fun InfoLine(icon: String, text: String, sub: String? = null, color: Color = Desk.clock, onClick: (() -> Unit)? = null) {
+private fun InfoLine(
+    icon: String,
+    text: String,
+    sub: String? = null,
+    color: Color = Desk.clock,
+    inGrid: Boolean = false,
+    compact: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     Row(
         Modifier
-            .padding(top = 18.dp)
+            .padding(top = if (inGrid) 0.dp else 18.dp)
             .then(if (onClick != null) Modifier.clip(RoundedCornerShape(8.dp)).clickableNoRipple(onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, fontSize = 26.sp)
-        Spacer(Modifier.width(12.dp))
+        Text(icon, fontSize = if (compact) 19.sp else 26.sp)
+        Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = color)) { append(text) }
-                if (sub != null) withStyle(SpanStyle(color = Desk.dim, fontSize = 17.sp)) { append("  $sub") }
+                if (sub != null) withStyle(SpanStyle(color = Desk.dim, fontSize = if (compact) 13.sp else 17.sp)) { append("  $sub") }
             },
-            fontSize = 21.sp,
+            fontSize = if (compact) 16.sp else 21.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -209,38 +222,38 @@ private fun InfoLine(icon: String, text: String, sub: String? = null, color: Col
 @Composable
 private fun MeetingLine(s: DashState, a: DashActions) {
     if (s.calendarOff && s.hubDesk?.meeting == null) {
-        InfoLine("📅", "Calendar is off", "tap to allow", onClick = a.allowCalendar)
+        InfoLine("📅", "Calendar is off", "tap to allow", inGrid = s.inGrid, compact = s.compact, onClick = a.allowCalendar)
         return
     }
     // A meeting the Mac calendar knows about, when this phone's calendar has none running.
     val hubMeeting = s.hubDesk?.meeting?.takeIf { it.source == "mac" && it.title.isNotBlank() }
     if (s.meeting !is Meeting.Now && hubMeeting != null) {
         val left = ((hubMeeting.endsAt - s.now) / 60_000).toInt().coerceAtLeast(0)
-        InfoLine("🔴", hubMeeting.title, "ends ${DashLogic.inMinutes(left)}", color = Desk.now)
+        InfoLine("🔴", hubMeeting.title, "ends ${DashLogic.inMinutes(left)}", color = Desk.now, inGrid = s.inGrid, compact = s.compact)
         return
     }
     if (s.calendarOff) return
     when (val m = s.meeting) {
-        is Meeting.Now -> InfoLine("🔴", m.event.title, "ends ${DashLogic.inMinutes(m.minutesLeft)}", color = Desk.now)
-        is Meeting.Next -> InfoLine("📅", m.event.title, DashLogic.inMinutes(m.minutesUntil))
-        Meeting.Free -> InfoLine("📅", "No more meetings today")
+        is Meeting.Now -> InfoLine("🔴", m.event.title, "ends ${DashLogic.inMinutes(m.minutesLeft)}", color = Desk.now, inGrid = s.inGrid, compact = s.compact)
+        is Meeting.Next -> InfoLine("📅", m.event.title, DashLogic.inMinutes(m.minutesUntil), inGrid = s.inGrid, compact = s.compact)
+        Meeting.Free -> InfoLine("📅", "No more meetings today", inGrid = s.inGrid, compact = s.compact)
     }
 }
 
 @Composable
 private fun WeatherLine(s: DashState, a: DashActions) {
     when (val w = s.weather) {
-        WeatherState.Off -> InfoLine("🌤️", "Add a city for weather", color = Desk.dim, onClick = a.openSettings)
-        WeatherState.Loading -> InfoLine("☁️", "Weather…", color = Desk.dim)
-        is WeatherState.Failed -> InfoLine("☁️", w.message, color = Desk.dim)
-        is WeatherState.Ok -> InfoLine(w.weather.kind.icon, "${w.weather.tempC}°C ${w.weather.kind.label}", w.weather.city)
+        WeatherState.Off -> InfoLine("🌤️", "Set weather city", "tap to add", color = Desk.muted, inGrid = s.inGrid, compact = s.compact, onClick = a.pickCity)
+        WeatherState.Loading -> InfoLine("☁️", "Loading weather…", color = Desk.dim, inGrid = s.inGrid, compact = s.compact)
+        is WeatherState.Failed -> InfoLine("☁️", w.message, "tap to edit", color = Desk.dim, inGrid = s.inGrid, compact = s.compact, onClick = a.pickCity)
+        is WeatherState.Ok -> InfoLine(w.weather.kind.icon, "${w.weather.tempC}°C · ${w.weather.kind.label}", w.weather.city, inGrid = s.inGrid, compact = s.compact, onClick = a.pickCity)
     }
 }
 
 @Composable
 private fun DisplaysCard(s: DashState, a: DashActions) {
     s.hubDesk?.let { desk ->
-        HubDisplaysCard(desk)
+        HubDisplaysCard(s, a, desk)
         return
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -303,49 +316,104 @@ private fun DisplayRow(d: Display, st: DisplayStatus, a: DashActions) {
 
 /** Connected to LOY Studio: the desk's scene (Away and Night have no mode) and why it is on. */
 @Composable
-private fun HubSceneBanner(desk: HubDesk) {
+private fun HubSceneBanner(s: DashState, desk: HubDesk) {
     val scene = desk.scenes.firstOrNull { it.id == desk.scene } ?: return
     val c = Color(scene.color)
-    Column(Modifier.padding(top = 18.dp)) {
+    Row(
+        Modifier.padding(top = if (s.inGrid) 0.dp else 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Text(
             scene.label,
-            fontSize = 26.sp,
+            fontSize = if (s.compact) 17.sp else 24.sp,
             fontWeight = FontWeight.Bold,
             color = c,
+            maxLines = 1,
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(if (s.compact) 10.dp else 14.dp))
                 .background(c.copy(alpha = 0.16f))
-                .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(if (s.compact) 10.dp else 14.dp))
+                .padding(horizontal = if (s.compact) 12.dp else 16.dp, vertical = if (s.compact) 4.dp else 8.dp),
         )
-        desk.autoReason?.let { Text("Automatic: $it", color = Desk.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+        desk.autoReason?.let {
+            Text(
+                "Auto: $it",
+                color = Desk.muted,
+                fontSize = if (s.compact) 12.sp else 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
-/** Connected to LOY Studio: the whole desk, every display the hub knows. */
+/** Connected to LOY Studio: the whole desk, every display the hub knows, with live LED status & controls. */
 @Composable
-private fun HubDisplaysCard(desk: HubDesk) {
+private fun HubDisplaysCard(s: DashState, a: DashActions, desk: HubDesk) {
     val scene = desk.scenes.firstOrNull { it.id == desk.scene }
-    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Desk · ${desk.hub}", color = Desk.dim, fontSize = 14.sp)
-        Text(
-            scene?.label ?: "No scene",
-            color = scene?.let { Color(it.color) } ?: Desk.muted,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        desk.autoReason?.let { Text("Automatic: $it", color = Desk.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        for (d in desk.displays) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(if (d.online != false) Desk.ok else Desk.off))
-                Spacer(Modifier.width(10.dp))
+    val led = desk.led
+    val ledDisplay = s.displays.firstOrNull { it.first.kind == DisplayKind.LED }?.first
+    Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (s.inGrid) 6.dp else 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Desk · ${desk.hub}",
+                color = Desk.dim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                scene?.label ?: "No scene",
+                color = scene?.let { Color(it.color) } ?: Desk.muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        desk.autoReason?.let {
+            Text("Automatic: $it", color = Desk.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Live Mac LED panel row with direct power & brightness controls
+        val ledOnline = led?.connected == true
+        val ledSub = when {
+            led == null -> "on the Mac"
+            !led.connected -> "not connected"
+            !led.powerOn -> "screen off"
+            !led.nowPlaying.isNullOrBlank() -> led.nowPlaying + (led.brightness?.let { " · $it/15" } ?: "")
+            led.brightness != null -> "on · ${led.brightness}/15"
+            else -> "connected"
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (ledOnline) Desk.ok else Desk.off))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    (when (d.kind) { "led" -> "💡 "; "android" -> "📱 "; else -> "🖥️ " }) + d.name,
-                    color = Desk.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    "💡 " + (led?.name ?: "LED panel"),
+                    color = Desk.text,
+                    fontSize = if (s.inGrid) 14.sp else 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(ledSub, color = Desk.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (ledDisplay != null && ledOnline) {
+                DeskButton(if (led?.powerOn == false) "Off" else "On", active = led?.powerOn != false, small = true, onClick = { a.togglePower(ledDisplay) })
+                DeskButton("☀−", small = true, onClick = { a.brightness(ledDisplay, -2) })
+                DeskButton("☀+", small = true, onClick = { a.brightness(ledDisplay, 2) })
+            }
+        }
+        for (d in desk.displays.filter { it.kind != "led" }) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (d.online != false) Desk.ok else Desk.off))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    (when (d.kind) { "android" -> "📱 "; else -> "🖥️ " }) + d.name,
+                    color = Desk.text, fontSize = if (s.inGrid) 14.sp else 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 Text(
-                    when (d.online) { null -> "on the Mac"; true -> "connected"; false -> "offline" },
-                    color = Desk.muted, fontSize = 13.sp,
+                    when (d.online) { true -> "connected"; false -> "offline"; null -> "" },
+                    color = Desk.muted, fontSize = 12.sp,
                 )
             }
         }
@@ -355,14 +423,15 @@ private fun HubDisplaysCard(desk: HubDesk) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ControlsRow(s: DashState, a: DashActions) {
+    val gap = if (s.inGrid) 6.dp else 10.dp
     s.hubDesk?.let { desk ->
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             for (sc in desk.scenes) {
-                DeskButton(sc.label, active = desk.scene == sc.id, onClick = { a.chooseScene(if (desk.scene == sc.id) null else sc.id) })
+                DeskButton(sc.label, active = desk.scene == sc.id, small = s.inGrid, onClick = { a.chooseScene(if (desk.scene == sc.id) null else sc.id) })
             }
         }
         return
@@ -371,17 +440,17 @@ private fun ControlsRow(s: DashState, a: DashActions) {
     val ledOnline = led?.second?.online == true
     FlowRow(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         for (m in DeskMode.entries) {
-            DeskButton("${m.emoji} ${m.label}", active = s.phoneMode == m, onClick = { a.setMode(if (s.phoneMode == m) null else m) })
+            DeskButton("${m.emoji} ${m.label}", active = s.phoneMode == m, small = s.inGrid, onClick = { a.setMode(if (s.phoneMode == m) null else m) })
         }
-        if (s.phoneMode != null) DeskButton("Clear", onClick = { a.setMode(null) })
+        if (s.phoneMode != null) DeskButton("Clear", small = s.inGrid, onClick = { a.setMode(null) })
         if (led != null) {
-            DeskButton("💡 LED on/off", enabled = ledOnline, onClick = { a.togglePower(led.first) })
-            DeskButton("☀ −", enabled = ledOnline, onClick = { a.brightness(led.first, -2) })
-            DeskButton("☀ +", enabled = ledOnline, onClick = { a.brightness(led.first, 2) })
+            DeskButton("💡 LED on/off", enabled = ledOnline, small = s.inGrid, onClick = { a.togglePower(led.first) })
+            DeskButton("☀ −", enabled = ledOnline, small = s.inGrid, onClick = { a.brightness(led.first, -2) })
+            DeskButton("☀ +", enabled = ledOnline, small = s.inGrid, onClick = { a.brightness(led.first, 2) })
         }
     }
 }
