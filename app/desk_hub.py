@@ -1,18 +1,12 @@
 """
-Desk displays hub: LOY Studio on the Mac drives Desk Panel phones over Wi-Fi.
+Desk OS helpers on the Mac: the data the hub sends to displays (Mac stats, music, Claude Code
+sessions), the cards a display can show, and the Control deck (app/desk_os.py is the hub).
 
-LOY Studio is the hub for every display on the desk. The LED panel is one (over Bluetooth);
-Desk Panel phones are others (over Wi-Fi, desk-panel/docs/display-api.md). From the Mac you add a
-phone, choose which cards it shows, and set a mode on all displays at once. The hub also pushes
-Mac data to the phones (stats, music, Claude Code sessions) and runs the Control deck buttons
-tapped on a phone.
-
-Safety: a phone only sends a button *id*. What a button does is set here on the Mac, from a short
-list of action kinds, and runs without a shell. Pairing tokens stay in LOY Studio's data folder.
+Safety: a display only sends a deck button *id*. What a button does is set here on the Mac, from
+a short list of action kinds, and runs without a shell.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
@@ -21,19 +15,12 @@ import re
 import shutil
 import subprocess
 import time
-import uuid
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
-
-import aiohttp
 
 log = logging.getLogger("loy.desk")
 
-API_PORT = 8787
-PUSH_EVERY_S = 3.0
-EVENTS_WAIT_S = 25
-MODE_IDS = ("coding", "on_air", "focus", "break")
 
 CARD_IDS = (
     "clock", "mode", "meeting", "weather", "displays", "controls",
@@ -71,21 +58,6 @@ IS_MAC = platform.system() == "Darwin"
 
 
 # --- validation ---------------------------------------------------------------------------------
-
-def normalize_address(address: str) -> str:
-    """'192.168.1.20', '192.168.1.20:8787' or 'http://192.168.1.20:8787/' -> 'http://192.168.1.20:8787'."""
-    a = (address or "").strip().rstrip("/")
-    if not a:
-        raise ValueError("Type the address shown on the phone.")
-    if "://" not in a:
-        a = "http://" + a
-    u = urlparse(a)
-    if u.scheme != "http" or not u.hostname or u.path not in ("", "/") or u.query or u.username:
-        raise ValueError("Use the address shown on the phone, like 192.168.1.20")
-    port = u.port or API_PORT
-    host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
-    return f"http://{host}:{port}"
-
 
 def clean_cards(cards: Any) -> List[str]:
     if not isinstance(cards, list):
@@ -286,277 +258,3 @@ def media(action: str) -> str:
     app_name = playing["app"] if playing else "Music"
     _run(["osascript", "-e", f'tell application "{app_name}" to {verb}'])
     return f"{app_name}: {action}"
-
-
-# --- the hub -------------------------------------------------------------------------------------
-
-PlayMode = Callable[[Optional[str], bool], Awaitable[None]]
-
-
-class DeskHub:
-    def __init__(
-        self,
-        store_path: Path,
-        hub_name: str,
-        play_mode: Optional[PlayMode] = None,
-        *,
-        feed_fn: Optional[Callable[[], Dict[str, Any]]] = None,
-        deck_runner: Callable[[Dict[str, str]], str] = run_deck,
-        media_runner: Callable[[str], str] = media,
-    ) -> None:
-        self.store_path = store_path
-        self.hub_name = hub_name
-        self.play_mode = play_mode
-        self.feed_fn = feed_fn or self.build_feed
-        self.deck_runner = deck_runner
-        self.media_runner = media_runner
-        self.displays: List[Dict[str, Any]] = []
-        self.deck: List[Dict[str, str]] = [dict(b) for b in DEFAULT_DECK]
-        self.mode: Optional[str] = None
-        self.last_action: str = ""
-        self._live: Dict[str, Dict[str, Any]] = {}  # id -> {online, error, seen, mode}
-        self._session: Optional[aiohttp.ClientSession] = None
-        self._tasks: Dict[str, asyncio.Task] = {}
-        self._running = False
-        self.load()
-
-    # --- storage ---------------------------------------------------------------------------------
-    def load(self) -> None:
-        try:
-            data = json.loads(self.store_path.read_text("utf-8"))
-        except Exception:
-            return
-        self.displays = [d for d in data.get("displays", []) if isinstance(d, dict) and d.get("url") and d.get("token")]
-        try:
-            self.deck = clean_deck(data.get("deck", DEFAULT_DECK))
-        except ValueError:
-            pass
-
-    def save(self) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.store_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"displays": self.displays, "deck": self.deck}, indent=1), "utf-8")
-        os.chmod(tmp, 0o600)  # holds pairing tokens
-        tmp.replace(self.store_path)
-
-    def public(self) -> Dict[str, Any]:
-        """For the LOY Studio UI: no tokens."""
-        return {
-            "displays": [
-                {
-                    "id": d["id"], "name": d.get("name", "Display"), "url": d["url"], "cards": d.get("cards", list(CARD_IDS)),
-                    **{k: self._live.get(d["id"], {}).get(k) for k in ("online", "error", "seen", "mode")},
-                }
-                for d in self.displays
-            ],
-            "deck": self.deck,
-            "mode": self.mode,
-            "cards": [{"id": c, "label": CARD_LABELS[c]} for c in CARD_IDS],
-            "deckKinds": DECK_KINDS,
-            "lastAction": self.last_action,
-        }
-
-    # --- lifecycle -------------------------------------------------------------------------------
-    async def start(self) -> None:
-        if self._running:
-            return
-        self._running = True
-        self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
-        self._tasks["push"] = asyncio.create_task(self._push_loop())
-        for d in self.displays:
-            self._start_events(d)
-
-    async def stop(self) -> None:
-        self._running = False
-        tasks = list(self._tasks.values())
-        self._tasks.clear()
-        for t in tasks:
-            t.cancel()
-        for t in tasks:
-            try:
-                await t
-            except (asyncio.CancelledError, Exception):
-                pass
-        if self._session:
-            await self._session.close()
-            self._session = None
-
-    def _start_events(self, d: Dict[str, Any]) -> None:
-        if self._running and d["id"] not in self._tasks:
-            self._tasks[d["id"]] = asyncio.create_task(self._events_loop(d["id"]))
-
-    # --- HTTP to a phone -------------------------------------------------------------------------
-    async def _call(self, method: str, url: str, token: Optional[str] = None, body: Any = None, timeout: float = 8) -> Dict[str, Any]:
-        session = self._session or aiohttp.ClientSession()
-        own = self._session is None
-        try:
-            headers = {"Authorization": f"Bearer {token}"} if token else {}
-            async with session.request(method, url, json=body, headers=headers, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
-                data = await r.json(content_type=None)
-                if r.status >= 400:
-                    raise PhoneError((data or {}).get("error") or f"HTTP {r.status}", r.status)
-                return data or {}
-        finally:
-            if own:
-                await session.close()
-
-    def _find(self, display_id: str) -> Dict[str, Any]:
-        for d in self.displays:
-            if d["id"] == display_id:
-                return d
-        raise KeyError(display_id)
-
-    # --- actions from the LOY Studio UI ----------------------------------------------------------
-    async def add(self, address: str, code: str) -> Dict[str, Any]:
-        url = normalize_address(address)
-        code = "".join(c for c in str(code) if c.isdigit())
-        if len(code) != 6:
-            raise ValueError("The pairing code has 6 digits.")
-        try:
-            info = await self._call("GET", f"{url}/api/v1/info", timeout=5)
-        except Exception as exc:
-            raise ValueError(f"Can't reach {url}. Is the phone on the same Wi-Fi, with Wi-Fi display on?") from exc
-        if "layout" not in (info.get("features") or []):
-            raise ValueError("Update Desk Panel on the phone first.")
-        try:
-            res = await self._call("POST", f"{url}/api/v1/pair", body={"code": code, "client": f"LOY Studio · {self.hub_name}"[:40]})
-        except PhoneError as exc:
-            raise ValueError(str(exc)) from exc
-        self.displays = [d for d in self.displays if d["url"] != url]
-        d = {"id": uuid.uuid4().hex[:12], "name": str(res.get("name") or info.get("name") or url)[:40], "url": url,
-             "token": res["token"], "cards": list(CARD_IDS)}
-        self.displays.append(d)
-        self.save()
-        await self._push_layout(d)
-        self._start_events(d)
-        return d
-
-    def remove(self, display_id: str) -> None:
-        self.displays = [d for d in self.displays if d["id"] != display_id]
-        self._live.pop(display_id, None)
-        t = self._tasks.pop(display_id, None)
-        if t:
-            t.cancel()
-        self.save()
-
-    async def set_cards(self, display_id: str, cards: Any) -> None:
-        d = self._find(display_id)
-        d["cards"] = clean_cards(cards)
-        self.save()
-        await self._push_layout(d)
-
-    async def set_deck(self, deck: Any) -> None:
-        self.deck = clean_deck(deck)
-        self.save()
-        await asyncio.gather(*(self._push_layout(d) for d in self.displays), return_exceptions=True)
-
-    async def set_mode(self, mode: Optional[str], *, auto: bool = False, skip_id: Optional[str] = None, led: bool = True) -> None:
-        """A mode on every display: the phones and (through play_mode) the LED panel."""
-        if mode is not None and mode not in MODE_IDS:
-            raise ValueError("Unknown mode")
-        self.mode = mode
-        jobs = [self._send_mode(d, mode) for d in self.displays if d["id"] != skip_id]
-        if led and self.play_mode:
-            jobs.append(self.play_mode(mode, auto))
-        await asyncio.gather(*jobs, return_exceptions=True)
-
-    async def _send_mode(self, d: Dict[str, Any], mode: Optional[str]) -> None:
-        try:
-            res = await self._call("POST", f"{d['url']}/api/v1/mode", d["token"], {"mode": mode}, timeout=5)
-            self._mark(d, True, mode=res.get("mode"))
-        except Exception as exc:
-            self._mark(d, False, error=str(exc))
-
-    async def _push_layout(self, d: Dict[str, Any]) -> None:
-        body = {"cards": d.get("cards", list(CARD_IDS)),
-                "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]}
-        try:
-            await self._call("POST", f"{d['url']}/api/v1/layout", d["token"], body, timeout=5)
-            self._mark(d, True)
-        except Exception as exc:
-            self._mark(d, False, error=str(exc))
-
-    def _mark(self, d: Dict[str, Any], online: bool, error: str = "", mode: Any = "keep") -> None:
-        live = self._live.setdefault(d["id"], {})
-        was_online = live.get("online")
-        live["online"] = online
-        live["error"] = None if online else _short(error)
-        if online:
-            live["seen"] = int(time.time())
-        if mode != "keep":
-            live["mode"] = mode
-        if online and was_online is False:
-            log.info("Desk display %s is back", d.get("name"))
-
-    # --- loops ---------------------------------------------------------------------------------
-    def build_feed(self) -> Dict[str, Any]:
-        return {"hub": self.hub_name, "stats": mac_stats(), "music": mac_music(), "sessions": claude_sessions()}
-
-    async def _push_loop(self) -> None:
-        while self._running:
-            if self.displays:
-                try:
-                    feed = await asyncio.to_thread(self.feed_fn)
-                except Exception:
-                    log.exception("Desk feed failed")
-                    feed = {"hub": self.hub_name}
-                await asyncio.gather(*(self._push_feed(d, feed) for d in list(self.displays)), return_exceptions=True)
-            await asyncio.sleep(PUSH_EVERY_S)
-
-    async def _push_feed(self, d: Dict[str, Any], feed: Dict[str, Any]) -> None:
-        was_online = self._live.get(d["id"], {}).get("online")
-        try:
-            await self._call("POST", f"{d['url']}/api/v1/feed", d["token"], feed, timeout=4)
-            self._mark(d, True)
-            if not was_online:
-                await self._push_layout(d)  # the phone may have restarted
-        except Exception as exc:
-            self._mark(d, False, error=str(exc))
-
-    async def _events_loop(self, display_id: str) -> None:
-        while self._running:
-            try:
-                d = self._find(display_id)
-            except KeyError:
-                return
-            try:
-                res = await self._call("GET", f"{d['url']}/api/v1/events?wait={EVENTS_WAIT_S}", d["token"], timeout=EVENTS_WAIT_S + 10)
-                for e in res.get("events") or []:
-                    await self.handle_event(d, e)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                self._mark(d, False, error=str(exc))
-                await asyncio.sleep(5)
-
-    async def handle_event(self, d: Dict[str, Any], e: Any) -> None:
-        if not isinstance(e, dict):
-            return
-        kind = e.get("type")
-        if kind == "deck":
-            button = next((b for b in self.deck if b["id"] == e.get("id")), None)
-            if button:
-                self.last_action = f"{d.get('name')}: {button['label']} → " + await asyncio.to_thread(self.deck_runner, button)
-        elif kind == "media":
-            action = str(e.get("action"))
-            if action in MEDIA_ACTIONS:
-                self.last_action = f"{d.get('name')}: " + await asyncio.to_thread(self.media_runner, action)
-        elif kind == "mode":
-            mode = e.get("mode")
-            if mode is None or mode in MODE_IDS:
-                # The phone already shows it; follow on the LED and the other phones.
-                self._live.setdefault(d["id"], {})["mode"] = mode
-                await self.set_mode(mode, auto=bool(e.get("auto")), skip_id=d["id"])
-
-
-class PhoneError(Exception):
-    def __init__(self, message: str, status: int = 0) -> None:
-        super().__init__(message)
-        self.status = status
-
-
-def _short(msg: str) -> str:
-    msg = (msg or "").strip() or "Not reachable"
-    if "Cannot connect" in msg or "Connect call failed" in msg or "TimeoutError" in msg or msg == "":
-        return "Not reachable"
-    return msg[:80]

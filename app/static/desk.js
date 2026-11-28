@@ -1,17 +1,9 @@
 /**
- * Desk displays (Device tab): add Desk Panel phones as displays next to the LED panel, choose what
- * each one shows, set a mode on all of them, and edit the Control deck buttons.
- * Backend: app/desk_hub.py, /api/desk/* (Mac only).
+ * Desk (Device tab): scenes for the whole desk, the focus timer, join requests from new displays,
+ * the display list and the Control deck. Backend: app/desk_os.py, /api/desk/admin/* (Mac only).
  */
 (() => {
   "use strict";
-
-  const MODES = [
-    { id: "coding", label: "💻 Coding" },
-    { id: "on_air", label: "🔴 ON AIR" },
-    { id: "focus", label: "🎯 Focus" },
-    { id: "break", label: "☕ Break" },
-  ];
 
   function h(tag, attrs = {}, ...kids) {
     const el = document.createElement(tag);
@@ -56,96 +48,115 @@
     card = h("div", { class: "card", id: "deskDisplaysCard", style: "margin-bottom:14px;" });
     device.prepend(card);
     refresh();
-    setInterval(() => { if (device.classList.contains("active") && !card.contains(document.activeElement)) refresh(); }, 5000);
+    // Join requests must show quickly; skip while the user types in the card.
+    setInterval(() => { if (!card.contains(document.activeElement)) refresh(); }, 2000);
   }
 
   async function refresh() {
     try {
-      state = await call("/api/desk/displays");
+      state = await call("/api/desk/admin/state");
     } catch (err) {
       card.replaceChildren(
-        h("h2", {}, "Desk displays"),
+        h("h2", {}, "Desk"),
         h("p", { class: "muted" }, /only available on the Mac/.test(err.message)
-          ? "Manage desk displays in LOY Studio on the Mac."
-          : `Desk displays are unavailable: ${err.message}`),
+          ? "Manage the desk in LOY Studio on the Mac."
+          : `The desk is unavailable: ${err.message}`),
       );
       return;
     }
     if (!deckDraft) deckDraft = state.deck.map((b) => ({ ...b }));
     render();
+    announceJoins();
+  }
+
+  let announced = new Set();
+  function announceJoins() {
+    for (const j of state.joins) {
+      if (announced.has(j.id)) continue;
+      announced.add(j.id);
+      say(`${j.name} wants to join the desk. Open Device to allow it.`);
+    }
+  }
+
+  async function post(path, body, okMsg) {
+    try {
+      state = await call(path, "POST", body);
+      render();
+      if (okMsg) say(okMsg);
+    } catch (e) { say(e.message); }
   }
 
   function render() {
     const s = state;
+    const scene = s.scenes.find((x) => x.id === s.scene);
     card.replaceChildren(...[
       h("div", { class: "card-header" },
-        h("h2", {}, "Desk displays"),
-        h("span", { class: "muted", style: "font-size:12px;" }, `${s.displays.length} phone${s.displays.length === 1 ? "" : "s"}`)),
+        h("h2", {}, "Desk"),
+        h("span", { class: "muted", style: "font-size:12px;" }, scene ? `Now: ${scene.label}${s.manual ? "" : " (automatic)"}` : "No scene")),
       h("p", { class: "muted", style: "font-size:12.5px;" },
-        "Phones running Desk Panel become displays next to the LED panel. A mode goes to all of them. Choose what each phone shows, and which Control deck buttons it gets."),
-      modeRow(s),
-      ...s.displays.map(displayBlock),
-      addForm(),
+        "One desk, many screens. A scene sets the LED panel and every display at once. Phones join with Desk Panel; any other screen opens the link below in a browser."),
+      sceneRow(s),
+      timerRow(s),
+      ...s.joins.map(joinBlock),
+      displaysBlock(s),
       deckEditor(s),
       s.lastAction ? h("p", { class: "muted", style: "font-size:12px;" }, `Last button: ${s.lastAction}`) : null,
     ].filter(Boolean));
   }
 
-  function modeRow(s) {
-    const btn = (id, label) => h("button", {
-      class: `btn sm${id && s.mode === id ? " primary" : ""}`,
-      onclick: async () => {
-        try { state = await call("/api/desk/mode", "POST", { mode: id }); render(); say(id ? `${label} on every display` : "Mode cleared"); }
-        catch (e) { say(e.message); }
-      },
-    }, label);
-    return h("div", { class: "inline", style: "flex-wrap:wrap;gap:6px;margin-bottom:10px;" },
-      ...MODES.map((m) => btn(m.id, m.label)), btn(null, "Clear"));
+  function sceneRow(s) {
+    return h("div", { class: "inline", style: "flex-wrap:wrap;gap:6px;margin-bottom:8px;" },
+      ...s.scenes.map((sc) => h("button", {
+        class: `btn sm${s.scene === sc.id ? " primary" : ""}`,
+        onclick: () => post("/api/desk/admin/scene", { scene: sc.id }, `${sc.label} on every display`),
+      }, sc.label)),
+      h("button", { class: "btn sm", onclick: () => post("/api/desk/admin/scene", { scene: null }, "Scene cleared") }, "Clear"));
   }
 
-  function displayBlock(d) {
-    const status = d.online ? "Online" : d.online === false ? (d.error || "Not reachable") : "Connecting…";
-    const boxes = state.cards.map((c) => h("label", { class: "muted", style: "display:inline-flex;gap:4px;align-items:center;font-size:12.5px;margin-right:10px;" },
-      h("input", {
-        type: "checkbox", checked: d.cards.includes(c.id),
-        onchange: async (e) => {
-          const cards = e.target.checked ? [...d.cards, c.id] : d.cards.filter((x) => x !== c.id);
-          try { state = await call(`/api/desk/displays/${encodeURIComponent(d.id)}/cards`, "POST", { cards }); render(); }
-          catch (err) { say(err.message); refresh(); }
-        },
-      }), c.label));
-    return h("div", { style: "border-top:1px solid var(--border);padding:10px 0;" },
-      h("div", { class: "inline", style: "justify-content:space-between;" },
+  function timerRow(s) {
+    const t = s.timer;
+    const running = t.phase !== "idle";
+    const left = running ? Math.max(0, Math.round((t.endsAt - Date.now()) / 60000)) : 0;
+    return h("div", { class: "inline", style: "gap:8px;margin-bottom:10px;" },
+      h("span", { class: "muted", style: "font-size:12.5px;" },
+        running ? `Focus timer: ${t.phase === "focus" ? "Focus" : "Break"}, ${left} min left` : `Focus timer: ${t.focusMin} min focus, ${t.breakMin} min break`),
+      h("button", {
+        class: "btn sm",
+        onclick: () => post("/api/desk/admin/timer", { action: running ? "stop" : "start" }, running ? "Timer stopped" : "Focus started"),
+      }, running ? "Stop" : "Start focus"));
+  }
+
+  function joinBlock(j) {
+    return h("div", { style: "border:1px solid var(--accent, #3b82f6);border-radius:10px;padding:10px 12px;margin:8px 0;" },
+      h("div", { class: "inline", style: "justify-content:space-between;gap:8px;flex-wrap:wrap;" },
         h("div", {},
-          h("strong", {}, `📱 ${d.name}`),
-          h("div", { class: "muted", style: "font-size:12px;" }, `${d.url.replace("http://", "")} · ${status}`)),
-        h("button", {
-          class: "btn sm danger",
-          onclick: async () => {
-            if (!confirm(`Remove ${d.name}? You can add it again with a new code.`)) return;
-            state = await call(`/api/desk/displays/${encodeURIComponent(d.id)}`, "DELETE"); render();
-          },
-        }, "Remove")),
-      h("div", { style: "margin-top:6px;" }, h("div", { class: "muted", style: "font-size:12px;margin-bottom:4px;" }, "Shows:"), boxes));
+          h("strong", {}, `${j.kind === "android" ? "📱" : "🖥️"} ${j.name} wants to join`),
+          h("div", { class: "muted", style: "font-size:12px;" }, `From ${j.ip || "this network"}. Check the code on that screen: `, h("strong", {}, j.code))),
+        h("div", { class: "inline", style: "gap:6px;" },
+          h("button", { class: "btn sm primary", onclick: () => post(`/api/desk/admin/join/${encodeURIComponent(j.id)}`, { allow: true }, `${j.name} joined`) }, "Allow"),
+          h("button", { class: "btn sm", onclick: () => post(`/api/desk/admin/join/${encodeURIComponent(j.id)}`, { allow: false }, "Request denied") }, "Deny"))));
   }
 
-  function addForm() {
-    const addr = h("input", { type: "text", placeholder: "Phone address, e.g. 192.168.1.20", style: "flex:2;min-width:180px;" });
-    const code = h("input", { type: "text", inputmode: "numeric", placeholder: "Code", maxlength: "7", style: "flex:1;min-width:80px;" });
-    const go = h("button", { class: "btn sm primary" }, "Add phone");
-    go.onclick = async () => {
-      go.disabled = true;
-      try {
-        state = await call("/api/desk/displays", "POST", { address: addr.value, code: code.value });
-        say(`Added ${state.name}`);
-        render();
-      } catch (e) { say(e.message); go.disabled = false; }
-    };
+  function displaysBlock(s) {
+    const rows = s.displayList.map((d) => h("div", { class: "inline", style: "justify-content:space-between;padding:6px 0;border-top:1px solid var(--border);" },
+      h("div", {},
+        h("span", { style: `display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${d.online ? "#22c55e" : "#64748b"}` }),
+        `${d.kind === "android" ? "📱" : "🖥️"} ${d.name}`,
+        h("span", { class: "muted", style: "font-size:12px;margin-left:6px;" }, d.online ? "Connected" : "Offline")),
+      h("button", {
+        class: "btn sm danger",
+        onclick: async () => {
+          if (!confirm(`Remove ${d.name} from the desk? It can join again later.`)) return;
+          try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}`, "DELETE"); render(); } catch (e) { say(e.message); }
+        },
+      }, "Remove")));
+    const link = h("code", { style: "user-select:all;" }, s.lanUrl);
     return h("div", { style: "border-top:1px solid var(--border);padding-top:10px;" },
-      h("h3", {}, "Add a phone"),
-      h("p", { class: "muted", style: "font-size:12px;" },
-        "On the phone: Desk Panel › Settings › Wi-Fi display, turn it on. Type the address and code it shows."),
-      h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;" }, addr, code, go));
+      h("h3", {}, "Displays"),
+      h("div", { style: "padding:6px 0;" }, "💡 LED panel ", h("span", { class: "muted", style: "font-size:12px;" }, "follows the scene over Bluetooth")),
+      ...rows,
+      h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" },
+        "Add a screen: open ", link, " in its browser, or open Desk Panel on a phone › Settings › Connect to LOY Studio. Then allow it here."));
   }
 
   function deckEditor(s) {
@@ -165,14 +176,14 @@
     });
     return h("div", { style: "border-top:1px solid var(--border);padding-top:10px;" },
       h("h3", {}, "Control deck"),
-      h("p", { class: "muted", style: "font-size:12px;" }, "Buttons on the phones' Mac page. They run here on the Mac; a phone only says which button was tapped."),
+      h("p", { class: "muted", style: "font-size:12px;" }, "Buttons on the displays. They run here on the Mac; a display only says which button was tapped."),
       ...rows,
       h("div", { class: "inline", style: "gap:6px;" },
         h("button", { class: "btn sm", onclick: () => { deckDraft.push({ emoji: "", label: "", kind: "app", value: "" }); render(); } }, "+ Button"),
         h("button", {
           class: "btn sm primary",
           onclick: async () => {
-            try { state = await call("/api/desk/deck", "POST", { deck: deckDraft }); deckDraft = state.deck.map((b) => ({ ...b })); render(); say("Deck saved"); }
+            try { state = await call("/api/desk/admin/deck", "POST", { deck: deckDraft }); deckDraft = state.deck.map((b) => ({ ...b })); render(); say("Deck saved"); }
             catch (e) { say(e.message); }
           },
         }, "Save deck")));

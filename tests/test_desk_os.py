@@ -1,0 +1,196 @@
+"""
+Desk OS hub (app/desk_os.py): joining, scenes, live sync and the focus timer, plus a real
+WebSocket round trip through LOY Studio's server. No BLE, no network, no Mac commands.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+
+from app import desk_os as D  # noqa: E402
+
+
+class FakeWS:
+    def __init__(self) -> None:
+        self.sent: List[Dict[str, Any]] = []
+        self.closed = False
+
+    async def send_json(self, msg):
+        self.sent.append(msg)
+
+    async def close(self):
+        self.closed = True
+
+    def last(self, kind):
+        return next(m for m in reversed(self.sent) if m["type"] == kind)
+
+
+def make(tmp_path, **kw):
+    led = []
+
+    async def led_fn(scene, prev):
+        led.append((scene, prev))
+
+    desk = D.DeskOS(tmp_path / "desk.json", "Test Mac", led_fn, feed_fn=lambda: {"hub": "Test Mac"}, **kw)
+    return desk, led
+
+
+def join(desk, name="Phone", kind="android"):
+    j = desk.request_join(name, kind)
+    desk.answer_join(j["id"], True)
+    res = desk.join_status(j["id"])
+    assert res["status"] == "allowed"
+    return res["token"]
+
+
+def test_join_needs_approval_and_hands_the_token_once(tmp_path):
+    desk, _ = make(tmp_path)
+    j = desk.request_join("Galaxy A17", "android")
+    assert len(j["code"]) == 6
+    assert desk.join_status(j["id"]) == {"status": "pending", "code": j["code"]}
+    pub = desk.public()
+    assert pub["joins"][0]["name"] == "Galaxy A17"
+    assert set(pub) >= {"scenes", "deck", "deckKinds", "displayList", "timer"}  # what the Desk card reads
+    desk.answer_join(j["id"], True)
+    token = desk.join_status(j["id"])["token"]
+    assert desk.join_status(j["id"]) == {"status": "expired"}  # only once
+    assert desk.display_for_token(token)["name"] == "Galaxy A17"
+    assert desk.display_for_token("wrong") is None
+    saved = (tmp_path / "desk.json").read_text()
+    assert token not in saved  # only a hash is stored
+    assert oct(os.stat(tmp_path / "desk.json").st_mode & 0o777) == "0o600"
+
+    d = desk.request_join("Stranger", "browser")
+    desk.answer_join(d["id"], False)
+    assert desk.join_status(d["id"]) == {"status": "denied"}
+    assert len(desk.displays) == 1
+
+
+def test_join_requests_expire_and_are_limited(tmp_path):
+    now = [1000.0]
+    desk, _ = make(tmp_path, clock=lambda: now[0])
+    ids = [desk.request_join(f"d{i}", "browser")["id"] for i in range(D.MAX_PENDING_JOINS)]
+    with pytest.raises(ValueError):
+        desk.request_join("one more", "browser")
+    now[0] += D.JOIN_TTL_S + 1
+    assert desk.join_status(ids[0]) == {"status": "expired"}
+    with pytest.raises(KeyError):
+        desk.answer_join(ids[1], True)
+
+
+def test_scene_goes_to_every_display_and_the_led(tmp_path):
+    async def go():
+        desk, led = make(tmp_path)
+        a, b = FakeWS(), FakeWS()
+        await desk.connect(desk.display_for_token(join(desk, "A")), a)
+        await desk.connect(desk.display_for_token(join(desk, "B", "browser")), b)
+        assert a.last("state")["displays"][1:] == [
+            {"name": "A", "kind": "android", "online": True}, {"name": "B", "kind": "browser", "online": True}]
+        await desk.handle_tap(desk.displays[0], {"type": "tap", "kind": "scene", "scene": "meeting"})
+        for ws in (a, b):
+            assert ws.last("state")["scene"] == "meeting"
+            assert ws.last("state")["mode"] == "on_air"
+            assert ws.last("layout")["cards"][:3] == ["clock", "mode", "meeting"]
+        assert led == [("meeting", None)]
+        await desk.handle_tap(desk.displays[1], {"type": "tap", "kind": "mode", "mode": "focus"})
+        assert a.last("state")["scene"] == "focus"
+        assert a.last("layout")["page"] == "focus"
+        with pytest.raises(ValueError):
+            await desk.set_scene("party")
+        await desk.disconnect(desk.displays[1]["id"], b)
+        assert a.last("state")["displays"][2]["online"] is False
+    asyncio.run(go())
+
+
+def test_focus_timer_runs_focus_then_break_then_returns(tmp_path, monkeypatch):
+    async def go():
+        desk, led = make(tmp_path)
+        await desk.set_scene("coding")
+        desk.timer.update(focusMin=1, breakMin=1)
+        real_sleep = asyncio.sleep
+        monkeypatch.setattr(D.asyncio, "sleep", lambda s: real_sleep(0.01))
+        await desk.start_timer()
+        assert desk.scene == "focus" and desk.timer["phase"] == "focus"
+        for _ in range(50):
+            if desk.timer["phase"] == "idle":
+                break
+            await real_sleep(0.01)
+        assert desk.scene == "coding" and desk.timer["phase"] == "idle"
+        assert [s for s, _ in led] == ["coding", "focus", "break", "coding"]
+
+        await desk.start_timer()
+        await desk.set_scene("meeting")  # a scene picked by hand ends the timer
+        assert desk.timer["phase"] == "idle" and desk.scene == "meeting"
+    asyncio.run(go())
+
+
+def test_deck_and_media_taps_run_only_known_buttons(tmp_path):
+    ran, played = [], []
+
+    async def go():
+        desk, _ = make(tmp_path, deck_runner=lambda b: ran.append(b["id"]) or "ok",
+                       media_runner=lambda a: played.append(a) or "ok")
+        d = desk.display_for_token(join(desk))
+        await desk.handle_tap(d, {"kind": "deck", "id": "mute_mic"})
+        await desk.handle_tap(d, {"kind": "deck", "id": "rm -rf"})
+        await desk.handle_tap(d, {"kind": "media", "action": "next"})
+        await desk.handle_tap(d, {"kind": "media", "action": "shutdown"})
+    asyncio.run(go())
+    assert ran == ["mute_mic"] and played == ["next"]
+
+
+# --- through the real server -------------------------------------------------------------------
+
+@pytest.fixture()
+def server_mod(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOY_DATA_DIR", str(tmp_path))
+    from app import server as S
+    monkeypatch.setattr(S, "DATA_DIR", tmp_path)
+    return S
+
+
+def test_websocket_round_trip(server_mod):
+    S = server_mod
+
+    async def go():
+        app = S.create_app()
+        app.on_startup.clear()
+        async with TestClient(TestServer(app)) as client:
+            r = await client.post("/api/desk/join", json={"name": "Tablet", "kind": "browser"})
+            j = await r.json()
+            r = await client.get("/api/desk/admin/state")
+            assert (await r.json())["joins"][0]["code"] == j["code"]
+            r = await client.post(f"/api/desk/admin/join/{j['id']}", json={"allow": True})
+            assert r.status == 200
+            token = (await (await client.get(f"/api/desk/join/{j['id']}")).json())["token"]
+
+            bad = await client.ws_connect("/api/desk/ws")
+            await bad.send_json({"type": "hello", "token": "nope"})
+            assert (await bad.receive_json())["error"] == "not_paired"
+            await bad.close()
+
+            ws = await client.ws_connect("/api/desk/ws")
+            await ws.send_json({"type": "hello", "token": token})
+            kinds = [(await ws.receive_json())["type"] for _ in range(3)]
+            assert kinds[:2] == ["state", "layout"]
+            await ws.send_json({"type": "tap", "kind": "scene", "scene": "break"})
+            for _ in range(10):
+                m = await ws.receive_json()
+                if m["type"] == "state" and m["scene"] == "break":
+                    break
+            else:
+                raise AssertionError("no break state")
+            r = await client.post("/api/desk/admin/scene", json={"scene": "night"})
+            assert (await r.json())["scene"] == "night"
+            await ws.close()
+    asyncio.run(go())

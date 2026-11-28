@@ -86,7 +86,7 @@ from protocol import (
     recommend_profile,
 )
 from app.catalog import CATEGORIES, gif_meta
-from app.desk_hub import DeskHub
+from app.desk_os import SCENES, DeskOS
 from app.creative import (
     PROCEDURAL_EFFECTS,
     convert_video_to_gif,
@@ -672,7 +672,7 @@ def _is_lan_authenticated(req: web.Request) -> bool:
 # the Mac or replace the app itself.
 LOOPBACK_ONLY_PREFIXES = (
     "/api/display/repair",
-    "/api/desk/",  # desk displays: pairing tokens and deck buttons that run on the Mac
+    "/api/desk/admin/",  # Desk OS settings: approving displays, scenes, deck buttons that run on the Mac
     "/api/auth/set_password",
     "/api/auth/sessions",
     "/api/update/",
@@ -745,6 +745,9 @@ async def local_auth_middleware(req: web.Request, handler):
         or req.path.startswith("/gifs/")
         or req.path.startswith("/user_gifs/")
         or req.path.startswith("/api/hw_clock_preview/")
+        # Desk OS displays: approval on the Mac + a per-display token, not the Wi-Fi password.
+        or req.path in ("/display", "/api/desk/ws", "/api/desk/join")
+        or req.path.startswith("/api/desk/join/")
     ):
         return await handler(req)
 
@@ -4342,27 +4345,32 @@ DESK_MODE_GIFS = {
     "focus": "09_mode_deep_focus.gif",
     "break": "13_mode_coffee_break.gif",
 }
-_desk_led_before: Dict[str, Optional[str]] = {}
-DESK_KEY = web.AppKey("desk", DeskHub)
+DESK_KEY = web.AppKey("desk", DeskOS)
 
 
-async def desk_play_mode(mode: Optional[str], auto: bool) -> None:
-    """A desk mode on the LED panel. After an automatic mode (meeting) ends, put back the earlier GIF."""
+async def _desk_led_power(on: bool) -> None:
+    async with state.lock:
+        t = state.transport
+        if not t or not t.is_connected:
+            return
+        await t.send_frame(cmd_set_power(on, sno=t.next_sno()))
+        state.power_on = on
+    state.broadcast_soon("status_update", state.status_dict())
+
+
+async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
+    """The LED panel follows the desk scene: the scene's mode GIF, screen off at Night."""
     if not state.transport or not state.transport.is_connected:
         return
-    if mode is None:
-        prev = _desk_led_before.pop("gif", None)
-        if auto and prev:
-            await present_gif(prev, "Desk Panel")
+    if scene == "night":
+        await _desk_led_power(False)
         return
-    if auto and "gif" not in _desk_led_before:
-        preview = str(state.now_playing.get("preview_url") or "")
-        _desk_led_before["gif"] = preview.rsplit("/", 1)[-1] if preview.endswith(".gif") else None
-    elif not auto:
-        _desk_led_before.pop("gif", None)
-    gif = DESK_MODE_GIFS.get(mode)
+    if prev == "night":
+        await _desk_led_power(True)
+    mode = next((s["mode"] for s in SCENES if s["id"] == scene), None)
+    gif = DESK_MODE_GIFS.get(mode or "")
     if gif:
-        await present_gif(gif, "Desk Panel")
+        await present_gif(gif, "Desk")
 
 
 def _desk_hub_name() -> str:
@@ -4375,7 +4383,7 @@ def _desk_hub_name() -> str:
     return (name or socket.gethostname() or "Mac")[:30]
 
 
-def _desk(req: web.Request) -> DeskHub:
+def _desk(req: web.Request) -> DeskOS:
     return req.app[DESK_KEY]
 
 
@@ -4387,49 +4395,95 @@ async def _desk_json(req: web.Request) -> Dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-async def handle_desk_list(req: web.Request) -> web.Response:
-    return web.json_response(_desk(req).public())
+async def handle_display_page(_req: web.Request) -> web.StreamResponse:
+    return web.FileResponse(STATIC_DIR / "display.html")
 
 
-async def handle_desk_add(req: web.Request) -> web.Response:
+async def handle_desk_join(req: web.Request) -> web.Response:
     body = await _desk_json(req)
     try:
-        d = await _desk(req).add(str(body.get("address", "")), str(body.get("code", "")))
+        res = _desk(req).request_join(str(body.get("name", "")), str(body.get("kind", "browser")), req.remote or "")
     except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response({"ok": True, "id": d["id"], "name": d["name"], **_desk(req).public()})
+        return web.json_response({"error": str(exc)}, status=429)
+    return web.json_response(res)
 
 
-async def handle_desk_remove(req: web.Request) -> web.Response:
-    _desk(req).remove(req.match_info["id"])
-    return web.json_response(_desk(req).public())
+async def handle_desk_join_status(req: web.Request) -> web.Response:
+    return web.json_response(_desk(req).join_status(req.match_info["id"]))
 
 
-async def handle_desk_cards(req: web.Request) -> web.Response:
+async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=64 * 1024)
+    await ws.prepare(req)
+    desk = _desk(req)
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(), timeout=10)
+    except Exception:
+        await ws.close(code=4001, message=b"Send hello first")
+        return ws
+    display = desk.display_for_token(hello.get("token")) if isinstance(hello, dict) and hello.get("type") == "hello" else None
+    if display is None:
+        await ws.send_json({"type": "error", "error": "not_paired"})
+        await ws.close(code=4003, message=b"Not paired")
+        return ws
+    await desk.connect(display, ws)
+    try:
+        async for m in ws:
+            if m.type != web.WSMsgType.TEXT:
+                continue
+            try:
+                msg = json.loads(m.data)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get("type") == "tap":
+                await desk.handle_tap(display, msg)
+    finally:
+        await desk.disconnect(display["id"], ws)
+    return ws
+
+
+async def handle_desk_admin_state(req: web.Request) -> web.Response:
+    return web.json_response({**_desk(req).public(), "lanUrl": f"http://{_detect_lan_ip()}:{state.bound_port or 18420}/display"})
+
+
+async def handle_desk_admin_join(req: web.Request) -> web.Response:
     body = await _desk_json(req)
     try:
-        await _desk(req).set_cards(req.match_info["id"], body.get("cards"))
+        _desk(req).answer_join(req.match_info["id"], bool(body.get("allow")))
     except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
+        return web.json_response({"error": "This request expired. Ask the display to try again."}, status=404)
+    await _desk(req).broadcast_state()
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_remove(req: web.Request) -> web.Response:
+    await _desk(req).remove_display(req.match_info["id"])
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_scene(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    scene = body.get("scene")
+    try:
+        await _desk(req).set_scene(None if scene in (None, "") else str(scene))
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     return web.json_response(_desk(req).public())
 
 
-async def handle_desk_deck(req: web.Request) -> web.Response:
+async def handle_desk_admin_timer(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    if body.get("action") == "start":
+        await _desk(req).start_timer(body.get("focusMin"), body.get("breakMin"))
+    else:
+        await _desk(req).stop_timer()
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_deck(req: web.Request) -> web.Response:
     body = await _desk_json(req)
     try:
         await _desk(req).set_deck(body.get("deck"))
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_mode(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    mode = body.get("mode")
-    try:
-        await _desk(req).set_mode(None if mode in (None, "") else str(mode))
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     return web.json_response(_desk(req).public())
@@ -4461,7 +4515,7 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
-    app[DESK_KEY] = DeskHub(DATA_DIR / "desk_displays.json", _desk_hub_name(), desk_play_mode)
+    app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene)
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/static", STATIC_DIR)
@@ -4533,12 +4587,16 @@ def create_app() -> web.Application:
     app.router.add_post("/api/update/token", handle_update_token)
     app.router.add_post("/api/update/apply", handle_update_apply)
     app.router.add_get("/api/smart_config", handle_smart_config)
-    app.router.add_get("/api/desk/displays", handle_desk_list)
-    app.router.add_post("/api/desk/displays", handle_desk_add)
-    app.router.add_delete("/api/desk/displays/{id}", handle_desk_remove)
-    app.router.add_post("/api/desk/displays/{id}/cards", handle_desk_cards)
-    app.router.add_post("/api/desk/deck", handle_desk_deck)
-    app.router.add_post("/api/desk/mode", handle_desk_mode)
+    app.router.add_get("/display", handle_display_page)
+    app.router.add_post("/api/desk/join", handle_desk_join)
+    app.router.add_get("/api/desk/join/{id}", handle_desk_join_status)
+    app.router.add_get("/api/desk/ws", handle_desk_ws)
+    app.router.add_get("/api/desk/admin/state", handle_desk_admin_state)
+    app.router.add_post("/api/desk/admin/join/{id}", handle_desk_admin_join)
+    app.router.add_delete("/api/desk/admin/displays/{id}", handle_desk_admin_remove)
+    app.router.add_post("/api/desk/admin/scene", handle_desk_admin_scene)
+    app.router.add_post("/api/desk/admin/timer", handle_desk_admin_timer)
+    app.router.add_post("/api/desk/admin/deck", handle_desk_admin_deck)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

@@ -1,6 +1,7 @@
 # Desk OS: one hub, many displays
 
-Status: design, agreed 2026-11-28. Replaces the "phone app with a Mac feed" model of Desk Panel v1.
+Status: phase 1 built (scenes + live sync), 2026-11-28. Phases 2 to 4 are next.
+Replaces the "phone app with a Mac feed" model of Desk Panel v1.
 
 ## Goal
 
@@ -70,11 +71,26 @@ Then every connection: `hello {token}` first, or the socket closes.
 A display can only send taps and signals. It can't change rules, layouts or deck commands; those
 are Mac-only (`/api/desk/*` admin routes stay loopback-only).
 
+## Phase 1: how to use it
+
+1. Open LOY Studio on the Mac › **Device** › **Desk**. It shows a link like
+   `http://192.168.1.10:18420/display`.
+2. **A phone:** Desk Panel › Settings › **LOY Studio on the Mac** › type the Mac's address ›
+   **Connect**. **Any other screen:** open the link in its browser › **Join the desk**.
+3. On the Mac, the request appears with a code. Check it matches the screen, tap **Allow**.
+4. Tap a scene anywhere (Mac, phone, browser): every display and the LED panel follow. The focus
+   timer runs on the Mac and counts down on every screen.
+
+Code: `app/desk_os.py` (hub), `app/static/desk.js` (Desk card), `app/static/display.*` (browser
+display), `desk-panel/…/hub/HubClient.kt` (phone link). Tests: `tests/test_desk_os.py`.
+In phase 1 the phone's own calendar rule (auto ON AIR) pauses while it is connected; phase 2 moves
+it to the hub's rules.
+
 ## Build plan
 
 | Phase | What | Done when |
 |---|---|---|
-| 1. Scenes + live sync | `app/desk/` (state, scenes, displays, ws). Join flow with approval on the Mac. Browser display at `/display`. Desk Panel connects as a WebSocket client and renders `state` + `layout`. LED follows the scene. Scene bar in LOY Studio. | Changing a scene on the Mac, phone or browser shows on all of them within 1 s. Tests for state, priority and join. |
+| 1. Scenes + live sync (done) | `app/desk/` (state, scenes, displays, ws). Join flow with approval on the Mac. Browser display at `/display`. Desk Panel connects as a WebSocket client and renders `state` + `layout`. LED follows the scene. Scene bar in LOY Studio. | Changing a scene on the Mac, phone or browser shows on all of them within 1 s. Tests for state, priority and join. |
 | 2. Smart rules | Rule engine with the built-in rules (meeting, call active, Claude waiting, timer, idle/locked, night, front app), on/off toggles in LOY Studio. Phone calendar signals. | Each rule tested with fake signals; meeting start/end round trip works on the emulator. |
 | 3. Layout editor | Per display, per scene card grid in LOY Studio (drag on, drag off, resize). Phone and browser render the grid. | Moving a card on the Mac moves it on the phone live. |
 | 4. Discovery + alerts | Hub advertises `_loystudio._tcp` (`dns-sd -R`); phone finds it (NsdManager). Alert routing + LED Slot 3 alert + phone buzz. | A new phone shows "Found LOY Studio, Connect" with no typing; "Claude needs you" reaches only phone + LED. |

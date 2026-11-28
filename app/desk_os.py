@@ -1,0 +1,415 @@
+"""
+Desk OS hub (docs/desk-os.md): one desk state on the Mac, many displays.
+
+Every display (a Desk Panel phone, a browser at /display, later more) joins once with approval
+on the Mac, then keeps one WebSocket open. The hub sends it the desk state, its layout for the
+current scene and the Mac feed; the display sends back taps. A scene sets every display at once,
+including the LED panel (through the `led` callback).
+
+Phase 1: scenes, live sync, join flow, focus timer, deck and media taps. Rules come in phase 2.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import secrets
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+from app.desk_hub import (
+    CARD_IDS,
+    DECK_KINDS,
+    DEFAULT_DECK,
+    MEDIA_ACTIONS,
+    claude_sessions,
+    clean_deck,
+    mac_music,
+    mac_stats,
+    media,
+    run_deck,
+)
+
+log = logging.getLogger("loy.desk")
+
+# Scenes: what the whole desk is doing. `mode` is the LED/phone mode it shows.
+SCENES: List[Dict[str, Any]] = [
+    {"id": "coding", "label": "Coding", "mode": "coding", "color": "#3B82F6"},
+    {"id": "meeting", "label": "Meeting", "mode": "on_air", "color": "#EF4444"},
+    {"id": "focus", "label": "Focus", "mode": "focus", "color": "#A855F7"},
+    {"id": "break", "label": "Break", "mode": "break", "color": "#F59E0B"},
+    {"id": "away", "label": "Away", "mode": None, "color": "#64748B"},
+    {"id": "night", "label": "Night", "mode": None, "color": "#334155"},
+]
+SCENE_IDS = [s["id"] for s in SCENES]
+MODE_TO_SCENE = {"coding": "coding", "on_air": "meeting", "focus": "focus", "break": "break"}
+
+# What a card display shows in each scene (phase 3 makes this editable per display).
+# `page` is the page a phone jumps to when the scene starts.
+DEFAULT_LAYOUTS: Dict[str, Dict[str, Any]] = {
+    "coding": {"page": "home", "cards": ["clock", "mode", "meeting", "weather", "displays", "controls",
+                                         "mac_stats", "mac_sessions", "mac_music", "deck", "pomodoro", "notes"]},
+    "meeting": {"page": "home", "cards": ["clock", "mode", "meeting", "displays", "controls", "deck", "notes"]},
+    "focus": {"page": "focus", "cards": ["clock", "mode", "controls", "pomodoro", "notes", "music"]},
+    "break": {"page": "home", "cards": ["clock", "mode", "weather", "controls", "music", "mac_music", "notes"]},
+    "away": {"page": "home", "cards": ["clock", "mode", "meeting", "weather", "controls"]},
+    "night": {"page": "home", "cards": ["clock", "controls"]},
+}
+
+JOIN_TTL_S = 120
+MAX_PENDING_JOINS = 5
+FEED_EVERY_S = 3.0
+KINDS = ("android", "browser")
+
+LedFn = Callable[[Optional[str], Optional[str]], Awaitable[None]]  # (scene, previous scene)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class DeskOS:
+    def __init__(
+        self,
+        store_path: Path,
+        hub_name: str,
+        led: Optional[LedFn] = None,
+        *,
+        feed_fn: Optional[Callable[[], Dict[str, Any]]] = None,
+        deck_runner: Callable[[Dict[str, str]], str] = run_deck,
+        media_runner: Callable[[str], str] = media,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.store_path = store_path
+        self.hub_name = hub_name
+        self.led = led
+        self.feed_fn = feed_fn or (lambda: {"hub": hub_name, "stats": mac_stats(), "music": mac_music(),
+                                            "sessions": claude_sessions()})
+        self.deck_runner = deck_runner
+        self.media_runner = media_runner
+        self.clock = clock
+
+        self.displays: List[Dict[str, Any]] = []
+        self.deck: List[Dict[str, str]] = [dict(b) for b in DEFAULT_DECK]
+        self.scene: Optional[str] = None
+        self.scene_since: float = clock()
+        self.manual = True
+        self.timer: Dict[str, Any] = {"phase": "idle", "endsAt": 0, "focusMin": 25, "breakMin": 5}
+        self._before_timer: Optional[str] = None
+        self.last_action = ""
+
+        self.joins: Dict[str, Dict[str, Any]] = {}
+        self.conns: Dict[str, Any] = {}  # display id -> websocket-like (send_json, close)
+        self._timer_task: Optional[asyncio.Task] = None
+        self._feed_task: Optional[asyncio.Task] = None
+        self._running = False
+        self.load()
+
+    # --- storage -----------------------------------------------------------------------------
+    def load(self) -> None:
+        try:
+            data = json.loads(self.store_path.read_text("utf-8"))
+        except Exception:
+            return
+        self.displays = [d for d in data.get("displays", []) if isinstance(d, dict) and d.get("tokenHash")]
+        try:
+            self.deck = clean_deck(data.get("deck", DEFAULT_DECK))
+        except ValueError:
+            pass
+        if data.get("scene") in SCENE_IDS:
+            self.scene = data["scene"]
+
+    def save(self) -> None:
+        self.store_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.store_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"displays": self.displays, "deck": self.deck, "scene": self.scene}, indent=1), "utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(self.store_path)
+
+    # --- lifecycle -----------------------------------------------------------------------------
+    async def start(self) -> None:
+        if self._running:
+            return
+        self._running = True
+        self._feed_task = asyncio.create_task(self._feed_loop())
+
+    async def stop(self) -> None:
+        self._running = False
+        for t in (self._feed_task, self._timer_task):
+            if t:
+                t.cancel()
+        for t in (self._feed_task, self._timer_task):
+            if t:
+                try:
+                    await t
+                except (asyncio.CancelledError, Exception):
+                    pass
+        self._feed_task = self._timer_task = None
+        for ws in list(self.conns.values()):
+            try:
+                await ws.close()
+            except Exception:
+                pass
+        self.conns.clear()
+
+    # --- joining -------------------------------------------------------------------------------
+    def _expire_joins(self) -> None:
+        now = self.clock()
+        for jid in [j for j, v in self.joins.items() if now - v["created"] > JOIN_TTL_S]:
+            del self.joins[jid]
+
+    def request_join(self, name: str, kind: str, ip: str = "") -> Dict[str, str]:
+        """A display asks to join. The Mac shows the request with a code; the user allows or denies it."""
+        self._expire_joins()
+        if sum(1 for j in self.joins.values() if j["status"] == "pending") >= MAX_PENDING_JOINS:
+            raise ValueError("Too many join requests. Try again in a minute.")
+        jid = uuid.uuid4().hex
+        code = f"{secrets.randbelow(900_000) + 100_000}"
+        self.joins[jid] = {
+            "id": jid, "name": (str(name).strip() or "Display")[:40], "kind": kind if kind in KINDS else "browser",
+            "ip": ip, "code": code, "created": self.clock(), "status": "pending", "token": None,
+        }
+        return {"id": jid, "code": code}
+
+    def answer_join(self, jid: str, allow: bool) -> Optional[Dict[str, Any]]:
+        self._expire_joins()
+        j = self.joins.get(jid)
+        if not j or j["status"] != "pending":
+            raise KeyError(jid)
+        if not allow:
+            j["status"] = "denied"
+            return None
+        token = secrets.token_hex(32)
+        d = {"id": uuid.uuid4().hex[:12], "name": j["name"], "kind": j["kind"], "tokenHash": _hash(token),
+             "joinedAt": int(self.clock())}
+        self.displays.append(d)
+        self.save()
+        j["status"] = "allowed"
+        j["token"] = token
+        j["displayId"] = d["id"]
+        return d
+
+    def join_status(self, jid: str) -> Dict[str, Any]:
+        """Polled by the waiting display. Hands out the token once."""
+        self._expire_joins()
+        j = self.joins.get(jid)
+        if not j:
+            return {"status": "expired"}
+        if j["status"] == "allowed":
+            del self.joins[jid]
+            return {"status": "allowed", "token": j["token"], "hub": self.hub_name}
+        if j["status"] == "denied":
+            del self.joins[jid]
+            return {"status": "denied"}
+        return {"status": "pending", "code": j["code"]}
+
+    def display_for_token(self, token: str) -> Optional[Dict[str, Any]]:
+        h = _hash(str(token or ""))
+        for d in self.displays:
+            if hmac.compare_digest(d["tokenHash"], h):
+                return d
+        return None
+
+    async def remove_display(self, display_id: str) -> None:
+        self.displays = [d for d in self.displays if d["id"] != display_id]
+        self.save()
+        ws = self.conns.pop(display_id, None)
+        if ws:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+        await self.broadcast_state()
+
+    # --- connections ---------------------------------------------------------------------------
+    async def connect(self, display: Dict[str, Any], ws: Any) -> None:
+        old = self.conns.get(display["id"])
+        self.conns[display["id"]] = ws
+        if old is not None and old is not ws:
+            try:
+                await old.close()
+            except Exception:
+                pass
+        display["seen"] = int(self.clock())
+        await self._send(display["id"], self.state_msg())
+        await self._send(display["id"], self.layout_msg(display))
+        try:
+            feed = await asyncio.to_thread(self.feed_fn)
+            await self._send(display["id"], {"type": "feed", **feed})
+        except Exception:
+            pass
+        await self.broadcast_state()
+
+    async def disconnect(self, display_id: str, ws: Any) -> None:
+        if self.conns.get(display_id) is ws:
+            del self.conns[display_id]
+            await self.broadcast_state()
+
+    async def _send(self, display_id: str, msg: Dict[str, Any]) -> None:
+        ws = self.conns.get(display_id)
+        if ws is None:
+            return
+        try:
+            await ws.send_json(msg)
+        except Exception:
+            self.conns.pop(display_id, None)
+
+    async def broadcast_state(self) -> None:
+        msg = self.state_msg()
+        await asyncio.gather(*(self._send(i, msg) for i in list(self.conns)), return_exceptions=True)
+
+    async def broadcast_layouts(self) -> None:
+        byid = {d["id"]: d for d in self.displays}
+        await asyncio.gather(*(self._send(i, self.layout_msg(byid[i])) for i in list(self.conns) if i in byid),
+                             return_exceptions=True)
+
+    # --- messages ------------------------------------------------------------------------------
+    def scene_info(self, sid: Optional[str]) -> Optional[Dict[str, Any]]:
+        return next((dict(s) for s in SCENES if s["id"] == sid), None)
+
+    def state_msg(self) -> Dict[str, Any]:
+        return {
+            "type": "state",
+            "hub": self.hub_name,
+            "scene": self.scene,
+            "mode": (self.scene_info(self.scene) or {}).get("mode"),
+            "manual": self.manual,
+            "since": int(self.scene_since * 1000),
+            "scenes": [{k: s[k] for k in ("id", "label", "mode", "color")} for s in SCENES],
+            "timer": {k: self.timer[k] for k in ("phase", "endsAt", "focusMin", "breakMin")},
+            "displays": [{"name": "LED panel", "kind": "led", "online": None}] + [
+                {"name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns} for d in self.displays
+            ],
+        }
+
+    def layout_msg(self, display: Dict[str, Any]) -> Dict[str, Any]:
+        lay = DEFAULT_LAYOUTS.get(self.scene or "coding", DEFAULT_LAYOUTS["coding"])
+        custom = (display.get("layouts") or {}).get(self.scene or "coding")
+        cards = [c for c in (custom or lay["cards"]) if c in CARD_IDS]
+        return {"type": "layout", "scene": self.scene, "page": lay["page"], "cards": cards,
+                "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]}
+
+    def public(self) -> Dict[str, Any]:
+        """For the LOY Studio Desk card (Mac only)."""
+        self._expire_joins()
+        return {
+            **{k: v for k, v in self.state_msg().items() if k != "type"},
+            "displayList": [
+                {"id": d["id"], "name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns, "seen": d.get("seen")}
+                for d in self.displays
+            ],
+            "joins": [{"id": j["id"], "name": j["name"], "kind": j["kind"], "code": j["code"], "ip": j["ip"]}
+                      for j in self.joins.values() if j["status"] == "pending"],
+            "deck": self.deck,
+            "deckKinds": DECK_KINDS,
+            "lastAction": self.last_action,
+        }
+
+    # --- desk state ----------------------------------------------------------------------------
+    async def set_scene(self, scene: Optional[str], *, manual: bool = True, from_timer: bool = False) -> None:
+        if scene is not None and scene not in SCENE_IDS:
+            raise ValueError("Unknown scene")
+        if manual and not from_timer and self.timer["phase"] != "idle":
+            self._cancel_timer()  # a scene picked by hand ends the focus timer
+        prev = self.scene
+        self.scene = scene
+        self.manual = manual
+        self.scene_since = self.clock()
+        self.save()
+        await self.broadcast_state()
+        if prev != scene:
+            await self.broadcast_layouts()
+            if self.led:
+                try:
+                    await self.led(scene, prev)
+                except Exception:
+                    log.exception("LED scene change failed")
+
+    async def start_timer(self, focus_min: Optional[int] = None, break_min: Optional[int] = None) -> None:
+        self._cancel_timer()
+        self.timer["focusMin"] = int(focus_min or self.timer["focusMin"])
+        self.timer["breakMin"] = int(break_min or self.timer["breakMin"])
+        self._before_timer = self.scene if self.scene not in ("focus", "break") else self._before_timer
+        await self._enter_phase("focus")
+
+    async def stop_timer(self) -> None:
+        if self.timer["phase"] == "idle":
+            return
+        self._cancel_timer()
+        await self.set_scene(self._before_timer, manual=True, from_timer=True)
+
+    def _cancel_timer(self) -> None:
+        if self._timer_task and self._timer_task is not asyncio.current_task():
+            self._timer_task.cancel()
+        self._timer_task = None
+        self.timer.update(phase="idle", endsAt=0)
+
+    async def _enter_phase(self, phase: str) -> None:
+        minutes = self.timer["focusMin"] if phase == "focus" else self.timer["breakMin"]
+        self.timer.update(phase=phase, endsAt=int((self.clock() + minutes * 60) * 1000))
+        await self.set_scene(phase, manual=False, from_timer=True)
+        self._timer_task = asyncio.create_task(self._timer_wait(phase, minutes * 60))
+
+    async def _timer_wait(self, phase: str, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+        if phase == "focus":
+            await self._enter_phase("break")
+        else:
+            self.timer.update(phase="idle", endsAt=0)
+            self._timer_task = None
+            await self.set_scene(self._before_timer, manual=True, from_timer=True)
+
+    async def set_deck(self, deck: Any) -> None:
+        self.deck = clean_deck(deck)
+        self.save()
+        await self.broadcast_layouts()
+
+    # --- taps from displays --------------------------------------------------------------------
+    async def handle_tap(self, display: Dict[str, Any], msg: Dict[str, Any]) -> None:
+        kind = msg.get("kind")
+        who = display.get("name", "Display")
+        if kind == "scene":
+            sid = msg.get("scene")
+            if sid is None or sid in SCENE_IDS:
+                await self.set_scene(sid)
+        elif kind == "mode":  # mode buttons on a phone map to scenes
+            mode = msg.get("mode")
+            if mode is None or mode in MODE_TO_SCENE:
+                await self.set_scene(MODE_TO_SCENE.get(mode) if mode else None)
+        elif kind == "timer":
+            if msg.get("action") == "start":
+                await self.start_timer(_minutes(msg.get("focusMin")), _minutes(msg.get("breakMin")))
+            elif msg.get("action") == "stop":
+                await self.stop_timer()
+        elif kind == "deck":
+            button = next((b for b in self.deck if b["id"] == msg.get("id")), None)
+            if button:
+                self.last_action = f"{who}: {button['label']} → " + await asyncio.to_thread(self.deck_runner, button)
+        elif kind == "media":
+            action = str(msg.get("action"))
+            if action in MEDIA_ACTIONS:
+                self.last_action = f"{who}: " + await asyncio.to_thread(self.media_runner, action)
+
+    async def _feed_loop(self) -> None:
+        while self._running:
+            if self.conns:
+                try:
+                    feed = await asyncio.to_thread(self.feed_fn)
+                    msg = {"type": "feed", **feed}
+                    await asyncio.gather(*(self._send(i, msg) for i in list(self.conns)), return_exceptions=True)
+                except Exception:
+                    log.exception("Desk feed failed")
+            await asyncio.sleep(FEED_EVERY_S)
+
+
+def _minutes(v: Any) -> Optional[int]:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if 1 <= n <= 180 else None
