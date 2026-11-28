@@ -49,10 +49,10 @@
   let dragging = null;
 
   function install() {
-    const device = document.getElementById("wsDevice");
-    if (!device || document.getElementById("deskDisplaysCard")) return;
+    const host = document.getElementById("wsDesk") || document.getElementById("wsDevice");
+    if (!host || document.getElementById("deskDisplaysCard")) return;
     card = h("div", { class: "card", id: "deskDisplaysCard", style: "margin-bottom:14px;" });
-    device.prepend(card);
+    host.prepend(card);
     refresh();
     setInterval(() => { if (!dragging && !card.contains(document.activeElement)) refresh(); }, 2000);
   }
@@ -289,193 +289,195 @@
         h("span", { class: "muted", style: "font-size:12px;flex-shrink:0;" }, d.online ? (d.role === "remote" ? "Remote" : "Connected") : "Offline")),
       miniPreview,
       h("div", {},
-        h("div", { class: "muted", style: "font-size:11.5px;margin-bottom:5px;" }, `Show or hide on ${d.name} (${sceneObj ? sceneObj.label : "Default"}):`),
-        h("div", { class: "inline", style: "gap:5px;flex-wrap:wrap;" }, ...chips)),
-      h("div", { class: "inline", style: "gap:12px;flex-wrap:wrap;font-size:12px;border-top:1px solid var(--border);padding-top:8px;" },
-        h("label", { class: "inline muted", style: "gap:4px;cursor:pointer;" },
-          h("input", {
-            type: "checkbox",
-            checked: d.alerts,
-            onchange: (e) => post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/alerts`, { on: e.target.checked }, e.target.checked ? `${d.name} gets alerts` : `${d.name} gets no alerts`),
-          }),
-          "Alerts"),
-        h("label", { class: "inline muted", style: "gap:4px;cursor:pointer;" },
-          h("input", {
-            type: "checkbox",
-            checked: d.role === "remote",
-            onchange: (e) => {
-              const on = e.target.checked;
-              if (on && !confirm(`${d.name} can then change scenes, layouts and rules, and allow new screens.`)) {
-                e.target.checked = false;
-                return;
-              }
-              post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/role`, { role: on ? "remote" : "display" }, on ? `${d.name} is now a remote` : `${d.name} is now a display`);
+          h("div", { class: "muted", style: "font-size:11.5px;margin-bottom:5px;" }, `Show or hide on ${d.name} (${sceneObj ? sceneObj.label : "Default"}):`),
+          h("div", { class: "inline", style: "gap:5px;flex-wrap:wrap;" }, ...chips)),
+        h("div", { class: "inline", style: "gap:12px;flex-wrap:wrap;font-size:12px;border-top:1px solid var(--border);padding-top:8px;" },
+          h("label", { class: "inline muted", style: "gap:4px;cursor:pointer;" },
+            h("input", {
+              type: "checkbox",
+              checked: d.alerts,
+              onchange: (e) => post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/alerts`, { on: e.target.checked }, e.target.checked ? `${d.name} gets alerts` : `${d.name} gets no alerts`),
+            }),
+            "Alerts"),
+          h("label", { class: "inline muted", style: "gap:4px;cursor:pointer;" },
+            h("input", {
+              type: "checkbox",
+              checked: d.role === "remote",
+              onchange: (e) => {
+                const on = e.target.checked;
+                if (on && !confirm(`${d.name} can then change scenes, layouts and rules, and allow new screens.`)) {
+                  e.target.checked = false;
+                  return;
+                }
+                post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/role`, { role: on ? "remote" : "display" }, on ? `${d.name} is now a remote` : `${d.name} is now a display`);
+              },
+            }),
+            "Remote"),
+          h("button", {
+            class: "btn sm",
+            onclick: () => { editDisplay = d.id; editScene = currentScene; activeTab = "layouts"; render(); },
+          }, "Resize / Order"),
+          h("button", {
+            class: "btn sm danger",
+            style: "margin-left:auto;",
+            onclick: async () => {
+              if (!confirm(`Remove ${d.name} from the desk? It can join again later.`)) return;
+              try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}`, "DELETE"); render(); } catch (e) { say(e.message); }
             },
-          }),
-          "Remote"),
-        h("button", {
-          class: "btn sm",
-          onclick: () => { editDisplay = d.id; editScene = currentScene; activeTab = "layouts"; render(); },
-        }, "Resize / Order"),
-        h("button", {
-          class: "btn sm danger",
-          style: "margin-left:auto;",
-          onclick: async () => {
-            if (!confirm(`Remove ${d.name} from the desk? It can join again later.`)) return;
-            try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}`, "DELETE"); render(); } catch (e) { say(e.message); }
-          },
-        }, "Remove")));
+          }, "Remove")));
   }
 
   // --- layout editor ----------------------------------------------------------------------
   function layoutBlock(s) {
-    if (!s.displayList.length) return h("p", { class: "muted", style: "font-size:13px;" }, "Join a phone or browser display first.");
-    const d = s.displayList.find((x) => x.id === editDisplay) || s.displayList[0];
-    editDisplay = d.id;
-    if (!editScene) editScene = s.scene || "coding";
-    const items = d.layouts[editScene].map((x) => ({ ...x }));
-    const custom = d.custom.includes(editScene);
-    const labels = Object.fromEntries(s.catalog.map((c) => [c.id, c.label]));
+  if (!s.displayList.length) return h("p", { class: "muted", style: "font-size:13px;" }, "Join a phone or browser display first.");
+  const d = s.displayList.find((x) => x.id === editDisplay) || s.displayList[0];
+  editDisplay = d.id;
+  if (!editScene) editScene = s.scene || "coding";
+  const items = d.layouts[editScene].map((x) => ({ ...x }));
+  const custom = d.custom.includes(editScene);
+  const labels = Object.fromEntries(s.catalog.map((c) => [c.id, c.label]));
 
-    const save = async (next, msg) => {
-      try {
-        state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: editScene, items: next });
-        render();
-        if (msg) say(msg);
-      } catch (e) { say(e.message); }
-    };
-    const change = (fn) => { const next = items.map((x) => ({ ...x })); fn(next); save(next); };
+  const save = async (next, msg) => {
+    try {
+      state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: editScene, items: next });
+      render();
+      if (msg) say(msg);
+    } catch (e) { say(e.message); }
+  };
+  const change = (fn) => { const next = items.map((x) => ({ ...x })); fn(next); save(next); };
 
-    const displayPick = h("select", { onchange: (e) => { editDisplay = e.target.value; render(); } },
-      ...s.displayList.map((x) => h("option", { value: x.id, selected: x.id === d.id }, `${x.kind === "android" ? "📱" : "🖥️"} ${x.name}`)));
-    const scenePick = h("div", { class: "inline", style: "gap:4px;flex-wrap:wrap;" },
-      ...s.scenes.map((sc) => h("button", {
-        class: `btn sm${sc.id === editScene ? " primary" : ""}`,
-        onclick: () => { editScene = sc.id; render(); },
-      }, sc.label + (sc.id === s.scene ? " •" : ""))));
+  const displayPick = h("select", { onchange: (e) => { editDisplay = e.target.value; render(); } },
+    ...s.displayList.map((x) => h("option", { value: x.id, selected: x.id === d.id }, `${x.kind === "android" ? "📱" : "🖥️"} ${x.name}`)));
+  const scenePick = h("div", { class: "inline", style: "gap:4px;flex-wrap:wrap;" },
+    ...s.scenes.map((sc) => h("button", {
+      class: `btn sm${sc.id === editScene ? " primary" : ""}`,
+      onclick: () => { editScene = sc.id; render(); },
+    }, sc.label + (sc.id === s.scene ? " •" : ""))));
 
-    const tiles = items.map((it, i) => h("div", {
-      draggable: "true",
-      style: `grid-column:span ${it.w};grid-row:span ${it.h};background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:6px 8px;color:#cbd5e1;display:flex;flex-direction:column;justify-content:space-between;min-width:0;cursor:grab;`,
-      ondragstart: (e) => { dragging = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); },
-      ondragend: () => { dragging = null; },
-      ondragover: (e) => { e.preventDefault(); },
-      ondrop: (e) => {
-        e.preventDefault();
-        const from = dragging;
-        dragging = null;
-        if (from == null || from === i) return;
-        change((next) => { const [m] = next.splice(from, 1); next.splice(i, 0, m); });
-      },
+  const tiles = items.map((it, i) => h("div", {
+    draggable: "true",
+    style: `grid-column:span ${it.w};grid-row:span ${it.h};background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:6px 8px;color:#cbd5e1;display:flex;flex-direction:column;justify-content:space-between;min-width:0;cursor:grab;`,
+    ondragstart: (e) => { dragging = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); },
+    ondragend: () => { dragging = null; },
+    ondragover: (e) => { e.preventDefault(); },
+    ondrop: (e) => {
+      e.preventDefault();
+      const from = dragging;
+      dragging = null;
+      if (from == null || from === i) return;
+      change((next) => { const [m] = next.splice(from, 1); next.splice(i, 0, m); });
     },
-      h("div", { style: "font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" }, labels[it.card] || it.card),
-      h("div", { class: "inline", style: "gap:2px;flex-wrap:wrap;font-size:11px;" },
-        tbtn("◀", "Earlier", i === 0, () => change((n) => { [n[i - 1], n[i]] = [n[i], n[i - 1]]; })),
-        tbtn("▶", "Later", i === items.length - 1, () => change((n) => { [n[i + 1], n[i]] = [n[i], n[i + 1]]; })),
-        tbtn("↔−", "Narrower", it.w <= 1, () => change((n) => { n[i].w -= 1; })),
-        tbtn("↔+", "Wider", it.w >= 4, () => change((n) => { n[i].w += 1; })),
-        tbtn("↕−", "Shorter", it.h <= 1, () => change((n) => { n[i].h -= 1; })),
-        tbtn("↕+", "Taller", it.h >= 3, () => change((n) => { n[i].h += 1; })),
-        tbtn("✕", "Remove", false, () => change((n) => { n.splice(i, 1); })),
-        h("span", { style: "color:#64748b;margin-left:auto;" }, `${it.w}×${it.h}`))));
+  },
+    h("div", { style: "font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" }, labels[it.card] || it.card),
+    h("div", { class: "inline", style: "gap:2px;flex-wrap:wrap;font-size:11px;" },
+      tbtn("◀", "Earlier", i === 0, () => change((n) => { [n[i - 1], n[i]] = [n[i], n[i - 1]]; })),
+      tbtn("▶", "Later", i === items.length - 1, () => change((n) => { [n[i + 1], n[i]] = [n[i], n[i + 1]]; })),
+      tbtn("↔−", "Narrower", it.w <= 1, () => change((n) => { n[i].w -= 1; })),
+      tbtn("↔+", "Wider", it.w >= 4, () => change((n) => { n[i].w += 1; })),
+      tbtn("↕−", "Shorter", it.h <= 1, () => change((n) => { n[i].h -= 1; })),
+      tbtn("↕+", "Taller", it.h >= 3, () => change((n) => { n[i].h += 1; })),
+      tbtn("✕", "Remove", false, () => change((n) => { n.splice(i, 1); })),
+      h("span", { style: "color:#64748b;margin-left:auto;" }, `${it.w}×${it.h}`))));
 
-    const preview = h("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:64px;grid-auto-flow:dense;gap:6px;background:#000;border-radius:14px;padding:8px;min-height:80px;" },
-      ...(tiles.length ? tiles : [h("div", { style: "grid-column:span 4;color:#64748b;font-size:13px;padding:8px;" }, "Empty. Add cards below.")]));
+  const preview = h("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:64px;grid-auto-flow:dense;gap:6px;background:#000;border-radius:14px;padding:8px;min-height:80px;" },
+    ...(tiles.length ? tiles : [h("div", { style: "grid-column:span 4;color:#64748b;font-size:13px;padding:8px;" }, "Empty. Add cards below.")]));
 
-    const used = new Set(items.map((x) => x.card));
-    const palette = s.catalog.filter((c) => c.kinds.includes(d.kind) && !used.has(c.id)).map((c) =>
-      h("button", { class: "btn sm", onclick: () => change((n) => { n.push({ card: c.id, w: c.w, h: c.h }); }) }, `+ ${c.label}`));
+  const used = new Set(items.map((x) => x.card));
+  const palette = s.catalog.filter((c) => c.kinds.includes(d.kind) && !used.has(c.id)).map((c) =>
+    h("button", { class: "btn sm", onclick: () => change((n) => { n.push({ card: c.id, w: c.w, h: c.h }); }) }, `+ ${c.label}`));
 
-    return h("div", {},
-      h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;margin-bottom:6px;" }, displayPick,
-        h("span", { class: "muted", style: "font-size:12px;" }, custom ? "Custom" : "Default"),
-        custom ? h("button", { class: "btn sm", onclick: () => save(null, "Back to default layout") }, "Reset") : null,
-        h("button", {
-          class: "btn sm",
-          onclick: async () => {
-            if (!confirm(`Use this layout in every scene on ${d.name}?`)) return;
-            for (const sc of s.scenes) {
-              try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: sc.id, items }); } catch (e) { say(e.message); return; }
-            }
-            render();
-            say("Used in every scene");
-          },
-        }, "Use in every scene")),
-      scenePick,
-      h("div", { style: "margin-top:8px;" }, preview),
-      palette.length ? h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;margin-top:8px;" }, ...palette) : null);
-  }
+  return h("div", {},
+    h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;margin-bottom:6px;" }, displayPick,
+      h("span", { class: "muted", style: "font-size:12px;" }, custom ? "Custom" : "Default"),
+      custom ? h("button", { class: "btn sm", onclick: () => save(null, "Back to default layout") }, "Reset") : null,
+      h("button", {
+        class: "btn sm",
+        onclick: async () => {
+          if (!confirm(`Use this layout in every scene on ${d.name}?`)) return;
+          for (const sc of s.scenes) {
+            try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: sc.id, items }); } catch (e) { say(e.message); return; }
+          }
+          render();
+          say("Used in every scene");
+        },
+      }, "Use in every scene")),
+    scenePick,
+    h("div", { style: "margin-top:8px;" }, preview),
+    palette.length ? h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;margin-top:8px;" }, ...palette) : null);
+}
 
-  function tbtn(text, title, disabled, onclick) {
-    return h("button", { class: "btn sm", title, "aria-label": title, disabled, style: "padding:1px 5px;min-width:0;font-size:11px;", onclick }, text);
-  }
+function tbtn(text, title, disabled, onclick) {
+  return h("button", { class: "btn sm", title, "aria-label": title, disabled, style: "padding:1px 5px;min-width:0;font-size:11px;", onclick }, text);
+}
 
-  function rulesBlock(s) {
-    const r = s.rules;
-    const save = (patch, msg) => post("/api/desk/admin/rules", patch, msg);
-    const row = (rule) => h("label", { style: "display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);cursor:pointer;" },
-      h("input", { type: "checkbox", checked: !!r.rules[rule.id], disabled: !r.enabled,
-        onchange: (e) => save({ rules: { [rule.id]: e.target.checked } }) }),
-      h("span", {},
-        h("span", {}, rule.label, s.ruleNow === rule.id ? h("span", { style: "color:#22c55e;margin-left:6px;font-size:12px;" }, "● active") : null),
-        h("span", { class: "muted", style: "display:block;font-size:12px;" }, rule.detail)));
-    const from = h("input", { type: "text", value: r.nightFrom, maxlength: "5", style: "width:64px;" });
-    const to = h("input", { type: "text", value: r.nightTo, maxlength: "5", style: "width:64px;" });
-    const idle = h("input", { type: "number", min: "2", max: "120", value: r.idleMinutes, style: "width:64px;" });
-    const cal = s.calendarAccess;
-    return h("div", {},
-      h("div", { class: "inline", style: "justify-content:space-between;margin-bottom:6px;" },
-        h("span", { class: "muted", style: "font-size:12px;" }, "Switch scenes automatically when events start or end."),
-        h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
-          h("input", { type: "checkbox", checked: r.enabled, onchange: (e) => save({ enabled: e.target.checked }, e.target.checked ? "Rules on" : "Rules off") }),
-          "Run rules")),
-      ...s.ruleList.map(row),
-      h("div", { class: "inline", style: "gap:16px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border);" },
-        h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
-          h("input", { type: "checkbox", checked: r.alertLed, disabled: !r.enabled, onchange: (e) => save({ alertLed: e.target.checked }) }),
-          "LED flashes alerts"),
-        h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
-          h("input", { type: "checkbox", checked: r.alertBuzz, disabled: !r.enabled, onchange: (e) => save({ alertBuzz: e.target.checked }) }),
-          "Phones buzz on alerts")),
-      h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);" },
-        h("span", { class: "muted", style: "font-size:12.5px;" }, "Night"), from, h("span", { class: "muted", style: "font-size:12.5px;" }, "to"), to,
-        h("span", { class: "muted", style: "font-size:12.5px;margin-left:8px;" }, "Away"), idle, h("span", { class: "muted", style: "font-size:12.5px;" }, "min"),
-        h("button", { class: "btn sm", onclick: () => save({ nightFrom: from.value.trim(), nightTo: to.value.trim(), idleMinutes: Number(idle.value) }, "Saved") }, "Save")),
-      cal && cal !== "n/a" ? h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" },
-        cal === "authorized" ? "Mac calendar: allowed." :
-          `Mac calendar: ${({ not_determined: "not asked yet", denied: "not allowed", restricted: "blocked", write_only: "write only" })[cal] || "not available"}. Allow LOY Studio in System Settings › Privacy › Calendars, or set an ICS link under Auto Routines.`) : null);
-  }
+function rulesBlock(s) {
+  const r = s.rules;
+  const save = (patch, msg) => post("/api/desk/admin/rules", patch, msg);
+  const row = (rule) => h("label", { style: "display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);cursor:pointer;" },
+    h("input", {
+      type: "checkbox", checked: !!r.rules[rule.id], disabled: !r.enabled,
+      onchange: (e) => save({ rules: { [rule.id]: e.target.checked } })
+    }),
+    h("span", {},
+      h("span", {}, rule.label, s.ruleNow === rule.id ? h("span", { style: "color:#22c55e;margin-left:6px;font-size:12px;" }, "● active") : null),
+      h("span", { class: "muted", style: "display:block;font-size:12px;" }, rule.detail)));
+  const from = h("input", { type: "text", value: r.nightFrom, maxlength: "5", style: "width:64px;" });
+  const to = h("input", { type: "text", value: r.nightTo, maxlength: "5", style: "width:64px;" });
+  const idle = h("input", { type: "number", min: "2", max: "120", value: r.idleMinutes, style: "width:64px;" });
+  const cal = s.calendarAccess;
+  return h("div", {},
+    h("div", { class: "inline", style: "justify-content:space-between;margin-bottom:6px;" },
+      h("span", { class: "muted", style: "font-size:12px;" }, "Switch scenes automatically when events start or end."),
+      h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
+        h("input", { type: "checkbox", checked: r.enabled, onchange: (e) => save({ enabled: e.target.checked }, e.target.checked ? "Rules on" : "Rules off") }),
+        "Run rules")),
+    ...s.ruleList.map(row),
+    h("div", { class: "inline", style: "gap:16px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border);" },
+      h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
+        h("input", { type: "checkbox", checked: r.alertLed, disabled: !r.enabled, onchange: (e) => save({ alertLed: e.target.checked }) }),
+        "LED flashes alerts"),
+      h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
+        h("input", { type: "checkbox", checked: r.alertBuzz, disabled: !r.enabled, onchange: (e) => save({ alertBuzz: e.target.checked }) }),
+        "Phones buzz on alerts")),
+    h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);" },
+      h("span", { class: "muted", style: "font-size:12.5px;" }, "Night"), from, h("span", { class: "muted", style: "font-size:12.5px;" }, "to"), to,
+      h("span", { class: "muted", style: "font-size:12.5px;margin-left:8px;" }, "Away"), idle, h("span", { class: "muted", style: "font-size:12.5px;" }, "min"),
+      h("button", { class: "btn sm", onclick: () => save({ nightFrom: from.value.trim(), nightTo: to.value.trim(), idleMinutes: Number(idle.value) }, "Saved") }, "Save")),
+    cal && cal !== "n/a" ? h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" },
+      cal === "authorized" ? "Mac calendar: allowed." :
+        `Mac calendar: ${({ not_determined: "not asked yet", denied: "not allowed", restricted: "blocked", write_only: "write only" })[cal] || "not available"}. Allow LOY Studio in System Settings › Privacy › Calendars, or set an ICS link under Auto Routines.`) : null);
+}
 
-  function deckEditor(s) {
-    const rows = deckDraft.map((b, i) => {
-      const set = (k) => (e) => { deckDraft[i][k] = e.target.value; };
-      const kind = h("select", { onchange: (e) => { set("kind")(e); render(); } },
-        ...Object.entries(s.deckKinds).map(([k, label]) => h("option", { value: k, selected: b.kind === k }, label)));
-      const needsValue = ["app", "url", "shortcut", "media"].includes(b.kind);
-      const value = b.kind === "media"
-        ? h("select", { onchange: set("value") }, ...["playpause", "next", "previous"].map((v) => h("option", { value: v, selected: b.value === v }, v)))
-        : h("input", { type: "text", value: b.value || "", placeholder: { app: "App name", url: "https://…", shortcut: "Shortcut name" }[b.kind] || "", oninput: set("value"), style: "flex:1;min-width:120px;" });
-      return h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;margin-bottom:6px;" },
-        h("input", { type: "text", value: b.emoji || "", maxlength: "4", style: "width:44px;", oninput: set("emoji") }),
-        h("input", { type: "text", value: b.label || "", maxlength: "24", placeholder: "Label", style: "width:120px;", oninput: set("label") }),
-        kind, needsValue ? value : null,
-        h("button", { class: "btn sm", title: "Remove", onclick: () => { deckDraft.splice(i, 1); render(); } }, "✕"));
-    });
-    return h("div", {},
-      h("p", { class: "muted", style: "font-size:12px;margin-top:0;" }, "Buttons on your displays that trigger actions on this Mac."),
-      ...rows,
-      h("div", { class: "inline", style: "gap:6px;" },
-        h("button", { class: "btn sm", onclick: () => { deckDraft.push({ emoji: "", label: "", kind: "app", value: "" }); render(); } }, "+ Button"),
-        h("button", {
-          class: "btn sm primary",
-          onclick: async () => {
-            try { state = await call("/api/desk/admin/deck", "POST", { deck: deckDraft }); deckDraft = state.deck.map((b) => ({ ...b })); render(); say("Deck saved"); }
-            catch (e) { say(e.message); }
-          },
-        }, "Save deck")),
-      s.lastAction ? h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" }, `Last button: ${s.lastAction}`) : null);
-  }
+function deckEditor(s) {
+  const rows = deckDraft.map((b, i) => {
+    const set = (k) => (e) => { deckDraft[i][k] = e.target.value; };
+    const kind = h("select", { onchange: (e) => { set("kind")(e); render(); } },
+      ...Object.entries(s.deckKinds).map(([k, label]) => h("option", { value: k, selected: b.kind === k }, label)));
+    const needsValue = ["app", "url", "shortcut", "media"].includes(b.kind);
+    const value = b.kind === "media"
+      ? h("select", { onchange: set("value") }, ...["playpause", "next", "previous"].map((v) => h("option", { value: v, selected: b.value === v }, v)))
+      : h("input", { type: "text", value: b.value || "", placeholder: { app: "App name", url: "https://…", shortcut: "Shortcut name" }[b.kind] || "", oninput: set("value"), style: "flex:1;min-width:120px;" });
+    return h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;margin-bottom:6px;" },
+      h("input", { type: "text", value: b.emoji || "", maxlength: "4", style: "width:44px;", oninput: set("emoji") }),
+      h("input", { type: "text", value: b.label || "", maxlength: "24", placeholder: "Label", style: "width:120px;", oninput: set("label") }),
+      kind, needsValue ? value : null,
+      h("button", { class: "btn sm", title: "Remove", onclick: () => { deckDraft.splice(i, 1); render(); } }, "✕"));
+  });
+  return h("div", {},
+    h("p", { class: "muted", style: "font-size:12px;margin-top:0;" }, "Buttons on your displays that trigger actions on this Mac."),
+    ...rows,
+    h("div", { class: "inline", style: "gap:6px;" },
+      h("button", { class: "btn sm", onclick: () => { deckDraft.push({ emoji: "", label: "", kind: "app", value: "" }); render(); } }, "+ Button"),
+      h("button", {
+        class: "btn sm primary",
+        onclick: async () => {
+          try { state = await call("/api/desk/admin/deck", "POST", { deck: deckDraft }); deckDraft = state.deck.map((b) => ({ ...b })); render(); say("Deck saved"); }
+          catch (e) { say(e.message); }
+        },
+      }, "Save deck")),
+    s.lastAction ? h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" }, `Last button: ${s.lastAction}`) : null);
+}
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install);
-  else install();
-})();
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install);
+else install();
+}) ();

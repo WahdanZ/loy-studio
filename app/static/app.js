@@ -114,7 +114,7 @@
   }
 
   // ---------------- Navigation ----------------
-  const wsTitles = { wsHome: "Now Playing", wsCreate: "Create Studio", wsExplore: "Gallery", wsLive: "Auto Routines", wsSchedule: "24h Schedule", wsDevice: "Device & Phone QR" };
+  const wsTitles = { wsHome: "Now Playing", wsDesk: "Displays", wsCreate: "Create Studio", wsExplore: "Gallery", wsLive: "Auto Routines", wsSchedule: "24h Schedule", wsDevice: "Device & Phone QR" };
   function switchWorkspace(wsId) {
     if (wsId === "wsLibrary") {
       wsId = "wsExplore";
