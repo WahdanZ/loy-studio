@@ -86,7 +86,9 @@ from protocol import (
     recommend_profile,
 )
 from app.catalog import CATEGORIES, gif_meta
+from app.desk_hub import claude_sessions
 from app.desk_os import SCENES, DeskOS
+from app import smart_features as _smart
 from app.creative import (
     PROCEDURAL_EFFECTS,
     convert_video_to_gif,
@@ -4201,7 +4203,7 @@ async def _smart_watcher_loop() -> None:
             device_mode = bool(_load_work_schedule().get("device_mode"))
 
             # 1. Zero-Touch Mac/Windows Context Awareness
-            if cfg.get("context_enabled"):
+            if cfg.get("context_enabled") and not _desk_rules_own_led():
                 ctx = await asyncio.to_thread(detect_mac_context, check_calendar=False)
                 desired: Optional[str] = None
                 target_gif: Optional[str] = None
@@ -4340,6 +4342,7 @@ async def _shutdown_ble_hook(_app: web.Application) -> None:
 # ---------------------------------------------------------------------------
 
 DESK_MODE_GIFS = {
+    "away": "17_mode_away_brb.gif",
     "coding": "10_mode_coding.gif",
     "on_air": "11_mode_on_air_meeting.gif",
     "focus": "09_mode_deep_focus.gif",
@@ -4368,9 +4371,56 @@ async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
     if prev == "night":
         await _desk_led_power(True)
     mode = next((s["mode"] for s in SCENES if s["id"] == scene), None)
-    gif = DESK_MODE_GIFS.get(mode or "")
+    gif = DESK_MODE_GIFS.get(mode or scene or "")
     if gif:
         await present_gif(gif, "Desk")
+
+
+_desk_cal_cache: Dict[str, Any] = {"ts": 0.0, "event": None}
+
+
+def _desk_mac_meeting(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The meeting in progress in the Mac calendar (ICS feed or EventKit). Never opens Calendar.app."""
+    now = time.time()
+    if now - _desk_cal_cache["ts"] < 45:
+        return _desk_cal_cache["event"]
+    ev = None
+    ics = str(cfg.get("calendar_ics_url") or "").strip()
+    try:
+        if ics.startswith(("http://", "https://")):
+            ev = _smart._fetch_upcoming_ics_event(ics, within_minutes=120)
+        elif sys.platform == "darwin":
+            ev = _smart._get_macos_eventkit_event(within_minutes=120, calendar_name=str(cfg.get("calendar_name") or ""))
+    except Exception:
+        ev = None
+    cur = (ev or {}).get("current")
+    _desk_cal_cache.update(ts=now, event={"title": cur.get("title", ""), "endsIn": cur.get("ends_in", 0)} if cur else None)
+    return _desk_cal_cache["event"]
+
+
+def desk_signals() -> Dict[str, Any]:
+    """What the Desk OS rules look at (runs in a thread every 15 s)."""
+    cfg = _load_smart_config()
+    ctx = detect_mac_context(check_calendar=False)
+    now = datetime.datetime.now()
+    return {
+        "macMeeting": _desk_mac_meeting(cfg),
+        "inCall": bool(ctx.get("in_call")),
+        "idleSeconds": int(ctx.get("idle_seconds") or 0),
+        "isCoding": bool(ctx.get("is_coding")),
+        "frontApp": str(ctx.get("front_app") or "")[:40],
+        "minuteOfDay": now.hour * 60 + now.minute,
+        "sessions": claude_sessions(),
+    }
+
+
+_DESK_REF: Dict[str, Any] = {}
+
+
+def _desk_rules_own_led() -> bool:
+    """While Desk OS rules run, they drive the LED; the older LED-only context switching steps aside."""
+    desk = _DESK_REF.get("desk")
+    return bool(desk and desk.rules_settings.get("enabled"))
 
 
 def _desk_hub_name() -> str:
@@ -4435,7 +4485,11 @@ async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
                 msg = json.loads(m.data)
             except ValueError:
                 continue
-            if isinstance(msg, dict) and msg.get("type") == "tap":
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "signal":
+                await desk.handle_signal(display, msg)
+            elif msg.get("type") == "tap":
                 await desk.handle_tap(display, msg)
     finally:
         await desk.disconnect(display["id"], ws)
@@ -4443,7 +4497,17 @@ async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
 
 
 async def handle_desk_admin_state(req: web.Request) -> web.Response:
-    return web.json_response({**_desk(req).public(), "lanUrl": f"http://{_detect_lan_ip()}:{state.bound_port or 18420}/display"})
+    cal = await asyncio.to_thread(get_macos_calendar_auth_status) if sys.platform == "darwin" else "n/a"
+    return web.json_response({**_desk(req).public(), "calendarAccess": cal,
+                              "lanUrl": f"http://{_detect_lan_ip()}:{state.bound_port or 18420}/display"})
+
+
+async def handle_desk_admin_rules(req: web.Request) -> web.Response:
+    try:
+        await _desk(req).update_rules(await _desk_json(req))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
 
 
 async def handle_desk_admin_join(req: web.Request) -> web.Response:
@@ -4515,7 +4579,8 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
-    app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene)
+    app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene, signals_fn=desk_signals)
+    _DESK_REF["desk"] = app[DESK_KEY]
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/static", STATIC_DIR)
@@ -4597,6 +4662,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/scene", handle_desk_admin_scene)
     app.router.add_post("/api/desk/admin/timer", handle_desk_admin_timer)
     app.router.add_post("/api/desk/admin/deck", handle_desk_admin_deck)
+    app.router.add_post("/api/desk/admin/rules", handle_desk_admin_rules)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

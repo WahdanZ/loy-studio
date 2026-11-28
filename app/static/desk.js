@@ -92,13 +92,15 @@
     card.replaceChildren(...[
       h("div", { class: "card-header" },
         h("h2", {}, "Desk"),
-        h("span", { class: "muted", style: "font-size:12px;" }, scene ? `Now: ${scene.label}${s.manual ? "" : " (automatic)"}` : "No scene")),
+        h("span", { class: "muted", style: "font-size:12px;" }, scene ? `Now: ${scene.label}${s.auto ? ` (automatic: ${s.auto.reason})` : ""}` : "No scene")),
       h("p", { class: "muted", style: "font-size:12.5px;" },
         "One desk, many screens. A scene sets the LED panel and every display at once. Phones join with Desk Panel; any other screen opens the link below in a browser."),
       sceneRow(s),
       timerRow(s),
       ...s.joins.map(joinBlock),
+      ...(s.alerts || []).map((a) => h("div", { style: "border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:6px 0;color:#f59e0b;font-size:13px;" }, `⚠ ${a.text}`)),
       displaysBlock(s),
+      rulesBlock(s),
       deckEditor(s),
       s.lastAction ? h("p", { class: "muted", style: "font-size:12px;" }, `Last button: ${s.lastAction}`) : null,
     ].filter(Boolean));
@@ -135,6 +137,37 @@
         h("div", { class: "inline", style: "gap:6px;" },
           h("button", { class: "btn sm primary", onclick: () => post(`/api/desk/admin/join/${encodeURIComponent(j.id)}`, { allow: true }, `${j.name} joined`) }, "Allow"),
           h("button", { class: "btn sm", onclick: () => post(`/api/desk/admin/join/${encodeURIComponent(j.id)}`, { allow: false }, "Request denied") }, "Deny"))));
+  }
+
+  function rulesBlock(s) {
+    const r = s.rules;
+    const save = (patch, msg) => post("/api/desk/admin/rules", patch, msg);
+    const row = (rule) => h("label", { style: "display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);cursor:pointer;" },
+      h("input", { type: "checkbox", checked: !!r.rules[rule.id], disabled: !r.enabled,
+        onchange: (e) => save({ rules: { [rule.id]: e.target.checked } }) }),
+      h("span", {},
+        h("span", {}, rule.label, s.ruleNow === rule.id ? h("span", { style: "color:#22c55e;margin-left:6px;font-size:12px;" }, "● active") : null),
+        h("span", { class: "muted", style: "display:block;font-size:12px;" }, rule.detail)));
+    const from = h("input", { type: "text", value: r.nightFrom, maxlength: "5", style: "width:64px;" });
+    const to = h("input", { type: "text", value: r.nightTo, maxlength: "5", style: "width:64px;" });
+    const idle = h("input", { type: "number", min: "2", max: "120", value: r.idleMinutes, style: "width:64px;" });
+    const cal = s.calendarAccess;
+    return h("div", { style: "border-top:1px solid var(--border);padding-top:10px;" },
+      h("div", { class: "inline", style: "justify-content:space-between;" },
+        h("h3", {}, "Rules"),
+        h("label", { class: "inline", style: "gap:6px;cursor:pointer;" },
+          h("input", { type: "checkbox", checked: r.enabled, onchange: (e) => save({ enabled: e.target.checked }, e.target.checked ? "Rules on" : "Rules off") }),
+          "Run rules")),
+      h("p", { class: "muted", style: "font-size:12px;" },
+        "Rules switch the scene by themselves and switch back when the reason ends. A scene you pick by hand stays until the next rule starts. The focus timer wins over Away, Night and Coding."),
+      ...s.ruleList.map(row),
+      h("div", { class: "inline", style: "gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);" },
+        h("span", { class: "muted", style: "font-size:12.5px;" }, "Night from"), from, h("span", { class: "muted", style: "font-size:12.5px;" }, "to"), to,
+        h("span", { class: "muted", style: "font-size:12.5px;margin-left:8px;" }, "Away after"), idle, h("span", { class: "muted", style: "font-size:12.5px;" }, "min"),
+        h("button", { class: "btn sm", onclick: () => save({ nightFrom: from.value.trim(), nightTo: to.value.trim(), idleMinutes: Number(idle.value) }, "Saved") }, "Save")),
+      cal && cal !== "n/a" ? h("p", { class: "muted", style: "font-size:12px;" },
+        cal === "authorized" ? "Mac calendar: allowed." :
+          `Mac calendar: ${({ not_determined: "not asked yet", denied: "not allowed", restricted: "blocked", write_only: "write only" })[cal] || "not available"}. Allow LOY Studio in System Settings › Privacy › Calendars, or set an ICS link under Auto Routines, so meetings start the Meeting scene. Phone calendars work either way.`) : null);
   }
 
   function displaysBlock(s) {

@@ -149,6 +149,8 @@ def claude_sessions(home: Optional[Path] = None, now: Optional[float] = None, li
     """
     Claude Code sessions active in the last 2 hours, from ~/.claude/projects/*/*.jsonl.
     Shares only the folder name, git branch, a state and the last tool name: never messages.
+    States: working, needs_you (a tool call waits, likely a permission prompt), waiting (the turn
+    ended, your move), idle.
     """
     root = (home or Path.home()) / ".claude" / "projects"
     now = now or time.time()
@@ -213,7 +215,8 @@ def _session_state(rec: Dict[str, Any], age: float) -> tuple:
     if rec.get("type") == "assistant" and tools:
         if age < 120:
             return "working", str(tools[-1])[:40]
-        return ("waiting", None) if age < 1800 else ("idle", None)
+        # A tool call with no result for 2 minutes: most likely a permission prompt.
+        return ("needs_you", str(tools[-1])[:40]) if age < 1800 else ("idle", None)
     if rec.get("type") == "assistant":
         return ("waiting", None) if age < 1800 else ("idle", None)
     return ("working", None) if age < 300 else ("idle", None)

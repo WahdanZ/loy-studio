@@ -1,6 +1,6 @@
 # Desk OS: one hub, many displays
 
-Status: phase 1 built (scenes + live sync), 2026-11-28. Phases 2 to 4 are next.
+Status: phases 1 (scenes + live sync) and 2 (smart rules) built, 2026-11-28. Phases 3 and 4 are next.
 Replaces the "phone app with a Mac feed" model of Desk Panel v1.
 
 ## Goal
@@ -83,15 +83,37 @@ are Mac-only (`/api/desk/*` admin routes stay loopback-only).
 
 Code: `app/desk_os.py` (hub), `app/static/desk.js` (Desk card), `app/static/display.*` (browser
 display), `desk-panel/…/hub/HubClient.kt` (phone link). Tests: `tests/test_desk_os.py`.
-In phase 1 the phone's own calendar rule (auto ON AIR) pauses while it is connected; phase 2 moves
-it to the hub's rules.
+While connected, the phone's own calendar feeds the hub's Meeting rule instead of switching the
+phone alone.
+
+## Phase 2: rules
+
+LOY Studio › Device › Desk › **Rules**. Every 15 s the hub looks at the signals and picks the
+highest rule that is on:
+
+| Rule | Signal | Scene | On by default |
+|---|---|---|---|
+| Meeting in a calendar | A meeting running in the Mac calendar (EventKit or the ICS link in Auto Routines), or a phone saying "meeting until X" (no title) | Meeting | yes |
+| In a call | Camera on, a Zoom call, or a call app in front (LOY Studio's `detect_mac_context`) | Meeting | yes |
+| Away from the Mac | No mouse or keyboard for 10 min (adjustable) | Away (LED: away GIF) | yes |
+| Night | Night hours, 22:00–07:00 (adjustable) | Night (LED off) | yes |
+| Coding app in front | VS Code, Xcode, Android Studio and others | Coding | no |
+| Claude Code needs you | A session's tool call has waited 2 min (likely a permission prompt) | Alert banner on displays | yes |
+
+- A rule acts when it **starts** (or another rule takes over) and when it **ends** (the desk goes
+  back to the scene from before). A scene picked by hand stays until the next rule starts.
+- The focus timer outranks Away, Night and Coding; a meeting or call stops it.
+- Rules turn on when the first display joins, so a LOY Studio user without displays sees no change.
+  While they run, LOY Studio's older LED-only context switching (Auto Routines) steps aside.
+- Code: `app/desk_rules.py` (pure rules), `DeskOS.evaluate` in `app/desk_os.py`, `desk_signals()` in
+  `app/server.py`. Tests: `tests/test_desk_rules.py`.
 
 ## Build plan
 
 | Phase | What | Done when |
 |---|---|---|
 | 1. Scenes + live sync (done) | `app/desk/` (state, scenes, displays, ws). Join flow with approval on the Mac. Browser display at `/display`. Desk Panel connects as a WebSocket client and renders `state` + `layout`. LED follows the scene. Scene bar in LOY Studio. | Changing a scene on the Mac, phone or browser shows on all of them within 1 s. Tests for state, priority and join. |
-| 2. Smart rules | Rule engine with the built-in rules (meeting, call active, Claude waiting, timer, idle/locked, night, front app), on/off toggles in LOY Studio. Phone calendar signals. | Each rule tested with fake signals; meeting start/end round trip works on the emulator. |
+| 2. Smart rules (done) | Rule engine with the built-in rules (meeting, call active, Claude waiting, timer, idle/locked, night, front app), on/off toggles in LOY Studio. Phone calendar signals. | Each rule tested with fake signals; meeting start/end round trip works on the emulator. |
 | 3. Layout editor | Per display, per scene card grid in LOY Studio (drag on, drag off, resize). Phone and browser render the grid. | Moving a card on the Mac moves it on the phone live. |
 | 4. Discovery + alerts | Hub advertises `_loystudio._tcp` (`dns-sd -R`); phone finds it (NsdManager). Alert routing + LED Slot 3 alert + phone buzz. | A new phone shows "Found LOY Studio, Connect" with no typing; "Claude needs you" reaches only phone + LED. |
 

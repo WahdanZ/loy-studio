@@ -48,9 +48,12 @@ def test_claude_sessions_share_state_not_content(tmp_path):
     _session_file(tmp_path, "a", "1", [tool, {"type": "last-prompt"}], age_s=10)
     _session_file(tmp_path, "b", "2", [done], age_s=300)
     _session_file(tmp_path, "c", "3", [old], age_s=3 * 3600)  # too old
+    stuck = {"type": "assistant", "cwd": "/w/infra", "message": {"content": [{"type": "tool_use", "name": "Edit"}]}}
+    _session_file(tmp_path, "d", "4", [stuck], age_s=400)  # a tool call waiting: likely a permission prompt
     got = H.claude_sessions(home=tmp_path)
     assert got == [
         {"project": "desk-panel", "branch": "feat/x", "status": "working", "detail": "Bash", "minutesAgo": 0},
         {"project": "api", "branch": None, "status": "waiting", "detail": None, "minutesAgo": 5},
+        {"project": "infra", "branch": None, "status": "needs_you", "detail": "Edit", "minutesAgo": 6},
     ]
     assert "SECRET" not in json.dumps(got)

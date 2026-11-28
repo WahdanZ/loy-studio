@@ -123,6 +123,12 @@
       h("div", { class: "date" }, now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })),
     ];
     if (scene && has("mode")) left.push(h("div", { class: "scene", style: `color:${scene.color};background:${scene.color}22;border:1px solid ${scene.color}99` }, scene.label));
+    if (st.auto && st.auto.reason) left.push(h("div", { class: "muted", style: "margin-top:8px;font-size:16px" }, `Automatic: ${st.auto.reason}`));
+    if (st.meeting && has("meeting")) {
+      const min = Math.max(0, Math.round((st.meeting.endsAt - Date.now()) / 60000));
+      left.push(h("div", { style: "margin-top:14px;font-size:clamp(18px,2.6vw,24px);color:#f472b6" },
+        `🔴 ${st.meeting.title || "In a meeting"}`, h("span", { class: "dim", style: "font-size:.8em;margin-left:8px" }, `ends in ${min} min`)));
+    }
     if (st.timer.phase !== "idle") {
       const s = Math.max(0, Math.round((st.timer.endsAt - Date.now()) / 1000));
       left.push(h("div", { class: "timer", style: `color:${st.timer.phase === "focus" ? "#c084fc" : "#fbbf24"}` }, `${Math.floor(s / 60)}:${pad(s % 60)}`));
@@ -150,9 +156,9 @@
     if (has("mac_sessions") && feed && (feed.sessions || []).length) {
       right.push(h("div", { class: "panel" }, h("h3", {}, "Claude Code"),
         ...feed.sessions.map((x) => h("div", { style: "padding:4px 0" },
-          h("span", { class: "dot", style: `background:${x.status === "working" ? "#22c55e" : x.status === "waiting" ? "#f59e0b" : "#475569"}` }),
+          h("span", { class: "dot", style: `background:${x.status === "working" ? "#22c55e" : (x.status === "waiting" || x.status === "needs_you") ? "#f59e0b" : "#475569"}` }),
           `${x.project}${x.branch ? " · " + x.branch : ""}`,
-          h("span", { class: "muted" }, `  ${x.status === "working" ? "Working" + (x.detail ? ": " + x.detail : "") : x.status === "waiting" ? "Waiting for you" : "Idle"}`)))));
+          h("span", { class: "muted" }, `  ${x.status === "working" ? "Working" + (x.detail ? ": " + x.detail : "") : x.status === "needs_you" ? "Needs you" + (x.detail ? ": " + x.detail : "") : x.status === "waiting" ? "Done, your turn" : "Idle"}`)))));
     }
     if (has("deck") && layout.deck.length) {
       right.push(h("div", { class: "panel" }, h("h3", {}, "Control deck"),
@@ -170,7 +176,8 @@
       h("button", { class: s.id === st.scene ? "on" : "", onclick: () => tap({ kind: "scene", scene: s.id === st.scene ? null : s.id }) }, s.label)) : [];
 
     app.classList.toggle("night", st.scene === "night");
-    app.replaceChildren(h("div", { class: "grid" },
+    const alerts = (st.alerts || []).map((a) => h("div", { class: "alert" }, `⚠ ${a.text}`));
+    app.replaceChildren(...alerts.length ? [h("div", { class: "alerts" }, ...alerts)] : [], h("div", { class: "grid" },
       h("div", { class: "left" }, ...left),
       h("div", { class: "right" }, ...right),
       h("div", { class: "bottom" }, ...bottom)));

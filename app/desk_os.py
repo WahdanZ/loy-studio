@@ -6,7 +6,9 @@ on the Mac, then keeps one WebSocket open. The hub sends it the desk state, its 
 current scene and the Mac feed; the display sends back taps. A scene sets every display at once,
 including the LED panel (through the `led` callback).
 
-Phase 1: scenes, live sync, join flow, focus timer, deck and media taps. Rules come in phase 2.
+Phase 1: scenes, live sync, join flow, focus timer, deck and media taps.
+Phase 2: rules (app/desk_rules.py) switch scenes from signals: calendars, calls, idle, night hours,
+the app in front; Claude Code sessions that need you raise an alert.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from app.desk_rules import ALERT_RULES, RULES, active_rule, claude_alerts, clean_settings
 from app.desk_hub import (
     CARD_IDS,
     DECK_KINDS,
@@ -64,6 +67,7 @@ DEFAULT_LAYOUTS: Dict[str, Dict[str, Any]] = {
 JOIN_TTL_S = 120
 MAX_PENDING_JOINS = 5
 FEED_EVERY_S = 3.0
+RULES_EVERY_S = 15.0
 KINDS = ("android", "browser")
 
 LedFn = Callable[[Optional[str], Optional[str]], Awaitable[None]]  # (scene, previous scene)
@@ -84,6 +88,7 @@ class DeskOS:
         deck_runner: Callable[[Dict[str, str]], str] = run_deck,
         media_runner: Callable[[str], str] = media,
         clock: Callable[[], float] = time.time,
+        signals_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     ) -> None:
         self.store_path = store_path
         self.hub_name = hub_name
@@ -93,6 +98,19 @@ class DeskOS:
         self.deck_runner = deck_runner
         self.media_runner = media_runner
         self.clock = clock
+        self.signals_fn = signals_fn
+
+        # Rules (phase 2)
+        self.rules_settings: Dict[str, Any] = clean_settings(None)
+        self._rules_saved = False
+        self.rule_now: Optional[str] = None
+        self.reason: Optional[str] = None
+        self.before_rule: Optional[str] = None
+        self.meeting: Optional[Dict[str, Any]] = None
+        self.alerts: List[Dict[str, str]] = []
+        self.phone_meetings: Dict[str, int] = {}  # display id -> meeting ends at (ms); no titles
+        self._signals: Dict[str, Any] = {}
+        self._rules_task: Optional[asyncio.Task] = None
 
         self.displays: List[Dict[str, Any]] = []
         self.deck: List[Dict[str, str]] = [dict(b) for b in DEFAULT_DECK]
@@ -123,11 +141,19 @@ class DeskOS:
             pass
         if data.get("scene") in SCENE_IDS:
             self.scene = data["scene"]
+        if "rules" in data:
+            self.rules_settings = clean_settings(data["rules"])
+            self._rules_saved = True
+        elif self.displays:
+            # Displays joined before rules existed: the desk is in use, so rules start on.
+            self.rules_settings["enabled"] = True
+            self._rules_saved = True
 
     def save(self) -> None:
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.store_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"displays": self.displays, "deck": self.deck, "scene": self.scene}, indent=1), "utf-8")
+        tmp.write_text(json.dumps({"displays": self.displays, "deck": self.deck, "scene": self.scene,
+                                   **({"rules": self.rules_settings} if self._rules_saved else {})}, indent=1), "utf-8")
         os.chmod(tmp, 0o600)
         tmp.replace(self.store_path)
 
@@ -137,19 +163,21 @@ class DeskOS:
             return
         self._running = True
         self._feed_task = asyncio.create_task(self._feed_loop())
+        if self.signals_fn:
+            self._rules_task = asyncio.create_task(self._rules_loop())
 
     async def stop(self) -> None:
         self._running = False
-        for t in (self._feed_task, self._timer_task):
+        for t in (self._feed_task, self._timer_task, self._rules_task):
             if t:
                 t.cancel()
-        for t in (self._feed_task, self._timer_task):
+        for t in (self._feed_task, self._timer_task, self._rules_task):
             if t:
                 try:
                     await t
                 except (asyncio.CancelledError, Exception):
                     pass
-        self._feed_task = self._timer_task = None
+        self._feed_task = self._timer_task = self._rules_task = None
         for ws in list(self.conns.values()):
             try:
                 await ws.close()
@@ -188,6 +216,10 @@ class DeskOS:
         d = {"id": uuid.uuid4().hex[:12], "name": j["name"], "kind": j["kind"], "tokenHash": _hash(token),
              "joinedAt": int(self.clock())}
         self.displays.append(d)
+        if not self._rules_saved:
+            # The first display joined: the desk is in use, so the rules start working.
+            self.rules_settings["enabled"] = True
+            self._rules_saved = True
         self.save()
         j["status"] = "allowed"
         j["token"] = token
@@ -282,6 +314,9 @@ class DeskOS:
             "since": int(self.scene_since * 1000),
             "scenes": [{k: s[k] for k in ("id", "label", "mode", "color")} for s in SCENES],
             "timer": {k: self.timer[k] for k in ("phase", "endsAt", "focusMin", "breakMin")},
+            "auto": {"rule": self.rule_now, "reason": self.reason} if (self.rule_now and not self.manual) else None,
+            "meeting": self.meeting,
+            "alerts": self.alerts,
             "displays": [{"name": "LED panel", "kind": "led", "online": None}] + [
                 {"name": d["name"], "kind": d["kind"], "online": d["id"] in self.conns} for d in self.displays
             ],
@@ -307,6 +342,10 @@ class DeskOS:
                       for j in self.joins.values() if j["status"] == "pending"],
             "deck": self.deck,
             "deckKinds": DECK_KINDS,
+            "rules": self.rules_settings,
+            "ruleList": [{k: r[k] for k in ("id", "label", "detail")} for r in RULES + ALERT_RULES],
+            "ruleNow": self.rule_now,
+            "reason": self.reason,
             "lastAction": self.last_action,
         }
 
@@ -363,6 +402,90 @@ class DeskOS:
             self.timer.update(phase="idle", endsAt=0)
             self._timer_task = None
             await self.set_scene(self._before_timer, manual=True, from_timer=True)
+
+    # --- rules (phase 2) -----------------------------------------------------------------------
+    async def update_rules(self, patch: Any) -> None:
+        if not isinstance(patch, dict):
+            raise ValueError("Send the rule settings as an object")
+        merged = {**self.rules_settings, **patch, "rules": {**self.rules_settings["rules"], **(patch.get("rules") or {})}}
+        self.rules_settings = clean_settings(merged)
+        self._rules_saved = True
+        self.save()
+        await self.evaluate()
+        await self.broadcast_state()
+
+    async def handle_signal(self, display: Dict[str, Any], msg: Dict[str, Any]) -> None:
+        """A display reports something it knows. Phones send only "a meeting runs until X", no titles."""
+        if msg.get("kind") == "meeting":
+            now_ms = int(self.clock() * 1000)
+            ends = msg.get("endsAt")
+            if msg.get("active") and isinstance(ends, (int, float)) and ends > now_ms:
+                self.phone_meetings[display["id"]] = int(min(ends, now_ms + 8 * 3600 * 1000))
+            else:
+                self.phone_meetings.pop(display["id"], None)
+            await self.evaluate()
+
+    async def _rules_loop(self) -> None:
+        while self._running:
+            try:
+                self._signals = await asyncio.to_thread(self.signals_fn)
+                await self.evaluate()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Desk rules failed")
+            await asyncio.sleep(RULES_EVERY_S)
+
+    def scene_of_rule(self, rid: Optional[str]) -> Optional[str]:
+        return next((r["scene"] for r in RULES if r["id"] == rid), None)
+
+    async def evaluate(self, signals: Optional[Dict[str, Any]] = None) -> None:
+        """Apply the rules to the latest signals. A rule acts when it starts or ends, not every pass."""
+        if signals is not None:
+            self._signals = signals
+        sig = dict(self._signals)
+        now_ms = int(self.clock() * 1000)
+        self.phone_meetings = {k: v for k, v in self.phone_meetings.items() if v > now_ms}
+        names = {d["id"]: d["name"] for d in self.displays}
+        sig["phoneMeetings"] = [names.get(k, "a phone") for k in self.phone_meetings]
+
+        top = active_rule(sig, self.rules_settings)
+        rid = top[0]["id"] if top else None
+        before = (self.reason, self.meeting, self.alerts)
+
+        # What a meeting looks like on the displays (Mac calendar titles only; phones send none).
+        mac = sig.get("macMeeting")
+        if mac:
+            self.meeting = {"title": mac.get("title") or "", "endsAt": now_ms + int(mac.get("endsIn") or 0) * 60_000, "source": "mac"}
+        elif self.phone_meetings:
+            self.meeting = {"title": "", "endsAt": max(self.phone_meetings.values()), "source": "phone"}
+        else:
+            self.meeting = None
+        self.alerts = claude_alerts(sig.get("sessions") or [], self.rules_settings)
+
+        timer_on = self.timer["phase"] != "idle"
+        if timer_on and rid not in ("meeting", "call"):
+            pass  # the focus timer outranks the lower rules; their start is seen after the timer
+        elif rid != self.rule_now:
+            prev = self.rule_now
+            self.rule_now = rid
+            self.reason = top[1] if top else None
+            if rid:
+                if prev is None:
+                    self.before_rule = self._before_timer if timer_on else self.scene
+                if timer_on:
+                    self._cancel_timer()
+                await self.set_scene(top[0]["scene"], manual=False)
+            else:
+                if not self.manual and self.scene == self.scene_of_rule(prev):
+                    await self.set_scene(self.before_rule, manual=True)
+                self.before_rule = None
+            await self.broadcast_state()
+            return
+        if top:
+            self.reason = top[1]
+        if (self.reason, self.meeting, self.alerts) != before:
+            await self.broadcast_state()
 
     async def set_deck(self, deck: Any) -> None:
         self.deck = clean_deck(deck)
