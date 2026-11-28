@@ -1,6 +1,7 @@
 package io.github.wahdanz.deskpanel.hub
 
 import io.github.wahdanz.deskpanel.data.Pomodoro
+import io.github.wahdanz.deskpanel.displays.LedStatus
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import org.json.JSONObject
 
@@ -20,6 +21,8 @@ data class HubDesk(
     val buzz: Boolean = false,
     /** This display as seen by the hub (id, name, role). */
     val you: HubYou? = null,
+    /** Live status of the LED panel connected to the Mac hub (if any). */
+    val led: LedStatus? = null,
 ) {
     companion object {
         fun parse(j: JSONObject): HubDesk {
@@ -55,6 +58,17 @@ data class HubDesk(
                         id = y.optString("id"),
                         name = y.optString("name"),
                         role = y.optString("role").ifBlank { "display" },
+                    )
+                },
+                led = j.optJSONObject("led")?.let { l ->
+                    val prev = if (l.isNull("preview")) null else l.optString("preview").ifBlank { null }
+                    LedStatus(
+                        connected = l.optBoolean("connected", false),
+                        powerOn = l.optBoolean("powerOn", true),
+                        brightness = if (l.has("brightness") && !l.isNull("brightness")) l.optInt("brightness") else null,
+                        name = if (l.isNull("name")) null else l.optString("name").ifBlank { null },
+                        nowPlaying = if (l.isNull("nowPlaying")) null else l.optString("nowPlaying").ifBlank { null },
+                        nowPlayingGif = prev?.substringAfterLast('/')?.takeIf { it.endsWith(".gif") },
                     )
                 },
             )

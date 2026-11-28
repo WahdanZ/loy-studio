@@ -216,3 +216,38 @@ def test_server_role_route_and_ws_admin_roundtrip(tmp_path, monkeypatch):
                 assert updated
 
     asyncio.run(go())
+
+
+def test_led_status_in_state_and_led_tap_controls_hub(tmp_path):
+    async def go():
+        led_state = {"connected": True, "powerOn": True, "brightness": 8, "name": "YSTL", "nowPlaying": "Coding", "preview": "/gifs/10_mode_coding.gif"}
+        calls = []
+
+        async def led_ctrl(action, msg):
+            calls.append((action, msg.get("delta")))
+            if action == "toggle_power":
+                led_state["powerOn"] = not led_state["powerOn"]
+            elif action == "brightness":
+                led_state["brightness"] = max(1, min(15, led_state["brightness"] + int(msg.get("delta") or 0)))
+
+        desk = D.DeskOS(
+            tmp_path / "desk.json",
+            "Test Mac",
+            feed_fn=lambda: {"hub": "Test Mac"},
+            led_status_fn=lambda: dict(led_state),
+            led_ctrl_fn=led_ctrl,
+        )
+        d = join(desk, "Galaxy A17")
+        ws = FakeWS()
+        await desk.connect(d, ws)
+        assert ws.last("state")["led"]["nowPlaying"] == "Coding"
+        assert ws.last("state")["led"]["powerOn"] is True
+
+        await desk.handle_tap(d, {"type": "tap", "kind": "led", "action": "toggle_power"})
+        assert ws.last("state")["led"]["powerOn"] is False
+
+        await desk.handle_tap(d, {"type": "tap", "kind": "led", "action": "brightness", "delta": 2})
+        assert ws.last("state")["led"]["brightness"] == 10
+        assert calls == [("toggle_power", None), ("brightness", 2)]
+
+    asyncio.run(go())

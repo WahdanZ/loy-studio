@@ -503,6 +503,10 @@ class ControllerState:
         try:
             loop = asyncio.get_running_loop()
             loop.create_task(self.broadcast(event, data))
+            if event == "status_update":
+                desk = _DESK_REF.get("desk")
+                if desk is not None and desk.conns:
+                    loop.create_task(desk.broadcast_state())
         except RuntimeError:
             pass
 
@@ -4362,6 +4366,43 @@ async def _desk_led_power(on: bool) -> None:
     state.broadcast_soon("status_update", state.status_dict())
 
 
+def desk_led_status() -> Dict[str, Any]:
+    """Live LED panel snapshot included in Desk OS state messages for connected phones."""
+    connected = bool(state.transport and state.transport.is_connected)
+    np = state.now_playing if isinstance(state.now_playing, dict) else {}
+    return {
+        "connected": connected,
+        "powerOn": bool(state.power_on),
+        "brightness": int(state.brightness),
+        "name": str(state.device_name or ""),
+        "nowPlaying": str(np.get("title") or ""),
+        "preview": str(np.get("preview_url") or ""),
+    }
+
+
+async def desk_led_control(action: str, msg: Dict[str, Any]) -> None:
+    """Allow connected Desk OS phones to toggle power or adjust brightness on the Mac's LED panel."""
+    if not state.transport or not state.transport.is_connected:
+        return
+    if action == "toggle_power":
+        await _desk_led_power(not state.power_on)
+    elif action == "power":
+        await _desk_led_power(bool(msg.get("on", True)))
+    elif action == "brightness":
+        if "level" in msg and isinstance(msg.get("level"), (int, float)):
+            level = max(1, min(15, int(msg["level"])))
+        else:
+            delta = int(msg.get("delta") or 0)
+            level = max(1, min(15, int(state.brightness) + delta))
+        async with state.lock:
+            t = state.transport
+            if not t or not t.is_connected:
+                return
+            await t.send_frame(cmd_set_brightness(level, sno=t.next_sno()))
+            state.brightness = level
+        state.broadcast_soon("status_update", state.status_dict())
+
+
 async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
     """The LED panel follows the desk scene: the scene's mode GIF, screen off at Night."""
     if not state.transport or not state.transport.is_connected:
@@ -4658,7 +4699,8 @@ def create_app() -> web.Application:
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
     app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene,
-                           signals_fn=desk_signals, led_alert=desk_led_alert)
+                           signals_fn=desk_signals, led_alert=desk_led_alert,
+                           led_status_fn=desk_led_status, led_ctrl_fn=desk_led_control)
     _DESK_REF["desk"] = app[DESK_KEY]
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)

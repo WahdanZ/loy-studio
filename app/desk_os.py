@@ -83,6 +83,8 @@ class DeskOS:
         clock: Callable[[], float] = time.time,
         signals_fn: Optional[Callable[[], Dict[str, Any]]] = None,
         led_alert: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
+        led_status_fn: Optional[Callable[[], Dict[str, Any]]] = None,
+        led_ctrl_fn: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None,
     ) -> None:
         self.store_path = store_path
         self.hub_name = hub_name
@@ -94,6 +96,8 @@ class DeskOS:
         self.clock = clock
         self.signals_fn = signals_fn
         self.led_alert = led_alert
+        self.led_status_fn = led_status_fn
+        self.led_ctrl_fn = led_ctrl_fn
 
         # Rules (phase 2)
         self.rules_settings: Dict[str, Any] = clean_settings(None)
@@ -352,6 +356,11 @@ class DeskOS:
         }
         if display is not None:
             msg["you"] = {"id": display["id"], "name": display["name"], "role": self.role_of(display)}
+        if self.led_status_fn is not None:
+            try:
+                msg["led"] = self.led_status_fn()
+            except Exception:
+                pass
         return msg
 
     def items_for(self, display: Dict[str, Any], scene: Optional[str]) -> List[Dict[str, Any]]:
@@ -663,6 +672,14 @@ class DeskOS:
             action = str(msg.get("action"))
             if action in MEDIA_ACTIONS:
                 self.last_action = f"{who}: " + await asyncio.to_thread(self.media_runner, action)
+        elif kind == "led":
+            action = str(msg.get("action") or "")
+            if action in ("toggle_power", "power", "brightness") and self.led_ctrl_fn is not None:
+                try:
+                    await self.led_ctrl_fn(action, msg)
+                except Exception:
+                    log.exception("LED tap failed")
+                await self.broadcast_state()
 
     async def _feed_loop(self) -> None:
         while self._running:

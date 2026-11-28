@@ -92,6 +92,7 @@ class DeskController(private val app: Context) {
                 _hubDesk.value = null
                 _hubItems.value = null
                 _adminState.value = null
+                hub.led.setHubLed(null, null, null)
                 if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
             }
         })
@@ -405,6 +406,11 @@ class DeskController(private val app: Context) {
         if (d.buzz && (ids - seenAlerts).isNotEmpty()) buzz()
         seenAlerts = ids
         hub.phone.set(d.mode)
+        hub.led.setHubLed(
+            status = d.led,
+            onTogglePower = { hubClient.tap("led") { put("action", "toggle_power") } },
+            onBrightness = { delta -> hubClient.tap("led") { put("action", "brightness").put("delta", delta) } },
+        )
         // The hub runs the focus timer; the phone only shows it.
         pomodoroJob?.cancel()
         _pomodoro.value = d.timer

@@ -6,11 +6,11 @@
   "use strict";
 
   const LED_QUICK = [
-    { label: "💻 Coding", gif: "10_mode_coding.gif" },
-    { label: "🔴 On Air", gif: "11_mode_on_air_meeting.gif" },
-    { label: "🎯 Focus", gif: "09_mode_deep_focus.gif" },
-    { label: "☕ Break", gif: "13_mode_coffee_break.gif" },
-    { label: "🚪 Away", gif: "17_mode_away_brb.gif" },
+    { label: "💻 Coding", gif: "10_mode_coding.gif", scene: "coding" },
+    { label: "🔴 On Air", gif: "11_mode_on_air_meeting.gif", scene: "meeting" },
+    { label: "🎯 Focus", gif: "09_mode_deep_focus.gif", scene: "focus" },
+    { label: "☕ Break", gif: "13_mode_coffee_break.gif", scene: "break" },
+    { label: "🚪 Away", gif: "17_mode_away_brb.gif", scene: "away" },
     { label: "⛔ DND", gif: "12_mode_do_not_disturb.gif" },
     { label: "🚀 Ship It", gif: "27_mode_ship_it.gif" },
     { label: "🕒 Clock", api: "/api/hw_text_clock", body: {} },
@@ -61,6 +61,7 @@
   let deckDraft = null;
   let card = null;
   let activeTab = "displays"; // displays | layouts | rules | deck
+  let linked = true; // when true, LED mode chips sync both LED and phone together
   let editDisplay = null;
   let editScene = null;
   let dragging = null;
@@ -124,6 +125,14 @@
 
   async function ledSend(item) {
     try {
+      if (linked && item.scene) {
+        state = await call("/api/desk/admin/scene", "POST", { scene: item.scene });
+        const st = await call("/api/status").catch(() => null);
+        if (st) ledState = st;
+        render();
+        say(`${item.label} on LED + displays`);
+        return;
+      }
       const path = item.gif ? "/api/gif_pack/send" : item.api;
       const body = item.gif ? { file: item.gif } : (item.body || {});
       await call(path, "POST", body);
@@ -180,6 +189,7 @@
     const t = s.timer;
     const running = t.phase !== "idle";
     const left = running ? Math.max(0, Math.round((t.endsAt - Date.now()) / 60000)) : 0;
+    const sleeping = s.scene === "night";
     return h("div", { class: "desk-bar" },
       ...s.scenes.map((sc) => h("button", {
         class: `btn sm${s.scene === sc.id ? " primary" : ""}`,
@@ -189,7 +199,17 @@
       h("button", {
         class: `btn sm${running ? " primary" : ""}`,
         onclick: () => post("/api/desk/admin/timer", { action: running ? "stop" : "start" }, running ? "Timer stopped" : "Focus started"),
-      }, running ? `⏹ ${t.phase === "focus" ? "Focus" : "Break"} ${left}m` : `▶ Focus ${t.focusMin}m`));
+      }, running ? `⏹ ${t.phase === "focus" ? "Focus" : "Break"} ${left}m` : `▶ Focus ${t.focusMin}m`),
+      h("button", {
+        class: `btn sm${sleeping ? " primary" : ""}`,
+        onclick: () => post("/api/desk/admin/scene", { scene: sleeping ? "coding" : "night" }, sleeping ? "Desk awake" : "Desk sleeping (LED off)"),
+      }, sleeping ? "☀️ Wake desk" : "🌙 Sleep desk"),
+      h("button", {
+        class: `desk-chip${linked ? " on" : ""}`,
+        style: "margin-left:auto;",
+        title: "When linked, mode taps update both the LED panel and phone together",
+        onclick: () => { linked = !linked; render(); say(linked ? "Displays linked" : "LED independent"); },
+      }, linked ? "🔗 Displays linked" : "🔓 LED independent"));
   }
 
   function joinBlock(j) {
