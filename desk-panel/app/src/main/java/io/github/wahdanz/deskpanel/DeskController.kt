@@ -18,7 +18,9 @@ import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
 import io.github.wahdanz.deskpanel.displays.DisplayHub
 import io.github.wahdanz.deskpanel.hub.HubClient
+import io.github.wahdanz.deskpanel.hub.DeskGrid
 import io.github.wahdanz.deskpanel.hub.HubDesk
+import io.github.wahdanz.deskpanel.hub.LayoutItem
 import io.github.wahdanz.deskpanel.data.MacFeedJson
 import io.github.wahdanz.deskpanel.logic.CalEvent
 import io.github.wahdanz.deskpanel.logic.DashLogic
@@ -76,9 +78,14 @@ class DeskController(private val app: Application) : HubBridge {
         }
         override fun onHubGone() {
             _hubDesk.value = null
+            _hubItems.value = null
             if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
         }
     })
+
+    /** The Mac's grid for this phone in the current scene (phase 3); null = use the phone's own pages. */
+    private val _hubItems = MutableStateFlow<List<LayoutItem>?>(null)
+    val hubItems: StateFlow<List<LayoutItem>?> = _hubItems
 
     private val _hubDesk = MutableStateFlow<HubDesk?>(null)
     /** The desk state from the hub; null when not connected. */
@@ -322,6 +329,7 @@ class DeskController(private val app: Application) : HubBridge {
         val a = j.optJSONArray("cards")
         val cards = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.filter { it in DisplayApiServer.CARD_IDS }.toSet()
         onLayout(cards, MacFeedJson.parseDeck(j.optJSONArray("deck")))
+        _hubItems.value = if (j.has("items")) DeskGrid.parse(j.optJSONArray("items")) else null
         val scene = if (j.isNull("scene")) null else j.optString("scene")
         if (scene != lastHubScene) {
             lastHubScene = scene

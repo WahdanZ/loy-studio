@@ -41,12 +41,22 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
+import io.github.wahdanz.deskpanel.hub.DeskGrid
+import io.github.wahdanz.deskpanel.hub.LayoutItem
+import androidx.compose.foundation.layout.size
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
 @Composable
-fun DashboardScreen(ctl: DeskController, actions: DashActions, page: DeskPage, enabled: Set<String>, onOpenApps: () -> Unit) {
+fun DashboardScreen(
+    ctl: DeskController,
+    actions: DashActions,
+    page: DeskPage,
+    enabled: Set<String>,
+    onOpenApps: () -> Unit,
+    gridItems: List<LayoutItem>? = null,
+) {
     val now by ctl.now.collectAsState()
     val settings by ctl.settings.collectAsState()
     val meeting by ctl.meeting.collectAsState()
@@ -131,7 +141,9 @@ fun DashboardScreen(ctl: DeskController, actions: DashActions, page: DeskPage, e
             val side = cards.filter { it.area == CardArea.SIDE }
             val bottom = cards.filter { it.area == CardArea.BOTTOM }
 
-            if (page != DeskPage.HOME) {
+            if (gridItems != null) {
+                GridPage(gridItems, state, actions)
+            } else if (page != DeskPage.HOME) {
                 PanelsPage(page, cards, state, actions, landscape)
             } else if (landscape) {
                 Column(Modifier.fillMaxSize()) {
@@ -228,5 +240,47 @@ private fun Panel(card: DashCard, state: DashState, actions: DashActions) {
     ) {
         card.title?.let { Text(it, color = Desk.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp)) }
         card.content(state, actions)
+    }
+}
+
+/** The Mac's layout for this phone (phase 3): cards packed on a 4-column grid that fills the screen. */
+@Composable
+private fun GridPage(items: List<LayoutItem>, state: DashState, actions: DashActions) {
+    val byId = DashCards.all.associateBy { it.id }
+    val placed = DeskGrid.place(items.filter { it.card in byId })
+    if (placed.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Nothing on this screen yet. Add cards in LOY Studio on the Mac.", color = Desk.dim)
+        }
+        return
+    }
+    val rows = DeskGrid.rows(placed)
+    val gap = 12.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val unitW = (maxWidth - gap * (DeskGrid.COLS - 1)) / DeskGrid.COLS
+        val unitH = (maxHeight - gap * (rows - 1)) / rows
+        for (p in placed) {
+            val w = unitW * p.w + gap * (p.w - 1)
+            val h = unitH * p.h + gap * (p.h - 1)
+            val card = byId.getValue(p.item.card)
+            val bare = card.id in setOf("clock", "mode", "controls", "meeting", "weather")
+            val cellState = state.copy(clockSize = minOf(h.value * 0.5f, w.value * 0.26f).coerceIn(28f, 190f), cellHeight = h.value)
+            Box(
+                Modifier
+                    .offset(x = (unitW + gap) * p.x, y = (unitH + gap) * p.y)
+                    .size(w, h)
+                    .then(
+                        if (bare) Modifier
+                        else Modifier.clip(RoundedCornerShape(18.dp)).background(Desk.card)
+                            .border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(if (cellState.compact) 10.dp else 14.dp),
+                    ),
+                contentAlignment = if (bare || cellState.compact) Alignment.CenterStart else Alignment.TopStart,
+            ) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (!bare && !cellState.compact) card.title?.let { Text(it, color = Desk.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp)) }
+                    card.content(cellState, actions)
+                }
+            }
+        }
     }
 }

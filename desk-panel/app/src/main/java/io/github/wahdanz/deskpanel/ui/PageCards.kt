@@ -116,7 +116,8 @@ fun PhoneMusicCard(s: DashState, a: DashActions) {
         Text("Nothing playing", color = Desk.dim, fontSize = 18.sp)
         return
     }
-    TrackView(t.title, t.artist, t.app, t.playing) { a.phoneMusic(it) }
+    if (s.compact) CompactTrack(t.title, t.artist, t.playing) { a.phoneMusic(it) }
+    else TrackView(t.title, t.artist, t.app, t.playing) { a.phoneMusic(it) }
 }
 
 // --- Mac page ------------------------------------------------------------------------------------
@@ -137,6 +138,14 @@ fun MacStatsCard(s: DashState) {
     }
     val st = feed!!.stats ?: run {
         Text(feed.hub, color = Desk.muted)
+        return
+    }
+    if (s.compact) {
+        Text(
+            listOfNotNull("CPU ${st.cpu}%", "RAM ${st.ram}%", st.battery?.let { "Battery $it%" + if (st.charging == true) " ⚡" else "" })
+                .joinToString("  ·  "),
+            color = Desk.clock, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+        )
         return
     }
     Text(feed.hub, color = Desk.dim, fontSize = 13.sp)
@@ -178,7 +187,21 @@ fun MacMusicCard(s: DashState, a: DashActions) {
         DeskButton("⏯", onClick = { a.macMedia("playpause") })
         return
     }
-    TrackView(m.title, m.artist, m.app, m.playing) { a.macMedia(it) }
+    if (s.compact) CompactTrack(m.title, m.artist, m.playing) { a.macMedia(it) }
+    else TrackView(m.title, m.artist, m.app, m.playing) { a.macMedia(it) }
+}
+
+/** One row: title and artist, then play/pause and next. For short cells on the hub grid. */
+@Composable
+private fun CompactTrack(title: String, artist: String, playing: Boolean, onAction: (String) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Desk.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (artist.isNotBlank()) Text(artist, color = Desk.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DeskButton(if (playing) "⏸" else "▶", small = true, onClick = { onAction("playpause") })
+        DeskButton("⏭", small = true, onClick = { onAction("next") })
+    }
 }
 
 @Composable

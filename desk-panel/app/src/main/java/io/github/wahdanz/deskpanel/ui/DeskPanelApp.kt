@@ -29,7 +29,12 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val link by ctl.hubClient.link.collectAsState()
     val paired = link !is io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired
     val enabled = layout ?: (DeskController.LOCAL_CARDS + if (paired || server.clients.isNotEmpty()) DeskController.MAC_CARDS else emptySet())
-    val pages = DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
+    val hubItems by ctl.hubItems.collectAsState()
+    val hubDesk by ctl.hubDesk.collectAsState()
+    // With the Mac, its grid is the whole dashboard (one page, then Apps). Without, the phone's own pages.
+    val grid = hubItems?.takeIf { hubDesk != null }
+    val pages = if (grid != null) listOf(DeskPage.HOME)
+    else DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
     val pagesNow by rememberUpdatedState(pages)
 
     val pager = rememberPagerState(pageCount = { pagesNow.size + 1 })
@@ -97,7 +102,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         HorizontalPager(pager, beyondViewportPageCount = 1) { index ->
             val page = pages.getOrNull(index)
             if (page != null) {
-                DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } })
+                DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
             } else {
                 AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
             }

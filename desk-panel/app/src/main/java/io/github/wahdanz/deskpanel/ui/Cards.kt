@@ -69,7 +69,11 @@ data class DashState(
     val phoneMode: DeskMode?,
     val displays: List<Pair<Display, DisplayStatus>>,
     val clockSize: Float,
-)
+    /** Height of the card's cell in dp on the hub grid; 0 = not on a grid. Short cells get compact cards. */
+    val cellHeight: Float = 0f,
+) {
+    val compact: Boolean get() = cellHeight in 1f..150f
+}
 
 /** What a card can do. */
 class DashActions(
@@ -114,7 +118,7 @@ class DashCard(
 object DashCards {
     val all: List<DashCard> = listOf(
         DashCard("clock", DeskPage.HOME, CardArea.MAIN) { s, _ -> ClockCard(s) },
-        DashCard("mode", DeskPage.HOME, CardArea.MAIN) { s, _ -> ModeBanner(s.phoneMode) },
+        DashCard("mode", DeskPage.HOME, CardArea.MAIN) { s, _ -> s.hubDesk?.let { HubSceneBanner(it) } ?: ModeBanner(s.phoneMode) },
         DashCard("meeting", DeskPage.HOME, CardArea.MAIN) { s, a -> MeetingLine(s, a) },
         DashCard("weather", DeskPage.HOME, CardArea.MAIN) { s, a -> WeatherLine(s, a) },
         DashCard("displays", DeskPage.HOME, CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
@@ -294,6 +298,27 @@ private fun DisplayRow(d: Display, st: DisplayStatus, a: DashActions) {
             Spacer(Modifier.width(8.dp))
             DeskButton("Open LOY Studio", onClick = a.openLoyStudio, small = true)
         }
+    }
+}
+
+/** Connected to LOY Studio: the desk's scene (Away and Night have no mode) and why it is on. */
+@Composable
+private fun HubSceneBanner(desk: HubDesk) {
+    val scene = desk.scenes.firstOrNull { it.id == desk.scene } ?: return
+    val c = Color(scene.color)
+    Column(Modifier.padding(top = 18.dp)) {
+        Text(
+            scene.label,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            color = c,
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(c.copy(alpha = 0.16f))
+                .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+        )
+        desk.autoReason?.let { Text("Automatic: $it", color = Desk.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
     }
 }
 

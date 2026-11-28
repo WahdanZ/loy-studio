@@ -52,6 +52,9 @@ calendar, which sends only "meeting until X", never the title), a call, nobody a
 hours. The dashboard says why ("Automatic: Standup in the Mac calendar"), and an amber banner
 shows when a Claude Code session needs you.
 
+**What the phone shows comes from the Mac**: in LOY Studio › Device › Desk › **Layouts**, drag,
+resize, add and remove cards for this phone, per scene. The phone redraws as you edit.
+
 ## Build
 
 ```bash
