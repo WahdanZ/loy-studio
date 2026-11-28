@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Weather (Open-Meteo) and Desk OS hub link over local Wi-Fi. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A short buzz when the desk raises an alert ("Claude Code needs you", "Meeting soon"). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <queries>
+        <!-- The app drawer lists every launchable app. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application>
+        <activity
+            android:name="io.github.wahdanz.deskpanel.DeskActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_desk"
+            android:label="@string/desk_app_name"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:stateNotNeeded="true"
+            android:theme="@style/Theme.DeskPanel"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Home app: choose LOY Desk as the default home screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Own launcher icon so LOY Desk can be opened directly without switching the home app. -->
+        <activity-alias
+            android:name="io.github.wahdanz.deskpanel.DeskLauncher"
+            android:exported="true"
+            android:icon="@mipmap/ic_desk"
+            android:label="@string/desk_app_name"
+            android:targetActivity="io.github.wahdanz.deskpanel.DeskActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

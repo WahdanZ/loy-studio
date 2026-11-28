@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LOY Desk talks to the Mac Desk OS hub over http:// and ws:// on the local Wi-Fi.
+     Weather (Open-Meteo) uses HTTPS, and Capacitor serves its WebView from https://localhost. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

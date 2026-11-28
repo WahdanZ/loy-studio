@@ -28,8 +28,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** The home screen. Chosen as the home app, it is what the phone shows after Home. */
-class MainActivity : ComponentActivity() {
-    private val ctl get() = (application as DeskApp).controller
+class DeskActivity : ComponentActivity() {
+    private val ctl get() = Desk.controller(this)
     private var charging = false
 
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

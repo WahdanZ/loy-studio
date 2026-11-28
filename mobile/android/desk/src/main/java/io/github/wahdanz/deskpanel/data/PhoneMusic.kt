@@ -9,15 +9,8 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.service.notification.NotificationListenerService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-
-/**
- * Android only shares "what is playing" with apps that have Notification access. Desk Panel
- * never reads notifications: this service exists so the user can allow music info.
- */
-class MediaAccessService : NotificationListenerService()
 
 data class PhoneTrack(val app: String, val title: String, val artist: String, val playing: Boolean)
 
@@ -26,7 +19,7 @@ class PhoneMusic(private val context: Context) {
     private val _track = MutableStateFlow<PhoneTrack?>(null)
     val track: StateFlow<PhoneTrack?> = _track
 
-    private val component = ComponentName(context, MediaAccessService::class.java)
+    private val component = ComponentName(context, "io.github.wahdanz.loystudio.display.LoyNotificationListener")
     private val msm = context.getSystemService(MediaSessionManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var controller: MediaController? = null

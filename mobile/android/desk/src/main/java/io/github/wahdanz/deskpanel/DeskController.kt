@@ -60,7 +60,7 @@ data class PendingAdd(val url: String, val code: String, val name: String)
  * The app's brain, alive as long as the process: clock ticks, calendar, weather, displays, the
  * Mac hub link and the Wi-Fi Display API. The UI only reads its flows and calls its functions.
  */
-class DeskController(private val app: Application) : HubBridge {
+class DeskController(private val app: android.content.Context) : HubBridge {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val prefs = Prefs(app)
     private val weatherRepo = WeatherRepo()
@@ -68,21 +68,31 @@ class DeskController(private val app: Application) : HubBridge {
     val appsRepo = AppsRepo(app)
     val music = PhoneMusic(app)
     val hub = DisplayHub(app, prefs, scope)
-    val server = DisplayApiServer(prefs, hub.phone, BuildConfig.VERSION_NAME, this)
+    private val appVersion: String = try {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+    } catch (_: Exception) {
+        ""
+    }
+    val server = DisplayApiServer(prefs, hub.phone, appVersion, this)
 
     /** The live link to LOY Studio on the Mac (Desk OS hub). */
-    val hubClient: HubClient = HubClient(prefs, scope, object : HubClient.Listener {
-        override fun onHubState(state: JSONObject) = applyHubState(HubDesk.parse(state))
-        override fun onHubLayout(layout: JSONObject) = applyHubLayout(layout)
-        override fun onHubFeed(feed: JSONObject) {
-            _macFeed.value = MacFeedJson.parse(feed, System.currentTimeMillis())
-        }
-        override fun onHubGone() {
-            _hubDesk.value = null
-            _hubItems.value = null
-            if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
-        }
-    })
+    lateinit var hubClient: HubClient
+        private set
+
+    init {
+        hubClient = HubClient(prefs, scope, object : HubClient.Listener {
+            override fun onHubState(state: JSONObject) = applyHubState(HubDesk.parse(state))
+            override fun onHubLayout(layout: JSONObject) = applyHubLayout(layout)
+            override fun onHubFeed(feed: JSONObject) {
+                _macFeed.value = MacFeedJson.parse(feed, System.currentTimeMillis())
+            }
+            override fun onHubGone() {
+                _hubDesk.value = null
+                _hubItems.value = null
+                if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
+            }
+        })
+    }
 
     /** The Mac's grid for this phone in the current scene (phase 3); null = use the phone's own pages. */
     private val _hubItems = MutableStateFlow<List<LayoutItem>?>(null)
