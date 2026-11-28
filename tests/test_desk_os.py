@@ -196,3 +196,14 @@ def test_websocket_round_trip(server_mod):
             assert (await r.json())["scene"] == "night"
             await ws.close()
     asyncio.run(go())
+
+
+def test_weather_shared_in_state_msg(tmp_path):
+    from app.desk_os import DeskOS
+    desk = DeskOS(
+        tmp_path / "desk.json",
+        "Mac",
+        weather_fn=lambda: {"city": "Berlin", "tempC": 0, "code": 3, "isDay": True},
+    )
+    st = desk.state_msg()
+    assert st["weather"] == {"city": "Berlin", "tempC": 0, "code": 3, "isDay": True}

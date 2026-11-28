@@ -333,7 +333,7 @@ class DeskController(private val app: Context) {
     }
 
     fun loadWeather() {
-        val city = settings.value.city
+        val city = settings.value.city.ifBlank { _hubDesk.value?.weather?.city.orEmpty() }
         if (city.isBlank()) {
             _weather.value = WeatherState.Off
             return
@@ -414,6 +414,15 @@ class DeskController(private val app: Context) {
         // The hub runs the focus timer; the phone only shows it.
         pomodoroJob?.cancel()
         _pomodoro.value = d.timer
+        // If no local city is set on the phone, inherit weather (or city) from the Mac hub.
+        if (settings.value.city.isBlank() && d.weather != null) {
+            val w = d.weather
+            if (w.tempC != null && w.code != null) {
+                _weather.value = WeatherState.Ok(Weather(w.city, w.tempC, DashLogic.wmoKind(w.code, w.isDay)))
+            } else if (_weather.value !is WeatherState.Ok) {
+                loadWeather()
+            }
+        }
     }
 
     private fun applyHubLayout(j: JSONObject) {

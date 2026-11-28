@@ -23,6 +23,8 @@ data class HubDesk(
     val you: HubYou? = null,
     /** Live status of the LED panel connected to the Mac hub (if any). */
     val led: LedStatus? = null,
+    /** Weather shared from the Mac hub (cached reading or configured city). */
+    val weather: HubWeather? = null,
 ) {
     companion object {
         fun parse(j: JSONObject): HubDesk {
@@ -71,6 +73,15 @@ data class HubDesk(
                         nowPlayingGif = prev?.substringAfterLast('/')?.takeIf { it.endsWith(".gif") },
                     )
                 },
+                weather = j.optJSONObject("weather")?.let { w ->
+                    val city = if (w.isNull("city")) "" else w.optString("city").trim()
+                    if (city.isBlank()) null else HubWeather(
+                        city = city,
+                        tempC = if (w.has("tempC") && !w.isNull("tempC")) w.optInt("tempC") else null,
+                        code = if (w.has("code") && !w.isNull("code")) w.optInt("code") else null,
+                        isDay = w.optBoolean("isDay", true),
+                    )
+                },
             )
         }
 
@@ -89,3 +100,5 @@ data class HubMeeting(val title: String, val endsAt: Long, val source: String)
 data class HubAlert(val id: String, val text: String)
 
 data class HubYou(val id: String, val name: String, val role: String)
+
+data class HubWeather(val city: String, val tempC: Int? = null, val code: Int? = null, val isDay: Boolean = true)

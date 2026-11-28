@@ -4380,6 +4380,22 @@ def desk_led_status() -> Dict[str, Any]:
     }
 
 
+def desk_weather() -> Optional[Dict[str, Any]]:
+    """Share the Mac's cached weather (or configured city) with connected Desk OS phones."""
+    wx = state.weather_cache if isinstance(state.weather_cache, dict) else None
+    if wx and wx.get("city"):
+        return {
+            "city": str(wx["city"]),
+            "tempC": int(wx["temp_c"]) if wx.get("temp_c") is not None else None,
+            "code": int(wx["weather_code"]) if wx.get("weather_code") is not None else None,
+            "isDay": bool(wx.get("is_day", True)),
+        }
+    city = str(_load_smart_config().get("weather_city") or "").strip()
+    if city:
+        return {"city": city}
+    return None
+
+
 async def desk_led_control(action: str, msg: Dict[str, Any]) -> None:
     """Allow connected Desk OS phones to toggle power or adjust brightness on the Mac's LED panel."""
     if not state.transport or not state.transport.is_connected:
@@ -4700,7 +4716,8 @@ def create_app() -> web.Application:
     app.on_cleanup.append(_stop_bg_tasks)
     app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene,
                            signals_fn=desk_signals, led_alert=desk_led_alert,
-                           led_status_fn=desk_led_status, led_ctrl_fn=desk_led_control)
+                           led_status_fn=desk_led_status, led_ctrl_fn=desk_led_control,
+                           weather_fn=desk_weather)
     _DESK_REF["desk"] = app[DESK_KEY]
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)

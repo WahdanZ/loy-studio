@@ -85,6 +85,7 @@ class DeskOS:
         led_alert: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
         led_status_fn: Optional[Callable[[], Dict[str, Any]]] = None,
         led_ctrl_fn: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None,
+        weather_fn: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
     ) -> None:
         self.store_path = store_path
         self.hub_name = hub_name
@@ -98,6 +99,7 @@ class DeskOS:
         self.led_alert = led_alert
         self.led_status_fn = led_status_fn
         self.led_ctrl_fn = led_ctrl_fn
+        self.weather_fn = weather_fn
 
         # Rules (phase 2)
         self.rules_settings: Dict[str, Any] = clean_settings(None)
@@ -359,6 +361,13 @@ class DeskOS:
         if self.led_status_fn is not None:
             try:
                 msg["led"] = self.led_status_fn()
+            except Exception:
+                pass
+        if self.weather_fn is not None:
+            try:
+                wx = self.weather_fn()
+                if wx:
+                    msg["weather"] = wx
             except Exception:
                 pass
         return msg
