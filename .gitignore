@@ -17,6 +17,7 @@ app/.loy_server.pid
 app/loy_server.log
 app/work_schedule.json
 app/.display_state.json
+app/desk_os.json
 app/user_gifs/
 app/update.log
 app/*.corrupt-*
