@@ -94,7 +94,7 @@
         h("h2", {}, "Desk"),
         h("span", { class: "muted", style: "font-size:12px;" }, scene ? `Now: ${scene.label}${s.auto ? ` (automatic: ${s.auto.reason})` : ""}` : "No scene")),
       h("p", { class: "muted", style: "font-size:12.5px;" },
-        "One desk, many screens. A scene sets the LED panel and every display at once. Phones join with Desk Panel; any other screen opens the link below in a browser."),
+        "One desk, many screens. A scene sets the LED panel and every display at once. Phones join with LOY Desk; any other screen opens the link below in a browser."),
       sceneRow(s),
       timerRow(s),
       ...s.joins.map(joinBlock),
@@ -295,7 +295,7 @@
       h("div", { style: "padding:6px 0;" }, "💡 LED panel ", h("span", { class: "muted", style: "font-size:12px;" }, "follows the scene over Bluetooth")),
       ...rows,
       h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" },
-        "Add a screen: open ", link, " in its browser. A phone with Desk Panel finds this Mac by itself (Settings › LOY Studio on the Mac). Then allow it here."));
+        "Add a screen: open ", link, " in its browser. A phone with LOY Desk finds this Mac by itself (Settings › LOY Studio on the Mac). Then allow it here."));
   }
 
   function deckEditor(s) {

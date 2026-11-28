@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Weather uses HTTPS. Plain HTTP is allowed only because other displays on the same Wi-Fi are
-     reached by their local IP address (Wi-Fi Display API, docs/display-api.md). -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
-</network-security-config>

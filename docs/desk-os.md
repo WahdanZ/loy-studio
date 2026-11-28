@@ -6,10 +6,12 @@ Replaces the "phone app with a Mac feed" model of Desk Panel v1.
 ## Goal
 
 The desk is one connected system. LOY Studio on the Mac is the **hub**. Every screen is a
-**display**: the LOY LED panel, phones with Desk Panel, any browser (old tablet, laptop, TV), and
-the Mac itself. One **desk state** lives on the hub; every display shows it, and any display can
-change it. **Scenes** set every display at once, **rules** switch scenes by themselves, and
-**alerts** go only to the screens that should get them.
+**display**: the LOY LED panel, phones running the LOY Studio app's **LOY Desk** part, any browser
+(old tablet, laptop, TV), and the Mac itself. One **desk state** lives on the hub; every display
+shows it, and any display can change it. **Scenes** set every display at once, **rules** switch
+scenes by themselves, and **alerts** go only to the screens that should get them.
+When an Android phone holds the Bluetooth link to the LED panel, LOY Desk drives it in-process
+through `DisplayHub` inside the same LOY Studio app.
 
 ## Decisions
 
@@ -75,14 +77,14 @@ are Mac-only (`/api/desk/*` admin routes stay loopback-only).
 
 1. Open LOY Studio on the Mac › **Device** › **Desk**. It shows a link like
    `http://192.168.1.10:18420/display`.
-2. **A phone:** Desk Panel › Settings › **LOY Studio on the Mac** › type the Mac's address ›
+2. **A phone:** LOY Desk › Settings › **LOY Studio on the Mac** › type the Mac's address ›
    **Connect**. **Any other screen:** open the link in its browser › **Join the desk**.
 3. On the Mac, the request appears with a code. Check it matches the screen, tap **Allow**.
 4. Tap a scene anywhere (Mac, phone, browser): every display and the LED panel follow. The focus
    timer runs on the Mac and counts down on every screen.
 
 Code: `app/desk_os.py` (hub), `app/static/desk.js` (Desk card), `app/static/display.*` (browser
-display), `desk-panel/…/hub/HubClient.kt` (phone link). Tests: `tests/test_desk_os.py`.
+display), `mobile/android/desk/…/hub/HubClient.kt` (phone link). Tests: `tests/test_desk_os.py`.
 While connected, the phone's own calendar feeds the hub's Meeting rule instead of switching the
 phone alone.
 
