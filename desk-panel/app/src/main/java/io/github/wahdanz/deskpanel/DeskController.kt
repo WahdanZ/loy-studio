@@ -88,6 +88,8 @@ class DeskController(private val app: Application) : HubBridge {
     private val _pageJump = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val pageJump: SharedFlow<String> = _pageJump
     private var lastHubScene: String? = "-"
+    /** Last meeting signal sent to the hub ("" = none running), so it is sent only on change. */
+    private var sentMeeting: String? = null
 
     val settings get() = prefs.settings
 
@@ -216,6 +218,7 @@ class DeskController(private val app: Application) : HubBridge {
 
         val m = DashLogic.pickMeeting(_events.value, nowMs)
         _meeting.value = m
+        sendMeetingSignal(m, s.autoOnAir)
         // Auto ON AIR: once per meeting, so a mode the user picks during the meeting sticks.
         // With the hub connected, the hub owns the scene (its rules come in phase 2).
         if (hubClient.connected) return
@@ -287,8 +290,28 @@ class DeskController(private val app: Application) : HubBridge {
 
     // --- Desk OS hub ----------------------------------------------------------------------------
 
+    /**
+     * Tell the hub that this phone's calendar has a meeting running, and until when. Never the
+     * title: the hub's Meeting rule only needs to know that there is one.
+     */
+    private fun sendMeetingSignal(m: Meeting, enabled: Boolean) {
+        if (!hubClient.connected) {
+            sentMeeting = null
+            return
+        }
+        val endsAt = (m as? Meeting.Now)?.event?.end?.takeIf { enabled }
+        val key = endsAt?.toString() ?: ""
+        if (key == sentMeeting) return
+        if (hubClient.signal("meeting") { put("active", endsAt != null).put("endsAt", endsAt ?: 0) }) sentMeeting = key
+    }
+
     private fun applyHubState(d: HubDesk) {
+        val first = _hubDesk.value == null
         _hubDesk.value = d
+        if (first) {
+            sentMeeting = null
+            sendMeetingSignal(_meeting.value, settings.value.autoOnAir)
+        }
         hub.phone.set(d.mode)
         // The hub runs the focus timer; the phone only shows it.
         pomodoroJob?.cancel()

@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -149,6 +150,27 @@ fun DashboardScreen(ctl: DeskController, actions: DashActions, page: DeskPage, e
                     side.forEach { it.content(state, actions) }
                     Spacer(Modifier.height(18.dp))
                     bottom.forEach { it.content(state, actions) }
+                }
+            }
+        }
+
+        // Alerts from the hub (Claude Code needs you): on every page, until they clear.
+        hubDesk?.alerts?.takeIf { it.isNotEmpty() }?.let { alerts ->
+            Column(
+                Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (al in alerts.take(3)) {
+                    Text(
+                        "⚠ ${al.text}",
+                        color = Color(0xFFFBBF24),
+                        fontSize = 17.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x33F59E0B))
+                            .border(1.dp, Color(0x99F59E0B), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
                 }
             }
         }

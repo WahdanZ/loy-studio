@@ -195,7 +195,7 @@ fun SessionsCard(s: DashState) {
     for (x in feed.sessions) {
         val color = when (x.status) {
             "working" -> Desk.ok
-            "waiting" -> Color(0xFFF59E0B)
+            "needs_you", "waiting" -> Color(0xFFF59E0B)
             else -> Desk.off
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -205,7 +205,8 @@ fun SessionsCard(s: DashState) {
                 Text(x.project + (x.branch?.let { "  ·  $it" } ?: ""), color = Desk.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val state = when (x.status) {
                     "working" -> "Working" + (x.detail?.let { ": $it" } ?: "")
-                    "waiting" -> "Waiting for you"
+                    "needs_you" -> "Needs you" + (x.detail?.let { ": $it" } ?: "")
+                    "waiting" -> "Done, your turn"
                     else -> "Idle"
                 }
                 Text(

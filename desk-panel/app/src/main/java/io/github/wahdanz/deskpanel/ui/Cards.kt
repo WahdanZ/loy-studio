@@ -204,10 +204,18 @@ private fun InfoLine(icon: String, text: String, sub: String? = null, color: Col
 
 @Composable
 private fun MeetingLine(s: DashState, a: DashActions) {
-    if (s.calendarOff) {
+    if (s.calendarOff && s.hubDesk?.meeting == null) {
         InfoLine("📅", "Calendar is off", "tap to allow", onClick = a.allowCalendar)
         return
     }
+    // A meeting the Mac calendar knows about, when this phone's calendar has none running.
+    val hubMeeting = s.hubDesk?.meeting?.takeIf { it.source == "mac" && it.title.isNotBlank() }
+    if (s.meeting !is Meeting.Now && hubMeeting != null) {
+        val left = ((hubMeeting.endsAt - s.now) / 60_000).toInt().coerceAtLeast(0)
+        InfoLine("🔴", hubMeeting.title, "ends ${DashLogic.inMinutes(left)}", color = Desk.now)
+        return
+    }
+    if (s.calendarOff) return
     when (val m = s.meeting) {
         is Meeting.Now -> InfoLine("🔴", m.event.title, "ends ${DashLogic.inMinutes(m.minutesLeft)}", color = Desk.now)
         is Meeting.Next -> InfoLine("📅", m.event.title, DashLogic.inMinutes(m.minutesUntil))
@@ -301,6 +309,7 @@ private fun HubDisplaysCard(desk: HubDesk) {
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
         )
+        desk.autoReason?.let { Text("Automatic: $it", color = Desk.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         for (d in desk.displays) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(9.dp).clip(CircleShape).background(if (d.online != false) Desk.ok else Desk.off))

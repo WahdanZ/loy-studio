@@ -119,6 +119,12 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
         return ws?.send(JSONObject().put("type", "tap").put("kind", kind).apply(extras).toString()) == true
     }
 
+    /** Report something this phone knows (a meeting running in its calendar). False when not connected. */
+    fun signal(kind: String, extras: JSONObject.() -> Unit = {}): Boolean {
+        if (!connected) return false
+        return ws?.send(JSONObject().put("type", "signal").put("kind", kind).apply(extras).toString()) == true
+    }
+
     /**
      * Ask the hub to let this phone join. `address` is "192.168.1.10" or "192.168.1.10:18420".
      * Returns null when the request is waiting for Allow on the Mac, else a short error.

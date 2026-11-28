@@ -60,8 +60,9 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             pager.animateScrollToPage(target)
         }
     }
-    BackHandler(enabled = showSettings || pager.currentPage != 0) {
-        if (showSettings) showSettings = false else scope.launch { pager.animateScrollToPage(0) }
+    // A home screen never closes on Back: Back closes Settings, then returns to the first page.
+    BackHandler(enabled = true) {
+        if (showSettings) showSettings = false else if (pager.currentPage != 0) scope.launch { pager.animateScrollToPage(0) }
     }
 
     val dashActions = remember(ctl) {

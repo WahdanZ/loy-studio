@@ -47,6 +47,11 @@ Then tap a scene on any screen and every display follows; the phone jumps to the
 about (the Focus page for Focus). The focus timer, the Control deck and the Mac page all go
 through the Mac. With the Mac off, the phone keeps its own dashboard and reconnects by itself.
 
+The Mac's **rules** switch the scene by themselves: a meeting (Mac calendar, or this phone's
+calendar, which sends only "meeting until X", never the title), a call, nobody at the Mac, night
+hours. The dashboard says why ("Automatic: Standup in the Mac calendar"), and an amber banner
+shows when a Claude Code session needs you.
+
 ## Build
 
 ```bash

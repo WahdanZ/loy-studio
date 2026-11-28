@@ -12,6 +12,10 @@ data class HubDesk(
     val scenes: List<HubScene>,
     val timer: Pomodoro,
     val displays: List<HubDisplay>,
+    /** Why the scene is on, when a rule set it ("Standup in the Mac calendar"). */
+    val autoReason: String? = null,
+    val meeting: HubMeeting? = null,
+    val alerts: List<HubAlert> = emptyList(),
 ) {
     companion object {
         fun parse(j: JSONObject): HubDesk {
@@ -34,6 +38,13 @@ data class HubDesk(
                 displays = (0 until (displays?.length() ?: 0)).mapNotNull { displays!!.optJSONObject(it) }.map {
                     HubDisplay(it.optString("name"), it.optString("kind"), if (it.isNull("online")) null else it.optBoolean("online"))
                 },
+                autoReason = j.optJSONObject("auto")?.let { a -> if (a.isNull("reason")) null else a.optString("reason").ifBlank { null } },
+                meeting = j.optJSONObject("meeting")?.let { m ->
+                    HubMeeting(if (m.isNull("title")) "" else m.optString("title"), m.optLong("endsAt"), m.optString("source"))
+                },
+                alerts = j.optJSONArray("alerts").let { a ->
+                    (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map { HubAlert(it.optString("id"), it.optString("text")) }
+                },
             )
         }
 
@@ -46,3 +57,7 @@ data class HubScene(val id: String, val label: String, val color: Long)
 
 /** online = null: the hub doesn't know (the LED panel's link is on the Mac). */
 data class HubDisplay(val name: String, val kind: String, val online: Boolean?)
+
+data class HubMeeting(val title: String, val endsAt: Long, val source: String)
+
+data class HubAlert(val id: String, val text: String)
