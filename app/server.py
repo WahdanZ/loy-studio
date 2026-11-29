@@ -4366,17 +4366,23 @@ async def _desk_led_power(on: bool) -> None:
     state.broadcast_soon("status_update", state.status_dict())
 
 
+DESK_PREVIEW_MAX_BYTES = 200 * 1024
+
+
 def desk_led_status() -> Dict[str, Any]:
     """Live LED panel snapshot included in Desk OS state messages for connected phones."""
     connected = bool(state.transport and state.transport.is_connected)
     np = state.now_playing if isinstance(state.now_playing, dict) else {}
+    preview = str(np.get("preview_url") or "")
+    if preview.startswith("data:") and len(preview) > DESK_PREVIEW_MAX_BYTES:
+        preview = ""
     return {
         "connected": connected,
         "powerOn": bool(state.power_on),
         "brightness": int(state.brightness),
         "name": str(state.device_name or ""),
         "nowPlaying": str(np.get("title") or ""),
-        "preview": str(np.get("preview_url") or ""),
+        "preview": preview,
     }
 
 

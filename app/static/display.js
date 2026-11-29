@@ -193,6 +193,21 @@
       case "deck":
         return h("div", {}, h("h3", {}, "Control deck"), h("div", { class: "row" },
           ...layout.deck.map((b) => h("button", { onclick: () => tap({ kind: "deck", id: b.id }) }, `${b.emoji} ${b.label}`.trim()))));
+      case "led": {
+        const led = st.led;
+        if (!led || !led.connected) {
+          return h("div", { class: "c-led" }, h("div", { class: "dim" }, "LED not connected"));
+        }
+        const off = !led.powerOn;
+        if (!led.preview) {
+          return h("div", { class: "c-led" }, h("div", { class: "dim" }, off ? "LED panel off" : "Nothing playing"));
+        }
+        const label = off ? "LED panel off" : (led.nowPlaying || "");
+        return h("div", { class: "c-led" },
+          h("div", { class: `led-box${off ? " led-off" : ""}` },
+            h("img", { class: "led-img", src: led.preview, alt: led.nowPlaying || "LED panel" })),
+          label ? h("div", { class: "led-label" }, label) : null);
+      }
       default:
         return null;
     }

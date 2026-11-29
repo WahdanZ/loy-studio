@@ -76,3 +76,12 @@ def test_saving_a_layout_shows_it_now_and_reset_brings_back_the_default(tmp_path
         with pytest.raises(KeyError):
             await desk.set_layout("nope", "coding", [])
     asyncio.run(go())
+
+
+def test_led_card_in_catalog_and_not_in_defaults():
+    assert L.CARDS["led"] == {"label": "LED panel", "kinds": ("android", "browser"), "size": (1, 1)}
+    assert "led" in L.supported("android") and "led" in L.supported("browser")
+    for items in L.DEFAULTS.values():
+        assert all(it["card"] != "led" for it in items)
+    assert L.clean_items([{"card": "led"}], "android") == [{"card": "led", "w": 1, "h": 1}]
+    assert L.clean_items([{"card": "led", "w": 2, "h": 2}], "browser") == [{"card": "led", "w": 2, "h": 2}]

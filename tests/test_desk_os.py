@@ -207,3 +207,17 @@ def test_weather_shared_in_state_msg(tmp_path):
     )
     st = desk.state_msg()
     assert st["weather"] == {"city": "Berlin", "tempC": 0, "code": 3, "isDay": True}
+
+
+def test_desk_led_status_drops_oversized_data_uri(server_mod, monkeypatch):
+    S = server_mod
+    small_data = "data:image/gif;base64," + ("A" * 100)
+    monkeypatch.setattr(S.state, "now_playing", {"title": "Canvas", "preview_url": small_data})
+    assert S.desk_led_status()["preview"] == small_data
+
+    big_data = "data:image/gif;base64," + ("A" * (S.DESK_PREVIEW_MAX_BYTES + 1))
+    monkeypatch.setattr(S.state, "now_playing", {"title": "Huge", "preview_url": big_data})
+    assert S.desk_led_status()["preview"] == ""
+
+    monkeypatch.setattr(S.state, "now_playing", {"title": "BRB", "preview_url": "/gifs/17_mode_away_brb.gif"})
+    assert S.desk_led_status()["preview"] == "/gifs/17_mode_away_brb.gif"

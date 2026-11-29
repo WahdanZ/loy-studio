@@ -23,13 +23,13 @@ log = logging.getLogger("loy.desk")
 
 
 CARD_IDS = (
-    "clock", "mode", "meeting", "weather", "displays", "controls",
+    "clock", "mode", "meeting", "weather", "displays", "led", "controls",
     "pomodoro", "notes", "meeting_notes", "music",
     "mac_stats", "mac_music", "mac_sessions", "deck",
 )
 CARD_LABELS = {
     "clock": "Clock", "mode": "Mode banner", "meeting": "Next meeting", "weather": "Weather",
-    "displays": "Displays", "controls": "Mode buttons", "pomodoro": "Focus timer", "notes": "Notes",
+    "displays": "Displays", "led": "LED panel", "controls": "Mode buttons", "pomodoro": "Focus timer", "notes": "Notes",
     "meeting_notes": "Meeting notes", "music": "Phone music", "mac_stats": "Mac stats", "mac_music": "Mac music",
     "mac_sessions": "Claude Code sessions", "deck": "Control deck",
 }
