@@ -28,7 +28,9 @@ through `DisplayHub` inside the same LOY Studio app.
   `cards` (phone, browser), `menubar` (Mac). Has a name, a token, and a layout per scene.
 - **Desk state** (on the hub): `scene`, `mode` (coding, on_air, focus, break, away, night or none),
   `meeting` (title only for Mac-calendar meetings, ends at), `timer` (phase, ends at), `alerts`,
-  `music`, `stats`, `sessions`.
+  `led` (`connected`, `powerOn`, `brightness`, `name`, `nowPlaying`, `preview` — built-in `/gifs/…`,
+  `/user_gifs/…`, `/api/hw_clock_preview/…`, or a `data:` URI up to 200 KB), `music`, `stats`,
+  `sessions`.
 - **Scene**: a named set of "what each display does": per display a card layout, the LED's GIF or
   off/dim, and Mac actions (Do Not Disturb via a Shortcut the user picks). Built in: Coding,
   Meeting, Focus, Break, Away, Night. Users can add more.
@@ -125,8 +127,11 @@ what the screen shows, and the grid stretches to fill a phone, a tablet or a TV.
 screen at once when its scene is on. The editor only offers cards that display can show (a browser
 has no phone calendar, notes or phone music). On a phone, a short card switches to a one-line form.
 
-Built-in layouts are in `DEFAULTS` in `app/desk_layout.py`. Tests: `tests/test_desk_layout.py`,
-`DeskGridTest.kt`.
+Built-in layouts are in `DEFAULTS` in `app/desk_layout.py`. An optional `led` ("LED panel") card
+is available in the layout editor for both phones and browsers to mirror the live 64×64 LED
+animation with square pixels (`image-rendering: pixelated` in browsers, `ImageDecoder` /
+`BitmapFactory` on Android). Tests: `tests/test_desk_layout.py`, `DeskGridTest.kt`,
+`LedMirrorTest.kt`.
 
 ## Phase 4: discovery and alerts
 
@@ -202,8 +207,10 @@ needed:
 - **Storage & security**: persists to `filesDir/desk_host.json` with SHA-256 token hashes only
   (never raw tokens). Only the host can grant/revoke Remote rights or remove a remote.
 - **Phone-side features**: scenes, focus timer, per-display layouts (Mac-only cards hidden from
-  the catalog), Meeting (this phone's calendar + other phones' signals) and Night rules, Meeting
-  soon alerts, and in-process LED control via `DeskLedRegistry.led` (Night turns the LED off;
-  leaving Night turns it back on; LED Slot 3 alert flashes are Mac-only for now).
+  the catalog; `led` mirror card supported), Meeting (this phone's calendar + other phones' signals)
+  and Night rules, Meeting soon alerts, and in-process LED control via `DeskLedRegistry.led` (Night
+  turns the LED off; leaving Night turns it back on; `state` includes `"led"` and `HostServer`
+  serves `/gifs/<name>` from APK assets so browser displays mirror the LED too; LED Slot 3 alert
+  flashes are Mac-only for now).
 - **Dashboard + controls**: "This phone shows the desk too" is on by default, putting the desk
   dashboard on page 0 and Host controls one tap (**Host**) or swipe away.

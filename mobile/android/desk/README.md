@@ -23,6 +23,8 @@ and newer.
 | **Modes on every display** | Coding, ON AIR, Focus, Break. The phone shows a coloured banner; the LED panel plays the mode GIF. |
 | **ON AIR during meetings** | On by default. Puts each display back afterwards. A mode you tap during the meeting wins. |
 | **LED panel** | Status, on/off and brightness, driven in-process through LOY Studio's `DisplayHub` and `DisplayService`. When disconnected, shows "Panel not connected" with an **Open Studio** button. |
+| **LED mirror card (`led`)** | Shows the same 64×64 animation the LED panel plays right now (built-in GIFs from APK assets, user GIFs or hardware clock previews from the hub, or `data:` previews) with crisp square pixels. |
+| **Pixel look** | Switch in **Settings › Clock and pages** for a retro LED-style desk screen: built-in 5×7 dot-matrix pixel clock (`PixelText`), LED amber/green/red palette, square 2 dp corners, and monospace uppercase titles. Off by default. |
 | **Screen care** | Stays on while charging (or always), dims 22:00–07:00, drifts a few pixels each minute against burn-in. |
 | **Apps** | The last page (or tap the screen › **Apps**). Long-press an app for its info. |
 | **Pages** | Home, Focus and Mac. Swipe, or use the **volume keys** (Settings can turn that off). A page with no cards is hidden. |
@@ -108,7 +110,7 @@ The APK is at `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
 | `displays/` | `Display` interface, `ThisPhoneDisplay`, `DeskLed`/`LedDisplay` (bridged to `:app`'s `DisplayHub`), and `DisplayHub`. |
 | `hub/` | `HubClient`, `HubDesk`, `HubFinder`, `DeskGrid`, `Cards`. |
 | `server/HttpJson.kt` | Small HTTP JSON helper used by `HubClient.join`. |
-| `ui/Cards.kt`, `ui/PageCards.kt` | The cards, their pages and the registry (`DashCards.all`). |
+| `ui/Cards.kt`, `ui/PageCards.kt`, `ui/LedMirror.kt`, `ui/PixelText.kt` | The cards, their pages, the LED mirror card, the 5×7 pixel font, and the registry (`DashCards.all`). |
 | `Desk.kt`, `DeskActivity.kt`, `DeskController.kt` | Singleton controller, home-screen activity, and state wiring. |
 
 ## Add a feature
