@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/static/favicon.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <title>LOY Studio — Privacy-First Pixel Display Studio</title>
-  <link rel="stylesheet" href="/static/style.css?v=24" />
+  <link rel="stylesheet" href="/static/style.css?v=26" />
 </head>
 <body>
   <!-- Inline Crisp Vector SVG Sprite (100% Offline) -->
@@ -63,6 +63,7 @@
 
       <nav class="nav-list">
         <button class="nav-item active" data-ws="wsHome"><svg class="ico"><use href="#i-home"/></svg> Now Playing</button>
+        <button class="nav-item" data-ws="wsDesk"><svg class="ico"><use href="#i-sliders"/></svg> Displays</button>
         <button class="nav-item" data-ws="wsExplore"><svg class="ico"><use href="#i-sparkles"/></svg> Gallery</button>
         <button class="nav-item" data-ws="wsCreate"><svg class="ico"><use href="#i-brush"/></svg> Create Studio</button>
         <button class="nav-item" data-ws="wsLive"><svg class="ico"><use href="#i-zap"/></svg> Auto Routines</button>
@@ -909,6 +910,9 @@
         </div>
       </section>
 
+      <!-- ==================== DESK & DISPLAYS ==================== -->
+      <section id="wsDesk" class="workspace"></section>
+
       <!-- ==================== DEVICE & PHONE PAIRING ==================== -->
       <section id="wsDevice" class="workspace">
         <div class="grid-2" style="margin-bottom:14px;">
@@ -1058,6 +1062,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=24"></script>
+  <script src="/static/app.js?v=25"></script>
+  <script src="/static/desk.js?v=11"></script>
 </body>
 </html>

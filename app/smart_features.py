@@ -540,6 +540,16 @@ def render_notification_gif(
     size: int = 64,
 ) -> bytes:
     """Generate a punchy 10-frame animated 64x64 alert GIF for `POST /api/notify`."""
+    return _frames_to_gif(render_notification_frames(title, subtitle, style, size), duration_ms=95)
+
+
+def render_notification_frames(
+    title: str = "ALERT",
+    subtitle: str = "",
+    style: str = "info",
+    size: int = 64,
+) -> List[Image.Image]:
+    """The RGB frames of render_notification_gif() (the Android app draws the same ones natively)."""
     fg, dim = STYLE_THEMES.get(style, STYLE_THEMES["info"])
     frames: List[Image.Image] = []
     n = 10
@@ -584,7 +594,7 @@ def render_notification_gif(
         else:
             draw_bitmap_str(img, title, 43, (255, 255, 255))
         frames.append(img)
-    return _frames_to_gif(frames, duration_ms=95)
+    return frames
 
 
 def render_hydration_gif(size: int = 64) -> bytes:

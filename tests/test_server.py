@@ -24,7 +24,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # Isolate all user data BEFORE importing the server (DATA_DIR is resolved at import time)
-_DATA_DIR = Path(tempfile.mkdtemp(prefix="loy_test_data_"))
+# (tests/conftest.py sets it first; this keeps the module runnable on its own.)
+_DATA_DIR = Path(os.environ.get("LOY_DATA_DIR") or tempfile.mkdtemp(prefix="loy_test_data_"))
 os.environ["LOY_DATA_DIR"] = str(_DATA_DIR)
 
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
@@ -605,4 +606,53 @@ def test_game_launch_blanks_via_slot3_and_exit_restores_live_slot():
         assert r2.status == 200
         assert panel.visible == live_before and not S.state.in_modal_mode and not S.state.temp_alert_active
         assert panel.violations == []
+    run(body)
+
+
+def test_desk_mac_meeting_turns_the_day_into_an_agenda(monkeypatch):
+    import datetime as dt
+    day = [(9 * 60, 9 * 60 + 15, "Standup"), (14 * 60, 15 * 60, "Planning")]
+    monkeypatch.setattr(S._smart, "_fetch_upcoming_ics_event",
+                        lambda url, within_minutes=120: {"source": "ics", "title": "Planning", "minutes_left": 30, "day": day})
+    monkeypatch.setitem(S._desk_cal_cache, "ts", 0.0)
+    got = S._desk_mac_meeting({"calendar_ics_url": "https://example.invalid/cal.ics"})
+    midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    assert [a["title"] for a in got["agenda"]] == ["Standup", "Planning"]
+    first = got["agenda"][0]
+    assert first["startsAt"] == int((midnight + dt.timedelta(hours=9)).timestamp() * 1000)
+    assert first["endsAt"] - first["startsAt"] == 15 * 60_000
+    monkeypatch.setitem(S._desk_cal_cache, "ts", 0.0)
+
+
+def test_led_shows_the_desk_scene_it_missed_while_disconnected(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_missed", {})
+
+    async def body(c):
+        await S.desk_led_scene("meeting", "coding")  # a rule switched scenes while the LED was away
+        assert S._desk_led_missed == {"prev": "coding", "scene": "meeting"}
+        await _connect(c)
+        for _ in range(50):
+            if S.state.now_playing.get("preview_url"):
+                break
+            await asyncio.sleep(0.05)
+        gif = S.DESK_MODE_GIFS["on_air"]
+        assert S.state.now_playing.get("preview_url", "").endswith(gif)
+        assert S._desk_led_missed == {}
+    run(body)
+
+
+def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_missed", {})
+
+    async def body(c):
+        await S.desk_led_scene("meeting", "coding")
+        await S.desk_led_scene("coding", "meeting")  # changed and changed back while away
+        await _connect(c)
+        await asyncio.sleep(0.3)
+        assert not S.state.now_playing.get("preview_url")  # the panel keeps what it showed
+        assert S._desk_led_missed == {}
+        await asyncio.sleep(0)
+        await _connect(c)  # nothing missed at all
+        await asyncio.sleep(0.3)
+        assert not S.state.now_playing.get("preview_url")
     run(body)

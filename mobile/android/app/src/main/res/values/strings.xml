@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">LOY Studio</string>
+    <string name="title_activity_main">LOY Studio</string>
+    <string name="package_name">io.github.wahdanz.loystudio</string>
+    <string name="custom_url_scheme">io.github.wahdanz.loystudio</string>
+    <string name="widget_description">Switch your LOY display\'s mode, screen and brightness without opening the app.</string>
+</resources>

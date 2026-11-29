@@ -1,0 +1,20 @@
+{
+  "appId": "io.github.wahdanz.loystudio",
+  "appName": "LOY Studio",
+  "webDir": "www",
+  "backgroundColor": "#08090d",
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Looking for LOY displays…",
+        "cancel": "Cancel",
+        "availableDevices": "Displays nearby",
+        "noDeviceFound": "No display found"
+      }
+    }
+  }
+}

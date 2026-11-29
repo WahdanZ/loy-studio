@@ -38,6 +38,55 @@ jobs:
           node --check app/static/app.js
           node --check matter/bridge.mjs
           python -m py_compile app/server.py app/smart_features.py app/security.py app/storage.py app/update_signing.py desktop_app.py build_portable.py tools/sign_release.py
+      - name: JS protocol port matches Python byte for byte
+        run: |
+          python tools/gen_js_fixtures.py --check
+          python tools/gen_mobile_assets.py --check
+          node --test mobile/test/
+
+  android:
+    name: Build Android APK (debug)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Build web bundle & sync Capacitor
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run android
+      - name: Desk unit tests & debug APK
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :desk:testDebugUnitTest :app:assembleDebug
+      - name: Unit test summary
+        if: always() && hashFiles('mobile/android/desk/build/test-results/testDebugUnitTest/*.xml') != ''
+        working-directory: mobile/android/desk/build/test-results/testDebugUnitTest
+        run: |
+          tests=$(cat *.xml | grep -o '<testcase ' | wc -l)
+          failed=$(cat *.xml | grep -o '<failure ' | wc -l)
+          echo "Desk unit tests: $tests run, $failed failed" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Name the APK
+        run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk LOY-Studio-Android-debug.apk
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: LOY-Studio-Android-debug
+          path: LOY-Studio-Android-debug.apk
+          if-no-files-found: error
 
   build:
     name: Build Portable (${{ matrix.label }})
@@ -102,7 +151,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -129,5 +178,6 @@ jobs:
           generate_release_notes: true
           files: |
             release-assets/*.zip
+            release-assets/*.apk
             release-assets/SHA256SUMS
             release-assets/SHA256SUMS.sig

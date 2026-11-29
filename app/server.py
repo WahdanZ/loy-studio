@@ -86,6 +86,9 @@ from protocol import (
     recommend_profile,
 )
 from app.catalog import CATEGORIES, gif_meta
+from app.desk_hub import claude_sessions
+from app.desk_os import SCENES, DeskOS
+from app import smart_features as _smart
 from app.creative import (
     PROCEDURAL_EFFECTS,
     convert_video_to_gif,
@@ -500,6 +503,10 @@ class ControllerState:
         try:
             loop = asyncio.get_running_loop()
             loop.create_task(self.broadcast(event, data))
+            if event == "status_update":
+                desk = _DESK_REF.get("desk")
+                if desk is not None and desk.conns:
+                    loop.create_task(desk.broadcast_state())
         except RuntimeError:
             pass
 
@@ -671,6 +678,7 @@ def _is_lan_authenticated(req: web.Request) -> bool:
 # the Mac or replace the app itself.
 LOOPBACK_ONLY_PREFIXES = (
     "/api/display/repair",
+    "/api/desk/admin/",  # Desk OS settings: approving displays, scenes, deck buttons that run on the Mac
     "/api/auth/set_password",
     "/api/auth/sessions",
     "/api/update/",
@@ -743,6 +751,9 @@ async def local_auth_middleware(req: web.Request, handler):
         or req.path.startswith("/gifs/")
         or req.path.startswith("/user_gifs/")
         or req.path.startswith("/api/hw_clock_preview/")
+        # Desk OS displays: approval on the Mac + a per-display token, not the Wi-Fi password.
+        or req.path in ("/display", "/api/desk/ws", "/api/desk/join")
+        or req.path.startswith("/api/desk/join/")
     ):
         return await handler(req)
 
@@ -1084,9 +1095,11 @@ async def _ensure_exit_modal_mode(clear_temp_alert: bool = True) -> None:
 
 
 async def _resync_after_connect() -> None:
-    """After (re)connecting: finish an alert restore that a disconnect interrupted. Caller holds `state.lock`."""
+    """After (re)connecting: finish an alert restore that a disconnect interrupted, and show a desk
+    scene the LED missed while away. Caller holds `state.lock`."""
     if state.temp_alert_active:
         await _end_temp_alert(restore_previous=True)
+    _schedule_desk_led_catch_up()
 
 
 def _reserve_snos(t: Any, frames: List[bytes]) -> None:
@@ -1873,12 +1886,16 @@ async def handle_gif_pack_send(req: web.Request) -> web.Response:
     raw_name = body.get("file") or body.get("filename") or ""
     if not raw_name:
         return web.json_response({"error": "Missing file/filename"}, status=400)
+    return await present_gif(raw_name, _detect_req_source(req))
+
+
+async def present_gif(raw_name: str, src: str) -> web.Response:
+    """Play a bundled or saved GIF on the panel (used by the GIF pack and the desk displays hub)."""
     gif_path = _resolve_gif(raw_name)
     if gif_path is None:
         return web.json_response({"error": f"GIF not found: {Path(str(raw_name)).name}"}, status=404)
     filename = gif_path.name
     raw = gif_path.read_bytes()
-    src = _detect_req_source(req)
     meta = gif_meta(filename)
     pretty = meta["label"]
     pin = "pinOnAir" if "on_air" in filename else ("pinCoding" if "coding" in filename else "")
@@ -4192,7 +4209,7 @@ async def _smart_watcher_loop() -> None:
             device_mode = bool(_load_work_schedule().get("device_mode"))
 
             # 1. Zero-Touch Mac/Windows Context Awareness
-            if cfg.get("context_enabled"):
+            if cfg.get("context_enabled") and not _desk_rules_own_led():
                 ctx = await asyncio.to_thread(detect_mac_context, check_calendar=False)
                 desired: Optional[str] = None
                 target_gif: Optional[str] = None
@@ -4326,13 +4343,407 @@ async def _shutdown_ble_hook(_app: web.Application) -> None:
     await shutdown_ble("server shutdown")
 
 
+# ---------------------------------------------------------------------------
+# Desk displays: Desk Panel phones next to the LED panel (app/desk_hub.py)
+# ---------------------------------------------------------------------------
+
+DESK_MODE_GIFS = {
+    "away": "17_mode_away_brb.gif",
+    "coding": "10_mode_coding.gif",
+    "on_air": "11_mode_on_air_meeting.gif",
+    "focus": "09_mode_deep_focus.gif",
+    "break": "13_mode_coffee_break.gif",
+}
+DESK_KEY = web.AppKey("desk", DeskOS)
+DESK_MDNS_KEY = web.AppKey("desk_mdns", subprocess.Popen)
+
+
+async def _desk_led_power(on: bool) -> None:
+    async with state.lock:
+        t = state.transport
+        if not t or not t.is_connected:
+            return
+        await t.send_frame(cmd_set_power(on, sno=t.next_sno()))
+        state.power_on = on
+    state.broadcast_soon("status_update", state.status_dict())
+
+
+DESK_PREVIEW_MAX_BYTES = 200 * 1024
+
+
+def desk_led_status() -> Dict[str, Any]:
+    """Live LED panel snapshot included in Desk OS state messages for connected phones."""
+    connected = bool(state.transport and state.transport.is_connected)
+    np = state.now_playing if isinstance(state.now_playing, dict) else {}
+    preview = str(np.get("preview_url") or "")
+    if preview.startswith("data:") and len(preview) > DESK_PREVIEW_MAX_BYTES:
+        preview = ""
+    return {
+        "connected": connected,
+        "powerOn": bool(state.power_on),
+        "brightness": int(state.brightness),
+        "name": str(state.device_name or ""),
+        "nowPlaying": str(np.get("title") or ""),
+        "preview": preview,
+    }
+
+
+def desk_weather() -> Optional[Dict[str, Any]]:
+    """Share the Mac's cached weather (or configured city) with connected Desk OS phones."""
+    wx = state.weather_cache if isinstance(state.weather_cache, dict) else None
+    if wx and wx.get("city"):
+        return {
+            "city": str(wx["city"]),
+            "tempC": int(wx["temp_c"]) if wx.get("temp_c") is not None else None,
+            "code": int(wx["weather_code"]) if wx.get("weather_code") is not None else None,
+            "isDay": bool(wx.get("is_day", True)),
+        }
+    city = str(_load_smart_config().get("weather_city") or "").strip()
+    if city:
+        return {"city": city}
+    return None
+
+
+async def desk_led_control(action: str, msg: Dict[str, Any]) -> None:
+    """Allow connected Desk OS phones to toggle power or adjust brightness on the Mac's LED panel."""
+    if not state.transport or not state.transport.is_connected:
+        return
+    if action == "toggle_power":
+        await _desk_led_power(not state.power_on)
+    elif action == "power":
+        await _desk_led_power(bool(msg.get("on", True)))
+    elif action == "brightness":
+        if "level" in msg and isinstance(msg.get("level"), (int, float)):
+            level = max(1, min(15, int(msg["level"])))
+        else:
+            delta = int(msg.get("delta") or 0)
+            level = max(1, min(15, int(state.brightness) + delta))
+        async with state.lock:
+            t = state.transport
+            if not t or not t.is_connected:
+                return
+            await t.send_frame(cmd_set_brightness(level, sno=t.next_sno()))
+            state.brightness = level
+        state.broadcast_soon("status_update", state.status_dict())
+
+
+# A desk scene change the LED missed while it was disconnected: {"scene", "prev"} (prev = what the
+# LED last showed). Replayed once when it connects again; empty when the LED is up to date.
+_desk_led_missed: Dict[str, Any] = {}
+_desk_led_tasks: set = set()
+
+
+async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
+    """The LED panel follows the desk scene: the scene's mode GIF, screen off at Night."""
+    if not state.transport or not state.transport.is_connected:
+        _desk_led_missed.setdefault("prev", prev)
+        _desk_led_missed["scene"] = scene
+        return
+    _desk_led_missed.clear()
+    if scene == "night":
+        await _desk_led_power(False)
+        return
+    if prev == "night":
+        await _desk_led_power(True)
+    mode = next((s["mode"] for s in SCENES if s["id"] == scene), None)
+    gif = DESK_MODE_GIFS.get(mode or scene or "")
+    if gif:
+        await present_gif(gif, "Desk")
+
+
+async def _desk_led_catch_up() -> None:
+    """Show the desk scene the LED missed while away. Runs after connecting, outside `state.lock`."""
+    if not _desk_led_missed:
+        return
+    missed = dict(_desk_led_missed)
+    _desk_led_missed.clear()
+    if missed.get("scene") == missed.get("prev"):
+        return  # changed and changed back: the panel still shows the right thing
+    try:
+        await desk_led_scene(missed.get("scene"), missed.get("prev"))
+    except Exception:
+        log.exception("LED catch-up after reconnect failed")
+
+
+def _schedule_desk_led_catch_up() -> None:
+    """Called while holding `state.lock` (connect paths); the catch-up takes the lock itself."""
+    if not _desk_led_missed:
+        return
+    task = asyncio.get_running_loop().create_task(_desk_led_catch_up())
+    _desk_led_tasks.add(task)
+    task.add_done_callback(_desk_led_tasks.discard)
+
+
+_desk_cal_cache: Dict[str, Any] = {"ts": 0.0, "event": None}
+
+
+def _desk_mac_meeting(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """The meeting in progress and the next one, from the Mac calendar (ICS or EventKit). Never opens Calendar.app."""
+    now = time.time()
+    if now - _desk_cal_cache["ts"] < 45:
+        return _desk_cal_cache["event"]
+    ev = None
+    ics = str(cfg.get("calendar_ics_url") or "").strip()
+    try:
+        if ics.startswith(("http://", "https://")):
+            ev = _smart._fetch_upcoming_ics_event(ics, within_minutes=120)
+        elif sys.platform == "darwin":
+            ev = _smart._get_macos_eventkit_event(within_minutes=120, calendar_name=str(cfg.get("calendar_name") or ""))
+    except Exception:
+        ev = None
+    ev = ev or {}
+    cur = ev.get("current")
+    nxt = {"title": ev.get("title", ""), "minutesLeft": int(ev["minutes_left"])} \
+        if ev.get("title") and isinstance(ev.get("minutes_left"), int) and ev["minutes_left"] >= 0 else None
+    # Today's meetings for the phones' merged agenda: (start_min, end_min, title) from local midnight.
+    midnight = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    agenda = [{"title": str(t), "startsAt": int((midnight + a * 60) * 1000), "endsAt": int((midnight + b * 60) * 1000)}
+              for a, b, t in (ev.get("day") or []) if t]
+    _desk_cal_cache.update(ts=now, event={
+        "current": {"title": cur.get("title", ""), "endsIn": cur.get("ends_in", 0)} if cur else None,
+        "next": nxt,
+        "agenda": agenda,
+    })
+    return _desk_cal_cache["event"]
+
+
+def desk_signals() -> Dict[str, Any]:
+    """What the Desk OS rules look at (runs in a thread every 15 s)."""
+    cfg = _load_smart_config()
+    ctx = detect_mac_context(check_calendar=False)
+    now = datetime.datetime.now()
+    cal = _desk_mac_meeting(cfg) or {}
+    return {
+        "macMeeting": cal.get("current"),
+        "macNext": cal.get("next"),
+        "macAgenda": cal.get("agenda") or [],
+        "inCall": bool(ctx.get("in_call")),
+        "idleSeconds": int(ctx.get("idle_seconds") or 0),
+        "isCoding": bool(ctx.get("is_coding")),
+        "frontApp": str(ctx.get("front_app") or "")[:40],
+        "minuteOfDay": now.hour * 60 + now.minute,
+        "sessions": claude_sessions(),
+    }
+
+
+_DESK_REF: Dict[str, Any] = {}
+
+
+def _desk_rules_own_led() -> bool:
+    """While Desk OS rules run, they drive the LED; the older LED-only context switching steps aside."""
+    desk = _DESK_REF.get("desk")
+    return bool(desk and desk.rules_settings.get("enabled"))
+
+
+async def desk_led_alert(alert: Dict[str, Any]) -> None:
+    """Flash a new desk alert on the LED panel (alert Slot 3), then restore what played."""
+    if not state.transport or not state.transport.is_connected:
+        return
+    title, sub = (list(alert.get("led") or ["ALERT", ""]) + [""])[:2]
+    gif = render_notification_gif(title=str(title)[:10], subtitle=str(sub)[:10], style=str(alert.get("style") or "warning"), size=state.width)
+    await _flash_temporary_gif(gif, label=f"Desk alert: {alert.get('text', '')}"[:60], duration_s=10)
+
+
+def _desk_mdns_start(app: web.Application) -> None:
+    """Announce the hub on the Wi-Fi (Bonjour, `_loystudio._tcp`) so displays find it without typing."""
+    if sys.platform != "darwin" or not state.lan_enabled or not shutil.which("dns-sd"):
+        return
+    try:
+        # A small shell watchdog: the announcement ends with LOY Studio even after a crash. Values are
+        # passed as positional arguments ($1..$3), never pasted into the script.
+        script = ('dns-sd -R "$1" _loystudio._tcp local "$2" path=/display >/dev/null 2>&1 & P=$!; '
+                  'trap \'kill $P 2>/dev/null; exit 0\' TERM INT; '
+                  'while kill -0 "$3" 2>/dev/null && kill -0 $P 2>/dev/null; do sleep 5; done; kill $P 2>/dev/null')
+        app[DESK_MDNS_KEY] = subprocess.Popen(
+            ["/bin/sh", "-c", script, "desk-mdns", _desk_hub_name(), str(state.bound_port or 18420), str(os.getpid())],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        log.exception("Could not announce the desk hub on the Wi-Fi")
+
+
+def _desk_mdns_stop(app: web.Application) -> None:
+    proc = app.get(DESK_MDNS_KEY)
+    if proc and proc.poll() is None:
+        proc.terminate()
+
+
+def _desk_hub_name() -> str:
+    name = ""
+    if sys.platform == "darwin":
+        try:
+            name = subprocess.check_output(["scutil", "--get", "ComputerName"], text=True, timeout=2).strip()
+        except Exception:
+            name = ""
+    return (name or socket.gethostname() or "Mac")[:30]
+
+
+def _desk(req: web.Request) -> DeskOS:
+    return req.app[DESK_KEY]
+
+
+async def _desk_json(req: web.Request) -> Dict[str, Any]:
+    try:
+        body = await req.json()
+    except Exception:
+        body = None
+    return body if isinstance(body, dict) else {}
+
+
+async def handle_display_page(_req: web.Request) -> web.StreamResponse:
+    # Screens stay open for days: never keep an old page that points at old scripts.
+    return web.FileResponse(STATIC_DIR / "display.html", headers={"Cache-Control": "no-cache"})
+
+
+async def handle_desk_join(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        res = _desk(req).request_join(str(body.get("name", "")), str(body.get("kind", "browser")), req.remote or "")
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=429)
+    return web.json_response(res)
+
+
+async def handle_desk_join_status(req: web.Request) -> web.Response:
+    return web.json_response(_desk(req).join_status(req.match_info["id"]))
+
+
+async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=64 * 1024)
+    await ws.prepare(req)
+    desk = _desk(req)
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(), timeout=10)
+    except Exception:
+        await ws.close(code=4001, message=b"Send hello first")
+        return ws
+    display = desk.display_for_token(hello.get("token")) if isinstance(hello, dict) and hello.get("type") == "hello" else None
+    if display is None:
+        await ws.send_json({"type": "error", "error": "not_paired"})
+        await ws.close(code=4003, message=b"Not paired")
+        return ws
+    await desk.connect(display, ws)
+    try:
+        async for m in ws:
+            if m.type != web.WSMsgType.TEXT:
+                continue
+            try:
+                msg = json.loads(m.data)
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "signal":
+                await desk.handle_signal(display, msg)
+            elif msg.get("type") == "tap":
+                await desk.handle_tap(display, msg)
+            elif msg.get("type") == "admin":
+                await desk.handle_admin(display, msg)
+    finally:
+        await desk.disconnect(display["id"], ws)
+    return ws
+
+
+async def handle_desk_admin_state(req: web.Request) -> web.Response:
+    cal = await asyncio.to_thread(get_macos_calendar_auth_status) if sys.platform == "darwin" else "n/a"
+    return web.json_response({**_desk(req).public(), "calendarAccess": cal,
+                              "lanUrl": f"http://{_detect_lan_ip()}:{state.bound_port or 18420}/display"})
+
+
+async def handle_desk_admin_layout(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_layout(req.match_info["id"], str(body.get("scene", "")), body.get("items"))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_alerts(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_display_alerts(req.match_info["id"], bool(body.get("on")))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_role(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_display_role(req.match_info["id"], str(body.get("role", "")))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_rules(req: web.Request) -> web.Response:
+    try:
+        await _desk(req).update_rules(await _desk_json(req))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_join(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        _desk(req).answer_join(req.match_info["id"], bool(body.get("allow")))
+    except KeyError:
+        return web.json_response({"error": "This request expired. Ask the display to try again."}, status=404)
+    await _desk(req).broadcast_state()
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_remove(req: web.Request) -> web.Response:
+    await _desk(req).remove_display(req.match_info["id"])
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_scene(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    scene = body.get("scene")
+    try:
+        await _desk(req).set_scene(None if scene in (None, "") else str(scene))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_timer(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    if body.get("action") == "start":
+        await _desk(req).start_timer(body.get("focusMin"), body.get("breakMin"))
+    else:
+        await _desk(req).stop_timer()
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_deck(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_deck(body.get("deck"))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
 async def _start_bg_tasks(app: web.Application) -> None:
+    await app[DESK_KEY].start()
+    _desk_mdns_start(app)
     app["reconnect_task"] = asyncio.create_task(_auto_reconnect_loop())
     app["scheduler_task"] = asyncio.create_task(_work_scheduler_loop())
     app["smart_task"] = asyncio.create_task(_smart_watcher_loop())
 
 
 async def _stop_bg_tasks(app: web.Application) -> None:
+    _desk_mdns_stop(app)
+    if DESK_KEY in app:
+        await app[DESK_KEY].stop()
     for key in ("reconnect_task", "scheduler_task", "smart_task"):
         task = app.get(key)
         if task and not task.done():
@@ -4349,6 +4760,11 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
+    app[DESK_KEY] = DeskOS(DATA_DIR / "desk_os.json", _desk_hub_name(), desk_led_scene,
+                           signals_fn=desk_signals, led_alert=desk_led_alert,
+                           led_status_fn=desk_led_status, led_ctrl_fn=desk_led_control,
+                           weather_fn=desk_weather)
+    _DESK_REF["desk"] = app[DESK_KEY]
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/static", STATIC_DIR)
@@ -4420,6 +4836,20 @@ def create_app() -> web.Application:
     app.router.add_post("/api/update/token", handle_update_token)
     app.router.add_post("/api/update/apply", handle_update_apply)
     app.router.add_get("/api/smart_config", handle_smart_config)
+    app.router.add_get("/display", handle_display_page)
+    app.router.add_post("/api/desk/join", handle_desk_join)
+    app.router.add_get("/api/desk/join/{id}", handle_desk_join_status)
+    app.router.add_get("/api/desk/ws", handle_desk_ws)
+    app.router.add_get("/api/desk/admin/state", handle_desk_admin_state)
+    app.router.add_post("/api/desk/admin/join/{id}", handle_desk_admin_join)
+    app.router.add_delete("/api/desk/admin/displays/{id}", handle_desk_admin_remove)
+    app.router.add_post("/api/desk/admin/scene", handle_desk_admin_scene)
+    app.router.add_post("/api/desk/admin/timer", handle_desk_admin_timer)
+    app.router.add_post("/api/desk/admin/deck", handle_desk_admin_deck)
+    app.router.add_post("/api/desk/admin/rules", handle_desk_admin_rules)
+    app.router.add_post("/api/desk/admin/displays/{id}/layout", handle_desk_admin_layout)
+    app.router.add_post("/api/desk/admin/displays/{id}/alerts", handle_desk_admin_alerts)
+    app.router.add_post("/api/desk/admin/displays/{id}/role", handle_desk_admin_role)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

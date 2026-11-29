@@ -48,14 +48,38 @@ def _stop_server(stop_evt: threading.Event, thread: threading.Thread) -> None:
         thread.join(timeout=SERVER_STOP_TIMEOUT_S)
 
 
-def _find_free_port(preferred: int = 18420) -> int:
-    for p in (preferred, preferred + 1, preferred + 2, 0):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind(("127.0.0.1", p))
-                return s.getsockname()[1]
-            except OSError:
-                continue
+# Paired phones and displays only know the preferred port, so wait this long for it to free up
+# (e.g. the previous copy of the app is still quitting) before taking another one.
+PREFERRED_PORT_WAIT_S = 5.0
+
+
+def _port_is_free(host: str, port: int) -> int | None:
+    """Bind-test host:port the way aiohttp will (SO_REUSEADDR, so old TIME_WAIT connections
+    don't count as busy). Returns the bound port, or None if it is taken."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+            return s.getsockname()[1]
+        except OSError:
+            return None
+
+
+def _find_free_port(preferred: int = 18420, host: str = "127.0.0.1",
+                    wait_s: float = PREFERRED_PORT_WAIT_S,
+                    sleep=time.sleep, clock=time.monotonic) -> int:
+    deadline = clock() + wait_s
+    while True:
+        if _port_is_free(host, preferred) is not None:
+            return preferred
+        if clock() >= deadline:
+            break
+        sleep(0.25)
+    for p in (preferred + 1, preferred + 2, 0):
+        found = _port_is_free(host, p)
+        if found is not None:
+            logging.getLogger(__name__).warning("Port %s is busy; using %s", preferred, found)
+            return found
     return preferred
 
 
@@ -335,10 +359,10 @@ def main() -> None:
     parser.add_argument("--browser", action="store_true", help="Open in default browser instead of native window")
     args = parser.parse_args()
 
-    port = _find_free_port(args.port)
     # Phones can reach the app on Wi-Fi, but LAN access stays LOCKED until the owner sets a
     # Wi-Fi password on this Mac (no default password). --no-lan binds to this Mac only.
     host = "127.0.0.1" if args.no_lan else "0.0.0.0"
+    port = _find_free_port(args.port, host)
     url = f"http://127.0.0.1:{port}"
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
