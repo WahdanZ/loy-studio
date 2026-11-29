@@ -72,7 +72,35 @@
     card = h("div", { class: "card", id: "deskDisplaysCard", style: "margin-bottom:14px;" });
     host.prepend(card);
     refresh();
-    setInterval(() => { if (!dragging && !card.contains(document.activeElement)) refresh(); }, 2000);
+    poll = setInterval(() => { if (!dragging && !card.contains(document.activeElement)) refresh(); }, 2000);
+  }
+
+  let poll = null;
+  let accessKnown = false;
+
+  /**
+   * Desk settings work only on the Mac running LOY Studio. On the Mac, add Displays to the phone-size
+   * dock as a sixth item (Device keeps its place). Elsewhere, hide the Displays link and stop polling.
+   */
+  function setMacAccess(onMac) {
+    if (accessKnown) return;
+    accessKnown = true;
+    if (!onMac) {
+      document.querySelectorAll('[data-ws="wsDesk"]').forEach((el) => { el.style.display = "none"; });
+      if (poll) clearInterval(poll);
+      return;
+    }
+    const dock = document.querySelector(".mobile-dock");
+    const device = dock && dock.querySelector('[data-ws="wsDevice"]');
+    const nav = document.querySelector('.nav-item[data-ws="wsDesk"]');
+    if (!device || !nav || dock.querySelector('[data-ws="wsDesk"]')) return;
+    const item = device.cloneNode(true);
+    item.dataset.ws = "wsDesk";
+    item.classList.remove("active");
+    item.querySelector("span").textContent = "Displays";
+    item.onclick = () => nav.click(); // app.js wired the existing items at load; reuse its handler
+    dock.appendChild(item);
+    dock.classList.add("dock-6");
   }
 
   async function refresh() {
@@ -83,7 +111,9 @@
       ]);
       state = deskRes;
       if (statusRes) ledState = statusRes;
+      setMacAccess(true);
     } catch (err) {
+      if (/only available on the Mac/.test(err.message)) setMacAccess(false);
       card.replaceChildren(
         h("h2", {}, "Displays"),
         h("p", { class: "muted" }, /only available on the Mac/.test(err.message)

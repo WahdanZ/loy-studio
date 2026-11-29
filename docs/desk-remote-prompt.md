@@ -16,7 +16,7 @@ First read `docs/desk-remote-plan.md` completely, then `docs/desk-os.md` for the
 
 1. Follow the plan's 5 steps in order. After each step run the Python tests
    (`~/loy-studio/.venv/bin/python -m pytest -q tests/`) and the Android build
-   (`cd mobile/android && ./gradlew -Dorg.gradle.java.home=/Users/ahmedwahdan/Library/Java/JavaVirtualMachines/openjdk-22.0.2/Contents/Home :desk:testDebugUnitTest :app:assembleDebug`),
+   (`cd mobile/android && ./gradlew -Dorg.gradle.java.home=<path to a JDK 21+> :desk:testDebugUnitTest :app:assembleDebug`),
    then commit (`feat(desk-os): …` for Python/web, `feat(desk): …` for Android).
 2. Write the Python tests the plan lists. Keep the existing 80 tests green.
 3. Don't change Kotlin (1.9.25), AGP, Compose versions or `capacitor.settings.gradle`.

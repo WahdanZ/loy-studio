@@ -21,7 +21,7 @@ can't do). Then read `docs/desk-os.md`, `app/desk_os.py`, `app/desk_layout.py`,
 `app/desk_rules.py` and the Desk OS tests in `tests/`. Then:
 
 1. Follow the plan's 5 steps in order. After each step run
-   `cd mobile/android && ./gradlew -Dorg.gradle.java.home=/Users/ahmedwahdan/Library/Java/JavaVirtualMachines/openjdk-22.0.2/Contents/Home :desk:testDebugUnitTest :app:assembleDebug`
+   `cd mobile/android && ./gradlew -Dorg.gradle.java.home=<path to a JDK 21+> :desk:testDebugUnitTest :app:assembleDebug`
    and commit (`feat(desk): …`).
 2. Port behavior faithfully and write the Kotlin unit and integration tests the plan lists. Never
    store a display token, only its SHA-256 hash.

@@ -53,7 +53,7 @@ Desk Panel today (`desk-panel/`, standalone project to retire):
 Build and environment:
 - The user's `~/.gradle/gradle.properties` pins `org.gradle.java.home` to JDK 17. If a build needs
   a newer JDK, pass
-  `-Dorg.gradle.java.home=/Users/ahmedwahdan/Library/Java/JavaVirtualMachines/openjdk-22.0.2/Contents/Home`.
+  `-Dorg.gradle.java.home=<path to a JDK 21+>`.
 - Android SDK: `~/Library/Android/sdk`. An emulator `emulator-5554` is available for checks.
 - Python tests: `~/loy-studio/.venv/bin/python -m pytest -q tests/` (run from `~/desk-panel`).
 

@@ -21,7 +21,7 @@ and never remove another remote.
   (`mobile/android`, `:app`) with the Desk part in the `:desk` library module
   (`mobile/android/desk`, package `io.github.wahdanz.deskpanel`). Kotlin 1.9.25, Compose BOM
   2024.12.01, compiler 1.5.15. **Don't change these.**
-- Build: `cd mobile/android && ./gradlew -Dorg.gradle.java.home=/Users/ahmedwahdan/Library/Java/JavaVirtualMachines/openjdk-22.0.2/Contents/Home :desk:testDebugUnitTest :app:assembleDebug`
+- Build: `cd mobile/android && ./gradlew -Dorg.gradle.java.home=<path to a JDK 21+> :desk:testDebugUnitTest :app:assembleDebug`
   (Capacitor 7 needs JDK 21+; the user's default is pinned to 17).
 - Python hub (the Mac): `app/desk_os.py` (class `DeskOS`: `state_msg(display)`,
   `broadcast_state()`, `public()`, `request_join`, `answer_join`, `set_layout`,

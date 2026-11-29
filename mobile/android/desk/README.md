@@ -94,7 +94,7 @@ cd mobile/android
 ```
 
 If `~/.gradle/gradle.properties` pins JDK 17, pass a newer JDK (e.g.
-`-Dorg.gradle.java.home=/Users/ahmedwahdan/Library/Java/JavaVirtualMachines/openjdk-22.0.2/Contents/Home`).
+`-Dorg.gradle.java.home=<path to a JDK 21+>`).
 
 The APK is at `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
 

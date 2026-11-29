@@ -945,6 +945,8 @@ input[type="color"] {
   transition: color 0.15s;
 }
 .mobile-dock .dock-item.active { color: #60a5fa; }
+/* On the Mac, Displays joins the dock as a sixth item (app/static/desk.js). */
+.mobile-dock.dock-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .mobile-dock .dock-fab {
   width: 46px; height: 46px;
   margin-top: -16px;
