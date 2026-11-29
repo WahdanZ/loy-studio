@@ -4,7 +4,7 @@ package io.github.wahdanz.deskpanel.hub
 object Cards {
     val IDS = listOf(
         "clock", "mode", "meeting", "weather", "displays", "controls",
-        "pomodoro", "notes", "music",
+        "pomodoro", "notes", "meeting_notes", "music",
         "mac_stats", "mac_music", "mac_sessions", "deck",
     )
 }

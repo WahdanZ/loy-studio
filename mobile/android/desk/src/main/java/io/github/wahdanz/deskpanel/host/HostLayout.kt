@@ -26,6 +26,7 @@ object HostLayout {
         "controls" to CardDef("controls", "Scene buttons", setOf("android", "browser"), 4, 1),
         "pomodoro" to CardDef("pomodoro", "Focus timer", setOf("android", "browser"), 2, 2),
         "notes" to CardDef("notes", "Notes", setOf("android"), 2, 2),
+        "meeting_notes" to CardDef("meeting_notes", "Meeting notes", setOf("android"), 2, 2),
         "music" to CardDef("music", "Phone music", setOf("android"), 2, 1),
     )
 
@@ -41,7 +42,7 @@ object HostLayout {
             LayoutItem("clock", 2, 2),
             LayoutItem("meeting", 2, 1),
             LayoutItem("mode", 2, 1),
-            LayoutItem("notes", 2, 1),
+            LayoutItem("meeting_notes", 2, 1),
             LayoutItem("controls", 4, 1),
         ),
         "focus" to listOf(

@@ -37,6 +37,27 @@ class DeskActivity : ComponentActivity() {
         ctl.loadEvents()
     }
 
+    private var pendingMicAction: (() -> Unit)? = null
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingMicAction
+        pendingMicAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) openAppSettings()
+            ctl.hub.say("Microphone permission is needed to transcribe meetings")
+        }
+    }
+
+    private fun requestMicAndRun(onGranted: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            onGranted()
+        } else {
+            pendingMicAction = onGranted
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     private val battery = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
@@ -55,6 +76,7 @@ class DeskActivity : ComponentActivity() {
             allowMusic = { tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             openHomeSettings = ::openHomeSettings,
             isDefaultHome = ::isDefaultHome,
+            requestMic = ::requestMicAndRun,
         )
         setContent { DeskTheme { DeskPanelApp(ctl, settingsActions) } }
 

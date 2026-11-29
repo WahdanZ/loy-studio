@@ -9,12 +9,18 @@ import io.github.wahdanz.deskpanel.data.DeckButton
 import io.github.wahdanz.deskpanel.data.LaunchableApp
 import io.github.wahdanz.deskpanel.data.MacFeed
 import io.github.wahdanz.deskpanel.data.MacFeedJson
+import io.github.wahdanz.deskpanel.data.MeetingNoteRecord
+import io.github.wahdanz.deskpanel.data.MeetingNotesStore
+import io.github.wahdanz.deskpanel.data.MeetingTodo
 import io.github.wahdanz.deskpanel.data.NoteItem
 import io.github.wahdanz.deskpanel.data.PhoneMusic
 import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.data.Prefs
+import io.github.wahdanz.deskpanel.data.TranscriptLine
 import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
+import io.github.wahdanz.deskpanel.meeting.MeetingSummarizer
+import io.github.wahdanz.deskpanel.meeting.MeetingTranscriber
 import io.github.wahdanz.deskpanel.displays.DeskLedRegistry
 import io.github.wahdanz.deskpanel.displays.DisplayHub
 import io.github.wahdanz.deskpanel.host.DeskHostService
@@ -56,6 +62,24 @@ sealed interface WeatherState {
     data object Loading : WeatherState
     data class Ok(val weather: Weather) : WeatherState
     data class Failed(val message: String) : WeatherState
+}
+
+data class MeetingPrompt(
+    val key: String,
+    val title: String,
+)
+
+data class MeetingNotesUiState(
+    val records: List<MeetingNoteRecord> = emptyList(),
+    val activeId: String? = null,
+    val isRecording: Boolean = false,
+    val partialText: String = "",
+    val isSummarizing: Boolean = false,
+    val statusMessage: String? = null,
+    val prompt: MeetingPrompt? = null,
+) {
+    val activeRecord: MeetingNoteRecord?
+        get() = records.firstOrNull { it.id == activeId } ?: records.firstOrNull()
 }
 
 /**
@@ -196,6 +220,15 @@ class DeskController(private val app: Context) {
     val pomodoro: StateFlow<Pomodoro> = _pomodoro
     private var pomodoroJob: Job? = null
 
+    // --- meeting notes & live transcription ----------------------------------------------------
+    private val meetingNotesStore = MeetingNotesStore(File(app.filesDir, "meeting_notes.json"))
+    private val transcriber = MeetingTranscriber(app) { finalChunk -> appendTranscriptChunk(finalChunk) }
+    private val _meetingNotes = MutableStateFlow(MeetingNotesUiState(records = meetingNotesStore.load()))
+    val meetingNotes: StateFlow<MeetingNotesUiState> = _meetingNotes
+    private var dismissedPromptKey: String? = null
+    private var recordedPromptKey: String? = null
+    private var summarizeJob: Job? = null
+
     // --- UI events -----------------------------------------------------------------------------
     /** Fired when Home is pressed while Desk Panel is already in front: go back to the dashboard. */
     private val _home = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -251,6 +284,27 @@ class DeskController(private val app: Context) {
             }
         }
         scope.launch { settings.collect { tick() } }
+        scope.launch {
+            transcriber.isRecording.collect { rec ->
+                _meetingNotes.value = _meetingNotes.value.copy(isRecording = rec)
+                if (rec) _meetingNotes.value = _meetingNotes.value.copy(prompt = null)
+            }
+        }
+        scope.launch {
+            transcriber.partialText.collect { partial ->
+                _meetingNotes.value = _meetingNotes.value.copy(partialText = partial)
+            }
+        }
+        scope.launch {
+            transcriber.error.collect { err ->
+                if (err != null) _meetingNotes.value = _meetingNotes.value.copy(statusMessage = err)
+            }
+        }
+        scope.launch {
+            transcriber.notice.collect { note ->
+                if (note != null) _meetingNotes.value = _meetingNotes.value.copy(statusMessage = note)
+            }
+        }
         loadEvents()
         loadApps()
     }
@@ -297,6 +351,7 @@ class DeskController(private val app: Context) {
 
         val m = DashLogic.pickMeeting(_events.value, nowMs)
         _meeting.value = m
+        refreshMeetingPrompt()
         if (isHosting) {
             val endsAt = (m as? Meeting.Now)?.event?.end?.takeIf { s.autoOnAir }
             val nextAt = (m as? Meeting.Next)?.takeIf { s.autoOnAir && it.minutesUntil <= 60 }?.event?.begin
@@ -423,6 +478,7 @@ class DeskController(private val app: Context) {
                 loadWeather()
             }
         }
+        refreshMeetingPrompt()
     }
 
     private fun applyHubLayout(j: JSONObject) {
@@ -691,9 +747,241 @@ class DeskController(private val app: Context) {
         _notes.value = l
     }
 
+    // --- meeting notes & live transcription ------------------------------------------------------
+
+    private fun currentMeetingInfo(): Pair<String, String>? {
+        val m = _meeting.value
+        if (m is Meeting.Now) {
+            val t = m.event.title.ifBlank { "Meeting" }
+            return "cal:${m.event.begin}:$t" to t
+        }
+        val hubMeeting = _hubDesk.value?.meeting
+        if (hubMeeting != null) {
+            val t = hubMeeting.title.ifBlank { "Meeting" }
+            return "hub:${hubMeeting.endsAt}:$t" to t
+        }
+        val inMeetingScene = _hubDesk.value?.scene == "meeting" || hub.phone.status.value.mode == DeskMode.ON_AIR
+        if (inMeetingScene) {
+            return "scene:meeting" to "Meeting"
+        }
+        return null
+    }
+
+    private fun refreshMeetingPrompt() {
+        val st = _meetingNotes.value
+        if (!settings.value.meetingPromptOnStart || st.isRecording) {
+            if (st.prompt != null) _meetingNotes.value = st.copy(prompt = null)
+            return
+        }
+        val info = currentMeetingInfo()
+        if (info == null) {
+            if (dismissedPromptKey == "scene:meeting") dismissedPromptKey = null
+            if (recordedPromptKey == "scene:meeting") recordedPromptKey = null
+            if (st.prompt != null) _meetingNotes.value = st.copy(prompt = null)
+            return
+        }
+        val (key, title) = info
+        if (key == dismissedPromptKey || key == recordedPromptKey) {
+            if (st.prompt != null) _meetingNotes.value = st.copy(prompt = null)
+            return
+        }
+        if (st.prompt?.key != key) {
+            _meetingNotes.value = st.copy(prompt = MeetingPrompt(key, title))
+        }
+    }
+
+    fun dismissMeetingPrompt() {
+        val key = _meetingNotes.value.prompt?.key ?: return
+        dismissedPromptKey = key
+        _meetingNotes.value = _meetingNotes.value.copy(prompt = null)
+    }
+
+    fun openOrCreateMeetingDraft(titleHint: String? = null): String {
+        val st = _meetingNotes.value
+        val existing = st.activeRecord
+        if (existing != null && existing.endedAt == null) {
+            _meetingNotes.value = st.copy(activeId = existing.id)
+            return existing.id
+        }
+        val nowMs = System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val fallbackTitle = "Meeting · %02d:%02d".format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val title = titleHint?.trim()?.takeIf { it.isNotEmpty() }
+            ?: currentMeetingInfo()?.second?.takeIf { it != "Meeting" }
+            ?: fallbackTitle
+        val rec = MeetingNoteRecord(
+            id = "mtg_$nowMs",
+            title = title,
+            startedAt = nowMs,
+        )
+        val updated = listOf(rec) + st.records
+        saveMeetingRecords(updated, activeId = rec.id)
+        return rec.id
+    }
+
+    fun startMeetingRecording(titleHint: String? = null, targetRecordId: String? = null): Boolean {
+        val st = _meetingNotes.value
+        if (st.isRecording) return true
+        val recordId = if (targetRecordId != null && st.records.any { it.id == targetRecordId }) {
+            targetRecordId
+        } else {
+            val active = st.activeRecord
+            if (active != null && active.endedAt == null && active.transcript.isEmpty() && active.manualNotes.isBlank()) {
+                active.id
+            } else {
+                val nowMs = System.currentTimeMillis()
+                val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+                val fallbackTitle = "Meeting · %02d:%02d".format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+                val title = titleHint?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: currentMeetingInfo()?.second?.takeIf { it != "Meeting" }
+                    ?: fallbackTitle
+                val rec = MeetingNoteRecord(id = "mtg_$nowMs", title = title, startedAt = nowMs)
+                saveMeetingRecords(listOf(rec) + st.records, activeId = rec.id)
+                rec.id
+            }
+        }
+        val ok = transcriber.start(settings.value.meetingSpeechLang)
+        if (!ok) {
+            _meetingNotes.value = _meetingNotes.value.copy(
+                activeId = recordId,
+                statusMessage = transcriber.error.value ?: "Could not start recording",
+            )
+            return false
+        }
+        recordedPromptKey = currentMeetingInfo()?.first
+        _meetingNotes.value = _meetingNotes.value.copy(
+            activeId = recordId,
+            prompt = null,
+            statusMessage = "Listening…",
+        )
+        return true
+    }
+
+    fun stopMeetingRecording() {
+        if (!_meetingNotes.value.isRecording) return
+        val recordId = _meetingNotes.value.activeId
+        transcriber.stop()
+        if (recordId != null) {
+            val nowMs = System.currentTimeMillis()
+            updateMeetingRecord(recordId) { it.copy(endedAt = nowMs) }
+            val rec = _meetingNotes.value.records.firstOrNull { it.id == recordId }
+            if (rec != null && (rec.transcript.isNotEmpty() || rec.manualNotes.isNotBlank())) {
+                summarizeMeeting(recordId)
+            } else {
+                _meetingNotes.value = _meetingNotes.value.copy(statusMessage = "Recording stopped")
+            }
+        }
+    }
+
+    private fun appendTranscriptChunk(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val recordId = _meetingNotes.value.activeId ?: return
+        val line = TranscriptLine(System.currentTimeMillis(), clean)
+        updateMeetingRecord(recordId) { it.copy(transcript = it.transcript + line) }
+    }
+
+    fun selectMeetingRecord(id: String) {
+        if (_meetingNotes.value.records.any { it.id == id }) {
+            _meetingNotes.value = _meetingNotes.value.copy(activeId = id, statusMessage = null)
+        }
+    }
+
+    fun updateMeetingTitle(id: String, title: String) {
+        val clean = title.trim().take(80)
+        if (clean.isEmpty()) return
+        updateMeetingRecord(id) { it.copy(title = clean) }
+    }
+
+    fun updateMeetingManualNotes(id: String, notes: String) {
+        updateMeetingRecord(id) { it.copy(manualNotes = notes.take(8000)) }
+    }
+
+    fun summarizeMeeting(id: String) {
+        val rec = _meetingNotes.value.records.firstOrNull { it.id == id } ?: return
+        summarizeJob?.cancel()
+        _meetingNotes.value = _meetingNotes.value.copy(isSummarizing = true, statusMessage = "Generating summary & to-dos…")
+        summarizeJob = scope.launch {
+            val s = settings.value
+            val result = MeetingSummarizer.summarize(
+                title = rec.title,
+                transcript = rec.transcript,
+                manualNotes = rec.manualNotes,
+                provider = s.meetingAiProvider,
+                apiKey = s.meetingAiApiKey,
+            )
+            updateMeetingRecord(id) { cur ->
+                val existingKeys = cur.todos.map { it.text.lowercase() }.toMutableSet()
+                var nextId = (cur.todos.maxOfOrNull { it.id } ?: System.currentTimeMillis()) + 1L
+                val added = buildList {
+                    for (t in result.todos) {
+                        if (existingKeys.add(t.lowercase())) {
+                            add(MeetingTodo(nextId++, t, false))
+                        }
+                    }
+                }
+                cur.copy(
+                    summary = result.summary,
+                    summarySource = result.source,
+                    todos = cur.todos + added,
+                )
+            }
+            val msg = result.note ?: when (result.source) {
+                "gemini" -> "Summary ready (Gemini)"
+                "openai" -> "Summary ready (OpenAI)"
+                else -> "Summary ready (Offline)"
+            }
+            _meetingNotes.value = _meetingNotes.value.copy(isSummarizing = false, statusMessage = msg)
+        }
+    }
+
+    fun toggleMeetingTodo(recordId: String, todoId: Long) {
+        updateMeetingRecord(recordId) { cur ->
+            cur.copy(todos = cur.todos.map { if (it.id == todoId) it.copy(done = !it.done) else it })
+        }
+    }
+
+    fun addMeetingTodo(recordId: String, text: String) {
+        val clean = text.trim().take(180)
+        if (clean.isEmpty()) return
+        updateMeetingRecord(recordId) { cur ->
+            val nextId = maxOf(System.currentTimeMillis(), (cur.todos.maxOfOrNull { it.id } ?: 0L) + 1L)
+            cur.copy(todos = cur.todos + MeetingTodo(nextId, clean, false))
+        }
+    }
+
+    fun removeMeetingTodo(recordId: String, todoId: Long) {
+        updateMeetingRecord(recordId) { cur ->
+            cur.copy(todos = cur.todos.filterNot { it.id == todoId })
+        }
+    }
+
+    fun deleteMeetingRecord(recordId: String) {
+        if (_meetingNotes.value.isRecording && _meetingNotes.value.activeId == recordId) {
+            transcriber.stop()
+        }
+        val remaining = _meetingNotes.value.records.filterNot { it.id == recordId }
+        val nextActive = if (_meetingNotes.value.activeId == recordId) remaining.firstOrNull()?.id else _meetingNotes.value.activeId
+        saveMeetingRecords(remaining, activeId = nextActive)
+    }
+
+    private fun updateMeetingRecord(id: String, transform: (MeetingNoteRecord) -> MeetingNoteRecord) {
+        val list = _meetingNotes.value.records.map { if (it.id == id) transform(it) else it }
+        saveMeetingRecords(list, activeId = _meetingNotes.value.activeId)
+    }
+
+    private fun saveMeetingRecords(list: List<MeetingNoteRecord>, activeId: String?) {
+        val sorted = list.sortedByDescending { it.startedAt }.take(50)
+        meetingNotesStore.save(sorted)
+        _meetingNotes.value = _meetingNotes.value.copy(
+            records = sorted,
+            activeId = activeId?.takeIf { id -> sorted.any { it.id == id } } ?: sorted.firstOrNull()?.id,
+        )
+    }
+
     companion object {
         /** What the phone shows when no hub chose a layout. Mac cards appear once a hub is paired. */
-        val LOCAL_CARDS = setOf("clock", "mode", "meeting", "weather", "displays", "controls", "pomodoro", "notes", "music")
+        val LOCAL_CARDS = setOf("clock", "mode", "meeting", "weather", "displays", "controls", "pomodoro", "notes", "meeting_notes", "music")
         val MAC_CARDS = setOf("mac_stats", "mac_music", "mac_sessions", "deck")
     }
 }

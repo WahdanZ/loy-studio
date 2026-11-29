@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.wahdanz.deskpanel.MeetingNotesUiState
 import io.github.wahdanz.deskpanel.WeatherState
 import io.github.wahdanz.deskpanel.data.DeckButton
 import io.github.wahdanz.deskpanel.hub.HubDesk
@@ -57,6 +58,7 @@ data class DashState(
     val hubListening: Boolean = false,
     val deck: List<DeckButton> = emptyList(),
     val notes: List<NoteItem> = emptyList(),
+    val meetingNotes: MeetingNotesUiState = MeetingNotesUiState(),
     val pomodoro: Pomodoro = Pomodoro(),
     val phoneTrack: PhoneTrack? = null,
     val musicAccess: Boolean = false,
@@ -97,6 +99,9 @@ class DashActions(
     val chooseScene: (String?) -> Unit = {},
     val setCity: (String) -> Unit = {},
     val pickCity: () -> Unit = {},
+    val openMeetingNotes: () -> Unit = {},
+    val startMeetingRecording: (String?) -> Unit = {},
+    val stopMeetingRecording: () -> Unit = {},
 )
 
 enum class CardArea { MAIN, SIDE, BOTTOM }
@@ -129,6 +134,7 @@ object DashCards {
 
         DashCard("pomodoro", DeskPage.FOCUS, title = "Focus timer") { s, a -> PomodoroCard(s, a) },
         DashCard("notes", DeskPage.FOCUS, title = "Notes") { s, a -> NotesCard(s, a) },
+        DashCard("meeting_notes", DeskPage.FOCUS, title = "Meeting notes") { s, a -> MeetingNotesCard(s, a) },
         DashCard("music", DeskPage.FOCUS, title = "Playing on this phone") { s, a -> PhoneMusicCard(s, a) },
 
         DashCard("mac_stats", DeskPage.MAC, title = "Mac") { s, _ -> MacStatsCard(s) },

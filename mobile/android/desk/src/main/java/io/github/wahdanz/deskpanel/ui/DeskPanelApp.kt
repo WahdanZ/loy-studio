@@ -64,16 +64,18 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val pager = rememberPagerState(pageCount = { pagesNow.size + 1 })
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
+    var showMeetingNotes by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         ctl.home.collect {
             showSettings = false
+            showMeetingNotes = false
             pager.animateScrollToPage(0)
         }
     }
     LaunchedEffect(Unit) {
         ctl.pageStep.collect { step ->
-            if (showSettings) return@collect
+            if (showSettings || showMeetingNotes) return@collect
             val n = pagesNow.size
             val cur = pager.currentPage
             val target = if (cur >= n) 0 else ((cur + step) % n + n) % n
@@ -83,14 +85,18 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     LaunchedEffect(Unit) {
         // The hub changed the scene: show the page that scene is about (Focus page for Focus).
         ctl.pageJump.collect { name ->
-            if (showSettings) return@collect
+            if (showSettings || showMeetingNotes) return@collect
             val target = pagesNow.indexOfFirst { it.name.equals(name, ignoreCase = true) }.takeIf { it >= 0 } ?: 0
             pager.animateScrollToPage(target)
         }
     }
-    // A home screen never closes on Back: Back closes Settings, then returns to the first page.
+    // A home screen never closes on Back: Back closes overlays, then returns to the first page.
     BackHandler(enabled = true) {
-        if (showSettings) showSettings = false else if (pager.currentPage != 0) scope.launch { pager.animateScrollToPage(0) }
+        when {
+            showSettings -> showSettings = false
+            showMeetingNotes -> showMeetingNotes = false
+            pager.currentPage != 0 -> scope.launch { pager.animateScrollToPage(0) }
+        }
     }
 
     val dashActions = remember(ctl) {
@@ -119,6 +125,14 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             allowMusic = settingsActions.allowMusic,
             chooseScene = ctl::chooseScene,
             setCity = { city -> ctl.prefs.update { it.copy(city = city.trim()) } },
+            openMeetingNotes = { showMeetingNotes = true },
+            startMeetingRecording = { title ->
+                settingsActions.requestMic {
+                    ctl.startMeetingRecording(titleHint = title)
+                    showMeetingNotes = true
+                }
+            },
+            stopMeetingRecording = ctl::stopMeetingRecording,
         )
     }
 
@@ -191,6 +205,9 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
+        }
+        if (showMeetingNotes && !showSettings) {
+            MeetingNotesScreen(ctl, settingsActions.requestMic, onClose = { showMeetingNotes = false })
         }
         if (showSettings) SettingsScreen(ctl, settingsActions, onClose = { showSettings = false })
     }

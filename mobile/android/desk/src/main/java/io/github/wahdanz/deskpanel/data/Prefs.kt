@@ -27,6 +27,14 @@ data class DeskSettings(
     val role: String? = null,
     /** When role = host, also show the desk dashboard on this phone (default on). */
     val hostShowDesk: Boolean = true,
+    /** Show a one-tap "Record meeting" prompt when a meeting starts (never records silently). */
+    val meetingPromptOnStart: Boolean = true,
+    /** "offline", "gemini", or "openai" for meeting summary & to-do extraction. */
+    val meetingAiProvider: String = "offline",
+    /** Optional API key for Gemini or OpenAI; stays on this phone. */
+    val meetingAiApiKey: String = "",
+    /** Optional BCP-47 speech recognition language (e.g. "en-US"); blank = device default. */
+    val meetingSpeechLang: String = "",
 )
 
 class Prefs(context: Context) {
@@ -51,6 +59,10 @@ class Prefs(context: Context) {
             .putInt("breakMinutes", next.breakMinutes.coerceIn(1, 60))
             .apply { if (next.role == null) remove("role") else putString("role", next.role) }
             .putBoolean("hostShowDesk", next.hostShowDesk)
+            .putBoolean("meetingPromptOnStart", next.meetingPromptOnStart)
+            .putString("meetingAiProvider", next.meetingAiProvider.ifBlank { "offline" })
+            .putString("meetingAiApiKey", next.meetingAiApiKey.trim().take(256))
+            .putString("meetingSpeechLang", next.meetingSpeechLang.trim().take(20))
             .apply()
         _settings.value = readSettings()
     }
@@ -71,6 +83,10 @@ class Prefs(context: Context) {
             breakMinutes = sp.getInt("breakMinutes", d.breakMinutes),
             role = sp.getString("role", null),
             hostShowDesk = sp.getBoolean("hostShowDesk", d.hostShowDesk),
+            meetingPromptOnStart = sp.getBoolean("meetingPromptOnStart", d.meetingPromptOnStart),
+            meetingAiProvider = sp.getString("meetingAiProvider", d.meetingAiProvider) ?: d.meetingAiProvider,
+            meetingAiApiKey = sp.getString("meetingAiApiKey", d.meetingAiApiKey) ?: d.meetingAiApiKey,
+            meetingSpeechLang = sp.getString("meetingSpeechLang", d.meetingSpeechLang) ?: d.meetingSpeechLang,
         )
     }
 

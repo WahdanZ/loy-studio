@@ -24,6 +24,7 @@ CARDS: Dict[str, Dict[str, Any]] = {
     "controls": {"label": "Scene buttons", "kinds": ("android", "browser"), "size": (4, 1)},
     "pomodoro": {"label": "Focus timer", "kinds": ("android", "browser"), "size": (2, 2)},
     "notes": {"label": "Notes", "kinds": ("android",), "size": (2, 2)},
+    "meeting_notes": {"label": "Meeting notes", "kinds": ("android",), "size": (2, 2)},
     "music": {"label": "Phone music", "kinds": ("android",), "size": (2, 1)},
     "mac_stats": {"label": "Mac stats", "kinds": ("android", "browser"), "size": (2, 1)},
     "mac_music": {"label": "Mac music", "kinds": ("android", "browser"), "size": (2, 2)},
@@ -38,7 +39,7 @@ def _i(card: str, w: int, h: int) -> Dict[str, Any]:
 
 DEFAULTS: Dict[str, List[Dict[str, Any]]] = {
     "coding": [_i("clock", 2, 2), _i("mac_sessions", 2, 2), _i("mode", 2, 1), _i("mac_stats", 2, 1), _i("controls", 4, 1)],
-    "meeting": [_i("clock", 2, 2), _i("meeting", 2, 1), _i("deck", 2, 1), _i("mode", 2, 1), _i("notes", 2, 1), _i("controls", 4, 1)],
+    "meeting": [_i("clock", 2, 2), _i("meeting", 2, 1), _i("deck", 2, 1), _i("mode", 2, 1), _i("meeting_notes", 2, 1), _i("controls", 4, 1)],
     "focus": [_i("pomodoro", 2, 2), _i("notes", 2, 2), _i("mode", 2, 1), _i("music", 2, 1), _i("controls", 4, 1)],
     "break": [_i("clock", 2, 2), _i("mac_music", 2, 2), _i("weather", 2, 1), _i("mode", 2, 1), _i("controls", 4, 1)],
     "away": [_i("clock", 4, 2), _i("weather", 2, 1), _i("meeting", 2, 1), _i("controls", 4, 1)],

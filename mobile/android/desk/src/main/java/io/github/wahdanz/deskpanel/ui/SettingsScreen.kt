@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
@@ -41,6 +42,7 @@ class SettingsActions(
     val allowMusic: () -> Unit,
     val openHomeSettings: () -> Unit,
     val isDefaultHome: () -> Boolean,
+    val requestMic: (() -> Unit) -> Unit = { it() },
 )
 
 @Composable
@@ -160,7 +162,58 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                 Text("Calendar access is on.", color = Desk.muted)
             }
             Toggle("ON AIR during meetings", s.autoOnAir) { v -> ctl.prefs.update { it.copy(autoOnAir = v) } }
-            Hint("Meetings stay on this phone. All-day and declined events are skipped.")
+            Toggle("Prompt to record notes when a meeting starts", s.meetingPromptOnStart) { v ->
+                ctl.prefs.update { it.copy(meetingPromptOnStart = v) }
+            }
+            Hint("Meetings stay on this phone. Recording only starts when you tap Record.")
+
+            Spacer(Modifier.height(4.dp))
+            Text("Summary & to-do engine", color = Desk.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, label) in listOf("offline" to "Offline", "gemini" to "Gemini", "openai" to "OpenAI")) {
+                    DeskButton(
+                        text = label,
+                        active = s.meetingAiProvider == id,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(meetingAiProvider = id) } },
+                    )
+                }
+            }
+            if (s.meetingAiProvider == "gemini" || s.meetingAiProvider == "openai") {
+                var apiKey by remember(s.meetingAiApiKey) { mutableStateOf(s.meetingAiApiKey) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it.trim().take(256) },
+                        label = { Text(if (s.meetingAiProvider == "gemini") "Gemini API key" else "OpenAI API key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeskButton("Save", onClick = { ctl.prefs.update { it.copy(meetingAiApiKey = apiKey) } })
+                }
+                Hint(
+                    "Summaries send the transcript and your notes to " +
+                        (if (s.meetingAiProvider == "gemini") "Google" else "OpenAI") +
+                        ". The meeting title stays on this phone. The key is stored only on this phone. " +
+                        "Without a connection, LOY Desk makes the summary on the phone.",
+                )
+            } else {
+                Hint("Runs 100% on-device with no API key. Switch to Gemini or OpenAI anytime for AI summaries.")
+            }
+
+            var speechLang by remember(s.meetingSpeechLang) { mutableStateOf(s.meetingSpeechLang) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = speechLang,
+                    onValueChange = { speechLang = it.trim().take(20) },
+                    label = { Text("Speech language (optional)") },
+                    placeholder = { Text("e.g. en-US (blank = default)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                DeskButton("Save", onClick = { ctl.prefs.update { it.copy(meetingSpeechLang = speechLang) } })
+            }
         }
 
         Section("Screen") {

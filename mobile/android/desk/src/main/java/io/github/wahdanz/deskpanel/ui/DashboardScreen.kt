@@ -75,6 +75,7 @@ fun DashboardScreen(
     val macFeed by ctl.macFeed.collectAsState()
     val deck by ctl.deck.collectAsState()
     val notes by ctl.notes.collectAsState()
+    val meetingNotes by ctl.meetingNotes.collectAsState()
     val pomodoro by ctl.pomodoro.collectAsState()
     val phoneTrack by ctl.music.track.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
@@ -110,6 +111,9 @@ fun DashboardScreen(
                 cityDraft = settings.city
                 showCityDialog = true
             },
+            openMeetingNotes = actions.openMeetingNotes,
+            startMeetingRecording = actions.startMeetingRecording,
+            stopMeetingRecording = actions.stopMeetingRecording,
         )
     }
     LaunchedEffect(Unit) {
@@ -158,6 +162,7 @@ fun DashboardScreen(
                 hubListening = ctl.hubClient.connected,
                 deck = deck,
                 notes = notes,
+                meetingNotes = meetingNotes,
                 pomodoro = pomodoro,
                 phoneTrack = phoneTrack,
                 musicAccess = ctl.music.hasAccess(),
@@ -247,6 +252,50 @@ fun DashboardScreen(
             )
         }
 
+        // Live meeting recording indicator (always visible while recording).
+        if (meetingNotes.isRecording) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .safeDrawingPadding()
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x33EF4444))
+                    .border(1.dp, Color(0x99EF4444), RoundedCornerShape(12.dp))
+                    .clickableNoRipple { actions.openMeetingNotes() }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Text("🔴 Recording meeting · Open", color = Color(0xFFFCA5A5), fontSize = 14.sp)
+            }
+        }
+
+        // One-tap prompt when a meeting starts (never records silently).
+        meetingNotes.prompt?.let { prompt ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Desk.card)
+                    .border(1.dp, Desk.accent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    "🎙 ${prompt.title} · Record notes & transcript?",
+                    color = Desk.text,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                DeskButton("Record", small = true, active = true, onClick = { actions.startMeetingRecording(prompt.title) })
+                Text("✕", color = Desk.dim, fontSize = 16.sp, modifier = Modifier.clickableNoRipple { ctl.dismissMeetingPrompt() })
+            }
+        }
+
         // Top bar: tap the screen to show it. Hides again after 15 s.
         AnimatedVisibility(
             visible = barVisible,
@@ -257,6 +306,7 @@ fun DashboardScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (barText.isNotEmpty()) Text(barText, color = Desk.muted, fontSize = 14.sp)
                 if (onOpenHost != null) DeskButton("Host", onClick = onOpenHost, small = true)
+                DeskButton("🎙 Notes", onClick = actions.openMeetingNotes, small = true)
                 DeskButton("Apps", onClick = onOpenApps, small = true)
                 DeskButton("Settings", onClick = actions.openSettings, small = true)
             }
