@@ -41,8 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import io.github.wahdanz.deskpanel.DeskController
 import io.github.wahdanz.deskpanel.hub.DeskGrid
 import io.github.wahdanz.deskpanel.hub.HubClient
@@ -381,15 +383,24 @@ private fun PanelsPage(page: DeskPage, cards: List<DashCard>, state: DashState, 
 
 @Composable
 private fun Panel(card: DashCard, state: DashState, actions: DashActions) {
+    val shape = RoundedCornerShape(if (Desk.pixel) Desk.corner else 18.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(shape)
             .background(Desk.card)
-            .border(1.dp, Desk.border, RoundedCornerShape(18.dp))
+            .border(1.dp, Desk.border, shape)
             .padding(18.dp),
     ) {
-        card.title?.let { Text(it, color = Desk.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp)) }
+        card.title?.let {
+            Text(
+                if (Desk.pixel) it.uppercase(Locale.ROOT) else it,
+                color = Desk.muted,
+                fontSize = 15.sp,
+                fontFamily = if (Desk.pixel) FontFamily.Monospace else null,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
         card.content(state, actions)
     }
 }
@@ -416,19 +427,28 @@ private fun GridPage(items: List<LayoutItem>, state: DashState, actions: DashAct
             val card = byId.getValue(p.item.card)
             val bare = card.id in setOf("clock", "mode", "controls", "meeting", "weather")
             val cellState = state.copy(clockSize = minOf(h.value * 0.56f, w.value * 0.25f).coerceIn(28f, 160f), cellHeight = h.value)
+            val cardShape = RoundedCornerShape(Desk.corner)
             Box(
                 Modifier
                     .offset(x = (unitW + gap) * p.x, y = (unitH + gap) * p.y)
                     .size(w, h)
                     .then(
                         if (bare) Modifier.padding(horizontal = 4.dp)
-                        else Modifier.clip(RoundedCornerShape(14.dp)).background(Desk.card)
-                            .border(1.dp, Desk.border, RoundedCornerShape(14.dp)).padding(if (cellState.compact) 8.dp else 12.dp),
+                        else Modifier.clip(cardShape).background(Desk.card)
+                            .border(1.dp, Desk.border, cardShape).padding(if (cellState.compact) 8.dp else 12.dp),
                     ),
                 contentAlignment = if (bare || cellState.compact) Alignment.CenterStart else Alignment.TopStart,
             ) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    if (!bare && !cellState.compact) card.title?.let { Text(it, color = Desk.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+                    if (!bare && !cellState.compact) card.title?.let {
+                        Text(
+                            if (Desk.pixel) it.uppercase(Locale.ROOT) else it,
+                            color = Desk.muted,
+                            fontSize = 13.sp,
+                            fontFamily = if (Desk.pixel) FontFamily.Monospace else null,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
                     card.content(cellState, actions)
                 }
             }

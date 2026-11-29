@@ -191,7 +191,7 @@ fun LedMirror(status: LedStatus?, hubUrl: String?, maxSize: Dp = 180.dp) {
 
     val connected = status?.connected == true
     val powerOff = connected && !status!!.powerOn
-    val boxShape = RoundedCornerShape(6.dp)
+    val boxShape = RoundedCornerShape(if (Desk.pixel) Desk.corner else 6.dp)
     val label = when {
         !connected -> null
         powerOff -> "Off"

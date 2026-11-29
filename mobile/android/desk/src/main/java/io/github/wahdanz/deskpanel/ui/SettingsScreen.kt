@@ -113,6 +113,7 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
         }
 
         Section("Clock and pages") {
+            Toggle("Pixel look — LED-style screen", s.pixelLook) { v -> ctl.prefs.update { it.copy(pixelLook = v) } }
             Toggle("12-hour clock", s.hour12) { v -> ctl.prefs.update { it.copy(hour12 = v) } }
             Toggle("Volume keys switch pages", s.volumeKeysPages) { v -> ctl.prefs.update { it.copy(volumeKeysPages = v) } }
             Hint("Swipe left and right for the Home, Focus and Mac pages, then Apps.")

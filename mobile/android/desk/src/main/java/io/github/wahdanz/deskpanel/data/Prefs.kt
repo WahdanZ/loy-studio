@@ -35,6 +35,8 @@ data class DeskSettings(
     val meetingAiApiKey: String = "",
     /** Optional BCP-47 speech recognition language (e.g. "en-US"); blank = device default. */
     val meetingSpeechLang: String = "",
+    /** Retro LED-style desk screen with pixel clock. */
+    val pixelLook: Boolean = false,
 )
 
 class Prefs(context: Context) {
@@ -63,6 +65,7 @@ class Prefs(context: Context) {
             .putString("meetingAiProvider", next.meetingAiProvider.ifBlank { "offline" })
             .putString("meetingAiApiKey", next.meetingAiApiKey.trim().take(256))
             .putString("meetingSpeechLang", next.meetingSpeechLang.trim().take(20))
+            .putBoolean("pixelLook", next.pixelLook)
             .apply()
         _settings.value = readSettings()
     }
@@ -87,6 +90,7 @@ class Prefs(context: Context) {
             meetingAiProvider = sp.getString("meetingAiProvider", d.meetingAiProvider) ?: d.meetingAiProvider,
             meetingAiApiKey = sp.getString("meetingAiApiKey", d.meetingAiApiKey) ?: d.meetingAiApiKey,
             meetingSpeechLang = sp.getString("meetingSpeechLang", d.meetingSpeechLang) ?: d.meetingSpeechLang,
+            pixelLook = sp.getBoolean("pixelLook", d.pixelLook),
         )
     }
 

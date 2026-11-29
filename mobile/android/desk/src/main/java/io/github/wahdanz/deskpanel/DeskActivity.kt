@@ -21,8 +21,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import io.github.wahdanz.deskpanel.ui.Desk as DeskPalette
 import io.github.wahdanz.deskpanel.ui.DeskPanelApp
 import io.github.wahdanz.deskpanel.ui.DeskTheme
+import io.github.wahdanz.deskpanel.ui.Palettes
 import io.github.wahdanz.deskpanel.ui.SettingsActions
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -70,6 +72,7 @@ class DeskActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hideSystemBars()
         ctl.start()
+        DeskPalette.palette = if (ctl.settings.value.pixelLook) Palettes.Pixel else Palettes.Default
 
         val settingsActions = SettingsActions(
             allowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) },
@@ -84,7 +87,8 @@ class DeskActivity : ComponentActivity() {
 
         // Screen care: keep awake (always, or while charging) and dim the backlight at night.
         lifecycleScope.launch {
-            ctl.settings.combine(ctl.night) { s, night -> s to night }.collect { (_, night) ->
+            ctl.settings.combine(ctl.night) { s, night -> s to night }.collect { (s, night) ->
+                DeskPalette.palette = if (s.pixelLook) Palettes.Pixel else Palettes.Default
                 applyKeepAwake()
                 window.attributes = window.attributes.apply {
                     screenBrightness = if (night) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE

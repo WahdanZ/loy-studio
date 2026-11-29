@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -157,6 +158,26 @@ object DashCards {
 private fun ClockCard(s: DashState) {
     val cal = Calendar.getInstance().apply { timeInMillis = s.now }
     val (time, suffix) = DashLogic.clockParts(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), s.settings.hour12)
+    val dateStr = SimpleDateFormat(dateSkeleton(), Locale.getDefault()).format(Date(s.now))
+    if (Desk.pixel) {
+        val dot = (s.clockSize / 12f).coerceIn(3f, 11f).dp
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PixelText(text = time, dot = dot, color = Desk.clock)
+            if (suffix.isNotEmpty()) {
+                PixelText(text = suffix, dot = (dot.value * 0.4f).coerceAtLeast(2f).dp, color = Desk.dim)
+            }
+        }
+        Text(
+            dateStr.uppercase(Locale.getDefault()),
+            fontSize = if (s.inGrid) (s.clockSize * 0.18f).coerceIn(11f, 18f).sp else (s.clockSize * 0.15f).coerceIn(14f, 24f).sp,
+            fontFamily = FontFamily.Monospace,
+            color = Desk.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = if (s.inGrid) 6.dp else 10.dp),
+        )
+        return
+    }
     Text(
         buildAnnotatedString {
             append(time)
@@ -170,7 +191,7 @@ private fun ClockCard(s: DashState) {
         maxLines = 1,
     )
     Text(
-        SimpleDateFormat(dateSkeleton(), Locale.getDefault()).format(Date(s.now)),
+        dateStr,
         fontSize = if (s.inGrid) (s.clockSize * 0.2f).coerceIn(13f, 22f).sp else (s.clockSize * 0.17f).coerceIn(18f, 30f).sp,
         color = Desk.muted,
         maxLines = 1,
@@ -187,18 +208,26 @@ private fun dateSkeleton(): String =
 private fun ModeBanner(mode: DeskMode?, inGrid: Boolean = false, compact: Boolean = false) {
     if (mode == null) return
     val c = Color(mode.color)
+    val shape = RoundedCornerShape(if (Desk.pixel) Desk.corner else if (compact) 12.dp else 16.dp)
     Row(
         Modifier
             .padding(top = if (inGrid) 0.dp else 18.dp)
-            .clip(RoundedCornerShape(if (compact) 12.dp else 16.dp))
+            .clip(shape)
             .background(c.copy(alpha = 0.16f))
-            .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(if (compact) 12.dp else 16.dp))
+            .border(1.dp, c.copy(alpha = 0.6f), shape)
             .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 5.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(mode.emoji, fontSize = if (compact) 18.sp else 26.sp)
         Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
-        Text(mode.label, fontSize = if (compact) 18.sp else 26.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1)
+        Text(
+            if (Desk.pixel) mode.label.uppercase(Locale.ROOT) else mode.label,
+            fontSize = if (compact) 18.sp else 26.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = if (Desk.pixel) FontFamily.Monospace else null,
+            color = c,
+            maxLines = 1,
+        )
     }
 }
 
@@ -332,21 +361,23 @@ private fun DisplayRow(d: Display, st: DisplayStatus, a: DashActions) {
 private fun HubSceneBanner(s: DashState, desk: HubDesk) {
     val scene = desk.scenes.firstOrNull { it.id == desk.scene } ?: return
     val c = Color(scene.color)
+    val shape = RoundedCornerShape(if (Desk.pixel) Desk.corner else if (s.compact) 10.dp else 14.dp)
     Row(
         Modifier.padding(top = if (s.inGrid) 0.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            scene.label,
+            if (Desk.pixel) scene.label.uppercase(Locale.ROOT) else scene.label,
             fontSize = if (s.compact) 17.sp else 24.sp,
             fontWeight = FontWeight.Bold,
+            fontFamily = if (Desk.pixel) FontFamily.Monospace else null,
             color = c,
             maxLines = 1,
             modifier = Modifier
-                .clip(RoundedCornerShape(if (s.compact) 10.dp else 14.dp))
+                .clip(shape)
                 .background(c.copy(alpha = 0.16f))
-                .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(if (s.compact) 10.dp else 14.dp))
+                .border(1.dp, c.copy(alpha = 0.6f), shape)
                 .padding(horizontal = if (s.compact) 12.dp else 16.dp, vertical = if (s.compact) 4.dp else 8.dp),
         )
         desk.autoReason?.let {

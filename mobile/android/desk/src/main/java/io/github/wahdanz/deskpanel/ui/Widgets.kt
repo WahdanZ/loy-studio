@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -24,11 +25,12 @@ fun DeskButton(
     small: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(if (small) 10.dp else 14.dp)
+    val shape = RoundedCornerShape(if (Desk.pixel) Desk.corner else if (small) 10.dp else 14.dp)
     Text(
         text,
-        color = if (active) androidx.compose.ui.graphics.Color.White else Desk.clock,
+        color = if (active) (if (Desk.pixel) Desk.accent else androidx.compose.ui.graphics.Color.White) else Desk.clock,
         fontSize = if (small) 13.sp else 16.sp,
+        fontFamily = if (Desk.pixel) FontFamily.Monospace else null,
         maxLines = 1,
         modifier = modifier
             .alpha(if (enabled) 1f else 0.4f)
