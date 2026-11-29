@@ -26,6 +26,21 @@ A 100% local, privacy-first controller, creative pixel studio, and smart-desk au
 | :---: | :---: |
 | <img src="docs/screenshots/mobile_home.png" width="300" alt="Mobile Home" /> | <img src="docs/screenshots/mobile_create.png" width="300" alt="Mobile Create Studio" /> |
 
+### Desk OS: phones and browsers as desk screens
+LOY Studio on the Mac runs the desk. Old phones (the LOY Desk Android app) and any browser at `/display` join it and show the scene, a clock, a focus timer, Mac music and stats, Claude Code sessions, and a live copy of the LED panel. See [docs/desk-os.md](docs/desk-os.md).
+
+| Phone: Coding scene | Phone: Pixel look (LED-style screen) |
+| :---: | :---: |
+| <img src="docs/screenshots/desk_phone_coding.jpg" width="420" alt="LOY Desk phone showing the Coding scene with Claude Code sessions, Mac stats and the LED mirror card" /> | <img src="docs/screenshots/desk_phone_pixel.jpg" width="420" alt="LOY Desk phone in Pixel look with a dot-matrix clock" /> |
+
+| Phone: Focus timer, Mac music, LED mirror | Any browser at `/display` |
+| :---: | :---: |
+| <img src="docs/screenshots/desk_phone_focus.jpg" width="420" alt="LOY Desk phone showing the focus timer, Mac music and the LED mirror card" /> | <img src="docs/screenshots/desk_browser_display.jpg" width="420" alt="Browser desk display showing the focus timer, Mac music, Mac stats and the LED mirror card" /> |
+
+| Mac: a new screen asks to join | Mac: every display, its cards and the LED panel |
+| :---: | :---: |
+| <img src="docs/screenshots/desk_mac_join.jpg" width="420" alt="LOY Studio Displays tab with a join request and Allow/Deny buttons" /> | <img src="docs/screenshots/desk_mac_displays.jpg" width="420" alt="LOY Studio Displays tab listing the LED panel, a phone and a browser display" /> |
+
 ---
 
 ## Supported Display Hardware
@@ -58,6 +73,10 @@ A 100% local, privacy-first controller, creative pixel studio, and smart-desk au
 - **Google Home & Nest Hub Native Control (Local Matter Bridge)**:
   - Built-in 100% offline **Matter** bridge (`matter/bridge.mjs`) that pairs directly with Google Home / Google Nest Hub over local Wi-Fi — zero cloud accounts.
   - Exposes **`Desk Display`** (On/Off + `0–100%` Brightness slider) and voice-controllable scene switches (**`On Air Mode`**, **`Coding Mode`**, **`Synthwave Clock`**, **`Weather Clock`**) for *"Hey Google"* commands and Google Home Routines.
+- **Desk OS (phones and browsers as desk screens)**:
+  - One desk state on the Mac: scenes (`Coding`, `Meeting`, `Focus`, `Break`, `Away`, `Night`), a focus timer, and rules (meeting, call, away, night, coding, Claude Code alerts) that switch every screen and the LED panel together.
+  - Screens join with a code you approve on the Mac. Each screen gets its own cards per scene on a 4-column grid (clock, meeting, weather, focus timer, notes, meeting notes, phone music, Mac stats, Mac music, Claude Code sessions, Control deck, LED mirror).
+  - **LOY Desk** (Android): turns a spare phone into an always-on desk screen and home app, with a Pixel look, burn-in care, and Display, Remote and Host roles. Host runs the desk on the phone itself, with no Mac. See [mobile/android/desk/README.md](mobile/android/desk/README.md).
 - **Smart Desk Automation & macOS Menu Bar**:
   - Zero-touch Mac context detection (auto `ON AIR` when Camera/Zoom is active, auto `Coding` in IDEs/Terminals, auto `BRB` when idle, Apple Calendar 5-minute meeting alerts).
   - Webhook alert flash (`POST /api/notify`) that displays a temporary alert and auto-restores the previous mode, plus optional keyless Open-Meteo Pixel Weather + RTC Clock and Hydration reminders.
@@ -90,12 +109,14 @@ A 100% local, privacy-first controller, creative pixel studio, and smart-desk au
 ├── gifs/               # 18 built-in 64×64 pixel-art & Work Mode animated GIFs
 ├── matter/             # Local Matter bridge for Google Home / Nest Hub voice & tile control
 ├── macos/              # macOS Menu Bar app, launchd plist template & loy_ctl.sh helper
+├── mobile/             # Android app (Capacitor) with the native LOY Desk module (mobile/android/desk)
 ├── desktop_app.py      # Portable desktop launcher (pywebview)
 ├── build_portable.py   # PyInstaller builder for macOS (.app) & Windows (.exe)
 ├── .github/workflows/  # Automated CI/CD Release Pipeline (macOS & Windows)
 ├── poc/                # Command-line controller (loy_cli.py)
 ├── tools/              # Pixel-art GIF generators & utility scripts
-├── docs/screenshots/   # Desktop & mobile UI screenshots
+├── docs/               # Desk OS guide (desk-os.md) and plans
+├── docs/screenshots/   # Desktop, mobile & Desk OS screenshots
 └── tests/              # Automated pytest suite
 ```
 

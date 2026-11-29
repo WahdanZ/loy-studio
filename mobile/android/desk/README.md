@@ -13,6 +13,18 @@ the Control deck buttons you tap.
 Kotlin + Jetpack Compose library module (`:desk`) inside `mobile/android`, Android 8.0 (API 26)
 and newer.
 
+## Screenshots
+
+| Coding scene | Pixel look |
+| :---: | :---: |
+| <img src="../../../docs/screenshots/desk_phone_coding.jpg" width="420" alt="Coding scene with Claude Code sessions, Mac stats and the LED mirror card" /> | <img src="../../../docs/screenshots/desk_phone_pixel.jpg" width="420" alt="Pixel look with a dot-matrix clock" /> |
+
+| Focus timer, Mac music and LED mirror | Joining: the Mac asks you to allow the phone |
+| :---: | :---: |
+| <img src="../../../docs/screenshots/desk_phone_focus.jpg" width="420" alt="Focus timer, Mac music and the LED mirror card" /> | <img src="../../../docs/screenshots/desk_mac_join.jpg" width="420" alt="LOY Studio on the Mac with a join request" /> |
+
+Taken on the Android emulator with a test hub and demo data.
+
 ## What it does
 
 | | |
