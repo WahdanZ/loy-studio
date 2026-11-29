@@ -55,19 +55,23 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
     private var reconnectJob: Job? = null
     private var joinJob: Job? = null
 
+    /** True while this phone hosts its own desk: stay off the Mac's hub but keep the pairing. */
+    @Volatile private var paused = false
+
     fun start() {
-        if (prefs.hubToken != null && ws == null) connect()
+        if (!paused && prefs.hubToken != null && ws == null) connect()
     }
 
     /** Back in front: reconnect now instead of waiting for the back-off. */
     fun nudge() {
-        if (prefs.hubToken != null && _link.value is Link.Offline) {
+        if (!paused && prefs.hubToken != null && _link.value is Link.Offline) {
             retryMs = 1_000L
             connect()
         }
     }
 
     private fun connect() {
+        if (paused) return
         val base = prefs.hubUrl ?: return
         val token = prefs.hubToken ?: return
         reconnectJob?.cancel()
@@ -105,7 +109,7 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
 
     private fun dropped(socket: WebSocket, reason: String) {
         scope.launch(Dispatchers.Main) {
-            if (socket !== ws || prefs.hubToken == null) return@launch
+            if (socket !== ws || prefs.hubToken == null || paused) return@launch
             ws = null
             _link.value = Link.Offline(reason)
             listener.onHubGone()
@@ -181,6 +185,29 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
     }
 
     /** Leave the hub (or the hub removed us). */
+    /**
+     * Leave the hub for now without unpairing (this phone starts hosting). The token and address
+     * stay saved, so [resume] reconnects with no new join or Allow on the Mac.
+     */
+    fun pause() {
+        paused = true
+        reconnectJob?.cancel()
+        joinJob?.cancel()
+        val s = ws
+        ws = null
+        s?.close(1000, "Hosting")
+        _link.value = if (prefs.hubToken == null) Link.NotPaired else Link.Offline("Paused while this phone hosts")
+        listener.onHubGone()
+    }
+
+    /** Back from hosting: reconnect to the saved hub, if any. */
+    fun resume() {
+        if (!paused) return
+        paused = false
+        retryMs = 1_000L
+        if (prefs.hubToken != null) connect()
+    }
+
     fun forget() {
         reconnectJob?.cancel()
         val s = ws

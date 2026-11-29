@@ -43,6 +43,12 @@ class AppDeskLed(private val context: Context) : DeskLed {
         ContextCompat.startForegroundService(context, intent)
     }
 
+    override fun setPower(on: Boolean) {
+        val intent = Intent(context, DisplayService::class.java)
+            .setAction(if (on) DisplayService.ACTION_SCREEN_ON else DisplayService.ACTION_SCREEN_OFF)
+        ContextCompat.startForegroundService(context, intent)
+    }
+
     override fun brightness(delta: Int) {
         val intent = Intent(context, DisplayService::class.java)
             .setAction(DisplayService.ACTION_BRIGHTNESS)

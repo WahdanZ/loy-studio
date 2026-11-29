@@ -50,6 +50,7 @@ class HostServer(
         }
         runCatching { stop() }
         scheduler.shutdownNow()
+        hubExecutor.shutdown()
     }
 
     /** Run a hub operation serialized on the single hub thread and return its result. */
@@ -132,7 +133,10 @@ class HostServer(
         return res
     }
 
-    override fun openWebSocket(handshake: IHTTPSession): WebSocket = DeskWebSocket(handshake)
+    // The handshake's stream is wrapped so an oversized frame closes the connection before NanoWSD
+    // allocates it (see WsFrameLimiter).
+    override fun openWebSocket(handshake: IHTTPSession): WebSocket =
+        DeskWebSocket(FrameLimitedSession(handshake, MAX_BODY_BYTES))
 
     private inner class DeskWebSocket(handshake: IHTTPSession) : WebSocket(handshake) {
         private val sendLock = Any()

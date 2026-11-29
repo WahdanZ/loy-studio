@@ -107,4 +107,36 @@ class HostServerTest {
             http.connectionPool.evictAll()
         }
     }
+
+    @Test
+    fun oversizedMessageBeforeHelloClosesOnlyThatConnection() {
+        val desk = HostDesk(File(tmp.root, "desk_host2.json"), "Test Phone")
+        val server = HostServer(desk = desk, assetLoader = { null }, port = 0)
+        server.startServer()
+        val port = server.listeningPort
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        try {
+            val ended = LinkedBlockingQueue<String>()
+            http.newWebSocket(
+                Request.Builder().url("ws://127.0.0.1:$port/api/desk/ws").build(),
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        webSocket.send("a".repeat(200_000)) // over the 64 KB limit, no hello
+                    }
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { ended.put("closed") }
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { ended.put("closing") }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { ended.put("failure") }
+                },
+            )
+            assertTrue("the server should drop the connection", ended.poll(5, TimeUnit.SECONDS) != null)
+
+            // The server still works for everyone else.
+            val joinBody = JSONObject().put("name", "Tablet").put("kind", "browser").toString()
+                .toRequestBody("application/json".toMediaType())
+            http.newCall(Request.Builder().url("http://127.0.0.1:$port/api/desk/join").post(joinBody).build())
+                .execute().use { res -> assertEquals(200, res.code) }
+        } finally {
+            server.stopServer()
+        }
+    }
 }

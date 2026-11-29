@@ -123,13 +123,13 @@ class DeskController(private val app: Context) {
             hubName = prefs.settings.value.deviceName,
             led = { scene, prev ->
                 val l = DeskLedRegistry.led ?: return@HostDesk
-                when {
-                    scene == "night" -> if (l.status.value.powerOn) l.togglePower()
-                    prev == "night" && !l.status.value.powerOn -> {
-                        l.togglePower()
-                        scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m -> l.mode(m.gif, m.label) }
-                    }
-                    else -> scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m -> l.mode(m.gif, m.label) }
+                // Explicit on/off: the cached power state can be stale, and a toggle could turn
+                // the panel on at night.
+                if (scene == "night") {
+                    l.setPower(false)
+                } else {
+                    if (prev == "night") l.setPower(true)
+                    scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m -> l.mode(m.gif, m.label) }
                 }
             },
         )
@@ -246,7 +246,7 @@ class DeskController(private val app: Context) {
                     hub.phone.set(mode)
                     pomodoroJob?.cancel()
                     _pomodoro.value = st.timer
-                    _hubDesk.value = HubDesk.parse(hostDesk.stateMsg())
+                    _hubDesk.value = HubDesk.parse(hostDesk.localState.value)
                 }
             }
         }
@@ -533,7 +533,8 @@ class DeskController(private val app: Context) {
     private fun startHosting() {
         if (hostServer != null) return
         finder.stop()
-        if (prefs.hubToken != null) hubClient.forget()
+        // Stay off the Mac's hub while hosting, but keep the pairing for when hosting stops.
+        hubClient.pause()
         _hostError.value = null
         val srv = HostServer(
             desk = hostDesk,
@@ -548,7 +549,7 @@ class DeskController(private val app: Context) {
             hostAnnouncer.start(settings.value.deviceName, HostServer.DEFAULT_PORT)
             DeskHostService.start(app)
             refreshHostUrl()
-            _hubDesk.value = HubDesk.parse(hostDesk.stateMsg())
+            _hubDesk.value = HubDesk.parse(hostDesk.localState.value)
             hostTickerJob?.cancel()
             hostTickerJob = scope.launch {
                 var ticks = 0
@@ -582,6 +583,7 @@ class DeskController(private val app: Context) {
         _hostUrl.value = null
         _hostError.value = null
         if (!hubClient.connected) _hubDesk.value = null
+        hubClient.resume()
     }
 
     private fun refreshHostUrl() {

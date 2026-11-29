@@ -15,6 +15,8 @@ interface DeskLed {
     val status: StateFlow<LedStatus>
     fun mode(gif: String, label: String)
     fun togglePower()
+    /** Screen on or off, whatever its current state (Night must never turn it on). */
+    fun setPower(on: Boolean)
     fun brightness(delta: Int)
     fun refresh()
     fun openStudio()

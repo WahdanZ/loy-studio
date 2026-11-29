@@ -97,6 +97,13 @@ class HostDesk(
     /** Live snapshot for the Host UI on this phone. */
     val state: StateFlow<AdminState> = _state
 
+    private val _localState = MutableStateFlow(stateMsg())
+    /**
+     * This phone's own desk state message, built on the hub thread. Read this from the UI, never
+     * [stateMsg]: that walks the live collections the hub thread changes.
+     */
+    val localState: StateFlow<JSONObject> = _localState
+
     init {
         load()
         publishLocalState()
@@ -334,6 +341,7 @@ class HostDesk(
 
     private fun publishLocalState() {
         _state.value = AdminState.parse(adminStateMsg())
+        _localState.value = stateMsg()
     }
 
     // --- messages ------------------------------------------------------------------------------

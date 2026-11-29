@@ -184,6 +184,9 @@ def test_server_role_route_and_ws_admin_roundtrip(tmp_path, monkeypatch):
     async def go():
         monkeypatch.setattr(server, "DATA_DIR", tmp_path)
         app = server.create_app()
+        # No background loops: they read this Mac's real calendar, idle time and Claude sessions
+        # and send extra messages, which made this test flaky.
+        app.on_startup.clear()
         async with TestClient(TestServer(app)) as client:
             r = await client.post("/api/desk/join", json={"name": "Remote Phone", "kind": "android"})
             jid = (await r.json())["id"]
@@ -198,22 +201,23 @@ def test_server_role_route_and_ws_admin_roundtrip(tmp_path, monkeypatch):
 
             async with client.ws_connect("/api/desk/ws") as ws:
                 await ws.send_json({"type": "hello", "token": token})
-                got_admin = False
-                for _ in range(5):
-                    m = await ws.receive_json(timeout=2)
-                    if m["type"] == "admin_state":
-                        got_admin = True
-                        break
-                assert got_admin
+                async def wait_for(match, seconds=5.0):
+                    """Read messages until one matches; fail after `seconds`, however many arrive."""
+                    loop = asyncio.get_running_loop()
+                    end = loop.time() + seconds
+                    while loop.time() < end:
+                        try:
+                            m = await ws.receive_json(timeout=max(0.05, end - loop.time()))
+                        except asyncio.TimeoutError:
+                            break
+                        if match(m):
+                            return m
+                    raise AssertionError("expected message did not arrive")
+
+                await wait_for(lambda m: m["type"] == "admin_state")
 
                 await ws.send_json({"type": "admin", "action": "rules", "patch": {"rules": {"night": False}}})
-                updated = False
-                for _ in range(5):
-                    m = await ws.receive_json(timeout=2)
-                    if m["type"] == "admin_state" and m["rules"]["rules"]["night"] is False:
-                        updated = True
-                        break
-                assert updated
+                await wait_for(lambda m: m["type"] == "admin_state" and m["rules"]["rules"]["night"] is False)
 
     asyncio.run(go())
 
