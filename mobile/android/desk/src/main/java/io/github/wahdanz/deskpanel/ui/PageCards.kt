@@ -116,7 +116,7 @@ fun PhoneMusicCard(s: DashState, a: DashActions) {
         Text("Nothing playing", color = Desk.dim, fontSize = 18.sp)
         return
     }
-    if (s.compact) CompactTrack(t.title, t.artist, t.playing) { a.phoneMusic(it) }
+    if (shortForTrack(s)) CompactTrack(t.title, t.artist, t.playing) { a.phoneMusic(it) }
     else TrackView(t.title, t.artist, t.app, t.playing) { a.phoneMusic(it) }
 }
 
@@ -187,9 +187,17 @@ fun MacMusicCard(s: DashState, a: DashActions) {
         DeskButton("⏯", onClick = { a.macMedia("playpause") })
         return
     }
-    if (s.compact) CompactTrack(m.title, m.artist, m.playing) { a.macMedia(it) }
+    if (shortForTrack(s)) CompactTrack(m.title, m.artist, m.playing) { a.macMedia(it) }
     else TrackView(m.title, m.artist, m.app, m.playing) { a.macMedia(it) }
 }
+
+/**
+ * The full track view (title, artist, app, three buttons) plus the card title and padding needs
+ * about 230 dp, more than a one-row cell on most phones, so music cards go compact below that.
+ */
+internal fun shortForTrack(s: DashState): Boolean = s.inGrid && s.cellHeight < TRACK_VIEW_MIN_DP
+
+internal const val TRACK_VIEW_MIN_DP = 230f
 
 /** One row: title and artist, then play/pause and next. For short cells on the hub grid. */
 @Composable

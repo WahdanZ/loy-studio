@@ -223,19 +223,33 @@
     if (!st) return;
     setStatus(`${st.hub} · connected`);
     const now = new Date();
-    const items = (layout.items || []).filter((it) => it.card !== "weather" && it.card !== "notes" && it.card !== "music" && it.card !== "displays");
-    const rows = Math.max(1, place(items));
+    // Narrow screens (a phone's browser) get 2 columns that scroll; wide cards take the full width.
+    const narrow = window.innerWidth < NARROW_PX;
+    const cols = narrow ? 2 : 4;
+    const items = (layout.items || [])
+      .filter((it) => it.card !== "weather" && it.card !== "notes" && it.card !== "music" && it.card !== "displays")
+      .map((it) => ({ ...it, w: Math.min(it.w, cols) }));
+    const rows = Math.max(1, place(items, cols));
     const cells = items.map((it) => {
       const view = cardView(it.card, now);
       if (!view) return null;
       const bare = it.card === "clock" || it.card === "mode" || it.card === "controls";
-      return h("div", { class: `cell${bare ? "" : " panel"}`, style: `grid-column:span ${Math.min(it.w, 4)};grid-row:span ${it.h}` }, view);
+      return h("div", { class: `cell${bare ? "" : " panel"}`, style: `grid-column:span ${it.w};grid-row:span ${it.h}` }, view);
     }).filter(Boolean);
     app.classList.toggle("night", st.scene === "night");
+    app.classList.toggle("narrow", narrow);
     const alerts = (st.alerts || []).map((a) => h("div", { class: "alert" }, `⚠ ${a.text}`));
+    const rowSize = narrow ? `minmax(${NARROW_ROW_PX}px,1fr)` : "minmax(0,1fr)";
     app.replaceChildren(...alerts.length ? [h("div", { class: "alerts" }, ...alerts)] : [],
-      h("div", { class: "desk", style: `grid-template-rows:repeat(${rows},minmax(0,1fr))` }, ...cells));
+      h("div", { class: "desk", style: `grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},${rowSize})` }, ...cells));
   }
+  const NARROW_PX = 700;
+  const NARROW_ROW_PX = 150;
+  let lastNarrow = window.innerWidth < NARROW_PX;
+  window.addEventListener("resize", () => {
+    const n = window.innerWidth < NARROW_PX;
+    if (n !== lastNarrow) { lastNarrow = n; render(); }
+  });
 
   // Clock, countdown and burn-in drift.
   const DRIFT = [[0, 0], [1, 0], [2, 1], [1, 2], [0, 2], [-1, 1], [-2, 0], [-1, -1], [0, -2], [1, -1]];

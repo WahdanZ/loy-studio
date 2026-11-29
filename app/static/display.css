@@ -29,6 +29,9 @@ button.on { border-color: var(--accent); background: #13254a; color: #fff; }
 .alerts { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; flex-direction: column; gap: 6px; }
 .alert { color: #fbbf24; background: #f59e0b33; border: 1px solid #f59e0b99; border-radius: 12px; padding: 8px 14px; font-size: 17px; white-space: nowrap; }
 .desk { height: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: dense; gap: 14px; }
+#app.narrow { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#app.narrow .desk { height: auto; min-height: 100%; gap: 10px; }
+#app.narrow .alert { white-space: normal; max-width: calc(100vw - 32px); }
 .cell { min-width: 0; min-height: 0; overflow: hidden; container-type: size; display: flex; flex-direction: column; justify-content: center; }
 .cell.panel { justify-content: flex-start; overflow: auto; }
 .c-center { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6px; height: 100%; }
