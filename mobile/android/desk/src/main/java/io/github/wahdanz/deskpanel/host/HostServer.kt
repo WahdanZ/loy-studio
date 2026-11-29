@@ -6,8 +6,10 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.net.Socket
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -52,6 +54,10 @@ class HostServer(
         scheduler.shutdownNow()
         hubExecutor.shutdown()
     }
+
+    // Skip NanoHTTPD's reverse-DNS lookup of each client (about 6 s per request on home Wi-Fi).
+    override fun createClientHandler(finalAccept: Socket, inputStream: InputStream): ClientHandler =
+        super.createClientHandler(NoLookupSocket(finalAccept), inputStream)
 
     /** Run a hub operation serialized on the single hub thread and return its result. */
     fun <T> onHub(block: () -> T): T = hubExecutor.submit(Callable { block() }).get()
