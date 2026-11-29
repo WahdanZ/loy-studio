@@ -79,6 +79,14 @@ class HostServer(
                 serveAsset("display.js", "application/javascript; charset=utf-8")
             method == Method.GET && uri == "/static/display.css" ->
                 serveAsset("display.css", "text/css; charset=utf-8")
+            method == Method.GET && uri.startsWith("/gifs/") -> {
+                val name = uri.removePrefix("/gifs/")
+                if (!GIF_NAME_RE.matches(name) || name.contains("..")) {
+                    jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "Not found"))
+                } else {
+                    serveAsset("public/gifs/$name", "image/gif")
+                }
+            }
             method == Method.POST && uri == "/api/desk/join" ->
                 handleJoin(session)
             method == Method.GET && uri.startsWith("/api/desk/join/") -> {
@@ -244,6 +252,7 @@ class HostServer(
 
     companion object {
         const val DEFAULT_PORT = 18420
+        val GIF_NAME_RE = Regex("^[A-Za-z0-9_.-]+\\.gif$")
         private const val MAX_BODY_BYTES = 64 * 1024
         private const val HELLO_TIMEOUT_S = 10L
         private const val PING_EVERY_S = 20L

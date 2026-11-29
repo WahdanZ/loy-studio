@@ -42,6 +42,7 @@ import io.github.wahdanz.deskpanel.data.DeskSettings
 import io.github.wahdanz.deskpanel.displays.Display
 import io.github.wahdanz.deskpanel.displays.DisplayKind
 import io.github.wahdanz.deskpanel.displays.DisplayStatus
+import io.github.wahdanz.deskpanel.displays.LedStatus
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import io.github.wahdanz.deskpanel.logic.Meeting
@@ -70,6 +71,8 @@ data class DashState(
     val weather: WeatherState,
     val phoneMode: DeskMode?,
     val displays: List<Pair<Display, DisplayStatus>>,
+    val ledStatus: LedStatus? = null,
+    val hubUrl: String? = null,
     val clockSize: Float,
     /** Height of the card's cell in dp on the hub grid; 0 = not on a grid. Short cells get compact cards. */
     val cellHeight: Float = 0f,
@@ -130,6 +133,10 @@ object DashCards {
         DashCard("meeting", DeskPage.HOME, CardArea.MAIN) { s, a -> MeetingLine(s, a) },
         DashCard("weather", DeskPage.HOME, CardArea.MAIN) { s, a -> WeatherLine(s, a) },
         DashCard("displays", DeskPage.HOME, CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
+        DashCard("led", DeskPage.HOME, CardArea.SIDE, title = "LED panel") { s, _ ->
+            val max = if (s.inGrid) (s.cellHeight - (if (s.compact) 36f else 62f)).coerceIn(64f, 220f).dp else 150.dp
+            LedMirror(s.ledStatus, s.hubUrl, maxSize = max)
+        },
         DashCard("controls", DeskPage.HOME, CardArea.BOTTOM) { s, a -> ControlsRow(s, a) },
 
         DashCard("pomodoro", DeskPage.FOCUS, title = "Focus timer") { s, a -> PomodoroCard(s, a) },

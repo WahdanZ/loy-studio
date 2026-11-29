@@ -71,6 +71,7 @@ data class HubDesk(
                         name = if (l.isNull("name")) null else l.optString("name").ifBlank { null },
                         nowPlaying = if (l.isNull("nowPlaying")) null else l.optString("nowPlaying").ifBlank { null },
                         nowPlayingGif = prev?.substringAfterLast('/')?.takeIf { it.endsWith(".gif") },
+                        preview = prev,
                     )
                 },
                 weather = j.optJSONObject("weather")?.let { w ->

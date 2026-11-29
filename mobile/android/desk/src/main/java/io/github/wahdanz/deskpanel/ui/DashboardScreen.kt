@@ -79,6 +79,7 @@ fun DashboardScreen(
     val pomodoro by ctl.pomodoro.collectAsState()
     val phoneTrack by ctl.music.track.collectAsState()
     val hubDesk by ctl.hubDesk.collectAsState()
+    val ledStatus by ctl.ledStatus.collectAsState()
     // Collect every display's status so the cards recompose when one changes.
     val statuses = displays.map { d -> d to d.status.collectAsState().value }
 
@@ -173,6 +174,8 @@ fun DashboardScreen(
                 weather = weather,
                 phoneMode = phoneStatus.mode,
                 displays = statuses,
+                ledStatus = ledStatus,
+                hubUrl = ctl.activeHubUrl,
                 clockSize = clock,
             )
             val cards = DashCards.all.filter { it.page == page && it.id in enabled }

@@ -1,5 +1,6 @@
 package io.github.wahdanz.deskpanel.host
 
+import io.github.wahdanz.deskpanel.displays.LedStatus
 import io.github.wahdanz.deskpanel.hub.AdminState
 import io.github.wahdanz.deskpanel.hub.Cards
 import io.github.wahdanz.deskpanel.hub.DeskGrid
@@ -27,6 +28,7 @@ class HostDesk(
     private val storeFile: File,
     var hubName: String,
     private val led: ((scene: String?, prev: String?) -> Unit)? = null,
+    private val ledStatus: (() -> LedStatus?)? = null,
     var clock: () -> Long = { System.currentTimeMillis() },
 ) {
     data class SceneDef(val id: String, val label: String, val mode: String?, val color: String)
@@ -406,6 +408,19 @@ class HostDesk(
             .put("alerts", JSONArray(visibleAlerts))
             .put("buzz", rulesSettings.alertBuzz)
             .put("displays", displaysArr)
+        ledStatus?.invoke()?.let { l ->
+            val prev = l.preview ?: l.nowPlayingGif?.let { "/gifs/$it" } ?: ""
+            msg.put(
+                "led",
+                JSONObject()
+                    .put("connected", l.connected)
+                    .put("powerOn", l.powerOn)
+                    .put("brightness", l.brightness ?: JSONObject.NULL)
+                    .put("name", l.name ?: "")
+                    .put("nowPlaying", l.nowPlaying ?: "")
+                    .put("preview", prev),
+            )
+        }
         if (display != null) {
             msg.put("you", JSONObject().put("id", display.id).put("name", display.name).put("role", display.role))
         }

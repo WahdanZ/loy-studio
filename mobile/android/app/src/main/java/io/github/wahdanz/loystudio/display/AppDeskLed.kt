@@ -67,8 +67,14 @@ class AppDeskLed(private val context: Context) : DeskLed {
     }
 
     private fun parse(j: JSONObject): LedStatus {
-        val preview = j.str("nowPlayingPreview")
-        val gif = preview?.substringAfterLast('/')?.takeIf { it.endsWith(".gif") }
+        val rawPreview = j.str("nowPlayingPreview")
+        val gif = rawPreview?.substringAfterLast('/')?.takeIf { it.endsWith(".gif") }
+        val preview = when {
+            rawPreview == null -> null
+            rawPreview.startsWith("/") || rawPreview.startsWith("data:") -> rawPreview
+            gif != null -> "/gifs/$gif"
+            else -> rawPreview
+        }
         return LedStatus(
             connected = j.optBoolean("connected", false),
             powerOn = j.optBoolean("powerOn", true),
@@ -76,6 +82,7 @@ class AppDeskLed(private val context: Context) : DeskLed {
             name = j.str("name"),
             nowPlaying = j.str("nowPlaying"),
             nowPlayingGif = gif,
+            preview = preview,
         )
     }
 

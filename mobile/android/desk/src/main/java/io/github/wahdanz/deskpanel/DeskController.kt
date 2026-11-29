@@ -141,6 +141,9 @@ class DeskController(private val app: Context) {
     private val _hostError = MutableStateFlow<String?>(null)
     val hostError: StateFlow<String?> = _hostError
 
+    @Volatile private var lastHostLedGif: String? = null
+    @Volatile private var lastHostLedLabel: String? = null
+
     init {
         hostDesk = HostDesk(
             storeFile = File(app.filesDir, "desk_host.json"),
@@ -153,11 +156,30 @@ class DeskController(private val app: Context) {
                     l.setPower(false)
                 } else {
                     if (prev == "night") l.setPower(true)
-                    scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m -> l.mode(m.gif, m.label) }
+                    scene?.let { DeskMode.fromId(hostDesk.sceneInfo(it)?.mode) }?.let { m ->
+                        lastHostLedGif = m.gif
+                        lastHostLedLabel = m.label
+                        l.mode(m.gif, m.label)
+                    }
                 }
             },
+            ledStatus = { hostLedStatus() },
         )
     }
+
+    private fun hostLedStatus(): io.github.wahdanz.deskpanel.displays.LedStatus? {
+        val local = DeskLedRegistry.led?.status?.value ?: return null
+        val gif = local.nowPlayingGif ?: lastHostLedGif
+        val preview = local.preview ?: gif?.let { "/gifs/$it" }
+        val label = local.nowPlaying?.takeIf { it.isNotBlank() } ?: lastHostLedLabel
+        return local.copy(nowPlaying = label, nowPlayingGif = gif, preview = preview)
+    }
+
+    val ledStatus: StateFlow<io.github.wahdanz.deskpanel.displays.LedStatus?>
+        get() = hub.led.ledStatus
+
+    val activeHubUrl: String?
+        get() = if (isHosting) hostUrl.value else prefs.hubUrl
 
     val isHosting: Boolean get() = settings.value.role == "host"
 
@@ -280,6 +302,13 @@ class DeskController(private val app: Context) {
                     pomodoroJob?.cancel()
                     _pomodoro.value = st.timer
                     _hubDesk.value = HubDesk.parse(hostDesk.localState.value)
+                }
+            }
+        }
+        scope.launch {
+            hub.led.ledStatus.collect {
+                if (isHosting) {
+                    hostRun { hostDesk.broadcastState() }
                 }
             }
         }
@@ -595,7 +624,8 @@ class DeskController(private val app: Context) {
         val srv = HostServer(
             desk = hostDesk,
             assetLoader = { name ->
-                runCatching { app.assets.open("display/$name").use { it.readBytes() } }.getOrNull()
+                val path = if (name.startsWith("public/")) name else "display/$name"
+                runCatching { app.assets.open(path).use { it.readBytes() } }.getOrNull()
             },
             port = HostServer.DEFAULT_PORT,
         )
@@ -981,7 +1011,7 @@ class DeskController(private val app: Context) {
 
     companion object {
         /** What the phone shows when no hub chose a layout. Mac cards appear once a hub is paired. */
-        val LOCAL_CARDS = setOf("clock", "mode", "meeting", "weather", "displays", "controls", "pomodoro", "notes", "meeting_notes", "music")
+        val LOCAL_CARDS = setOf("clock", "mode", "meeting", "weather", "displays", "led", "controls", "pomodoro", "notes", "meeting_notes", "music")
         val MAC_CARDS = setOf("mac_stats", "mac_music", "mac_sessions", "deck")
     }
 }

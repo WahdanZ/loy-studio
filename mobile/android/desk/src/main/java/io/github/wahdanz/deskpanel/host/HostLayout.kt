@@ -23,6 +23,7 @@ object HostLayout {
         "meeting" to CardDef("meeting", "Meeting", setOf("android", "browser"), 2, 1),
         "weather" to CardDef("weather", "Weather", setOf("android"), 2, 1),
         "displays" to CardDef("displays", "Displays", setOf("android"), 2, 2),
+        "led" to CardDef("led", "LED panel", setOf("android", "browser"), 1, 1),
         "controls" to CardDef("controls", "Scene buttons", setOf("android", "browser"), 4, 1),
         "pomodoro" to CardDef("pomodoro", "Focus timer", setOf("android", "browser"), 2, 2),
         "notes" to CardDef("notes", "Notes", setOf("android"), 2, 2),

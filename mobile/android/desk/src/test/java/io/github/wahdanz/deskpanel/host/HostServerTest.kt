@@ -139,4 +139,60 @@ class HostServerTest {
             server.stopServer()
         }
     }
+
+    @Test
+    fun servesBuiltInGifsAndRejectsBadNames() {
+        val gifBytes = byteArrayOf(0x47, 0x49, 0x46, 0x38, 0x39, 0x61)
+        val desk = HostDesk(
+            File(tmp.root, "desk_host3.json"),
+            "Test Phone",
+            ledStatus = {
+                io.github.wahdanz.deskpanel.displays.LedStatus(
+                    connected = true,
+                    powerOn = true,
+                    brightness = 12,
+                    name = "LOY",
+                    nowPlaying = "Be Right Back",
+                    nowPlayingGif = "17_mode_away_brb.gif",
+                    preview = "/gifs/17_mode_away_brb.gif",
+                )
+            },
+        )
+        val ledObj = desk.stateMsg().getJSONObject("led")
+        assertEquals(true, ledObj.getBoolean("connected"))
+        assertEquals("/gifs/17_mode_away_brb.gif", ledObj.getString("preview"))
+        assertEquals("Be Right Back", ledObj.getString("nowPlaying"))
+
+        val server = HostServer(
+            desk = desk,
+            assetLoader = { name -> if (name == "public/gifs/17_mode_away_brb.gif") gifBytes else null },
+            port = 0,
+        )
+        server.startServer()
+        val port = server.listeningPort
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        try {
+            http.newCall(Request.Builder().url("http://127.0.0.1:$port/gifs/17_mode_away_brb.gif").build())
+                .execute().use { res ->
+                    assertEquals(200, res.code)
+                    assertEquals("image/gif", res.header("Content-Type"))
+                    assertTrue(gifBytes.contentEquals(res.body!!.bytes()))
+                }
+            for (badPath in listOf("/gifs/../x.gif", "/gifs/..gif", "/gifs/sub/x.gif", "/gifs/not_gif.png", "/gifs/missing.gif")) {
+                http.newCall(Request.Builder().url("http://127.0.0.1:$port$badPath").build())
+                    .execute().use { res -> assertEquals("Expected 404 for $badPath", 404, res.code) }
+            }
+            // Send literal unnormalized path ../x.gif over raw socket to verify server-side rejection.
+            java.net.Socket("127.0.0.1", port).use { sock ->
+                sock.soTimeout = 3000
+                sock.getOutputStream().write("GET /gifs/../x.gif HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray())
+                val statusLine = sock.getInputStream().bufferedReader().readLine() ?: ""
+                assertTrue("Expected 404 status line, got $statusLine", statusLine.contains("404"))
+            }
+        } finally {
+            server.stopServer()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
 }

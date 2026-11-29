@@ -9,6 +9,7 @@ data class LedStatus(
     val name: String? = null,
     val nowPlaying: String? = null,
     val nowPlayingGif: String? = null,
+    val preview: String? = null,
 )
 
 interface DeskLed {
