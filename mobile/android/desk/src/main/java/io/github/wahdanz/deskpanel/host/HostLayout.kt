@@ -21,6 +21,7 @@ object HostLayout {
         "clock" to CardDef("clock", "Clock", setOf("android", "browser"), 2, 2),
         "mode" to CardDef("mode", "Scene banner", setOf("android", "browser"), 2, 1),
         "meeting" to CardDef("meeting", "Meeting", setOf("android", "browser"), 2, 1),
+        "agenda" to CardDef("agenda", "Today's meetings", setOf("android"), 2, 2),
         "weather" to CardDef("weather", "Weather", setOf("android"), 2, 1),
         "displays" to CardDef("displays", "Displays", setOf("android"), 2, 2),
         "led" to CardDef("led", "LED panel", setOf("android", "browser"), 1, 1),

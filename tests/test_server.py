@@ -607,3 +607,18 @@ def test_game_launch_blanks_via_slot3_and_exit_restores_live_slot():
         assert panel.visible == live_before and not S.state.in_modal_mode and not S.state.temp_alert_active
         assert panel.violations == []
     run(body)
+
+
+def test_desk_mac_meeting_turns_the_day_into_an_agenda(monkeypatch):
+    import datetime as dt
+    day = [(9 * 60, 9 * 60 + 15, "Standup"), (14 * 60, 15 * 60, "Planning")]
+    monkeypatch.setattr(S._smart, "_fetch_upcoming_ics_event",
+                        lambda url, within_minutes=120: {"source": "ics", "title": "Planning", "minutes_left": 30, "day": day})
+    monkeypatch.setitem(S._desk_cal_cache, "ts", 0.0)
+    got = S._desk_mac_meeting({"calendar_ics_url": "https://example.invalid/cal.ics"})
+    midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    assert [a["title"] for a in got["agenda"]] == ["Standup", "Planning"]
+    first = got["agenda"][0]
+    assert first["startsAt"] == int((midnight + dt.timedelta(hours=9)).timestamp() * 1000)
+    assert first["endsAt"] - first["startsAt"] == 15 * 60_000
+    monkeypatch.setitem(S._desk_cal_cache, "ts", 0.0)

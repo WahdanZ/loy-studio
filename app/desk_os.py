@@ -70,6 +70,26 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+
+AGENDA_MAX = 20
+
+
+def mac_agenda(items: Any, now_ms: int) -> List[Dict[str, Any]]:
+    """Today's Mac meetings that have not ended, sorted, for the phones' merged agenda."""
+    out: List[Dict[str, Any]] = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        try:
+            start, end = int(it.get("startsAt")), int(it.get("endsAt"))
+        except (TypeError, ValueError):
+            continue
+        title = str(it.get("title") or "").strip()[:80]
+        if title and end > now_ms and end > start:
+            out.append({"title": title, "startsAt": start, "endsAt": end})
+    out.sort(key=lambda x: (x["startsAt"], x["title"]))
+    return out[:AGENDA_MAX]
+
 class DeskOS:
     def __init__(
         self,
@@ -108,6 +128,8 @@ class DeskOS:
         self.reason: Optional[str] = None
         self.before_rule: Optional[str] = None
         self.meeting: Optional[Dict[str, Any]] = None
+        # Today's meetings from the Mac calendar; phones merge them with their own calendar.
+        self.agenda: List[Dict[str, Any]] = []
         self.alerts: List[Dict[str, str]] = []
         self.phone_meetings: Dict[str, int] = {}  # display id -> meeting ends at (ms); no titles
         self.phone_next: Dict[str, int] = {}  # display id -> next meeting starts at (ms); no titles
@@ -350,6 +372,7 @@ class DeskOS:
             "timer": {k: self.timer[k] for k in ("phase", "endsAt", "focusMin", "breakMin")},
             "auto": {"rule": self.rule_now, "reason": self.reason} if (self.rule_now and not self.manual) else None,
             "meeting": self.meeting,
+            "agenda": self.agenda,
             "alerts": alerts,
             "buzz": bool(self.rules_settings.get("alertBuzz")),
             "displays": [{"name": "LED panel", "kind": "led", "online": None}] + [
@@ -595,7 +618,8 @@ class DeskOS:
 
         top = active_rule(sig, self.rules_settings)
         rid = top[0]["id"] if top else None
-        before = (self.reason, self.meeting, self.alerts)
+        before = (self.reason, self.meeting, self.alerts, self.agenda)
+        self.agenda = mac_agenda(sig.get("macAgenda"), now_ms)
 
         # What a meeting looks like on the displays (Mac calendar titles only; phones send none).
         mac = sig.get("macMeeting")
@@ -638,7 +662,7 @@ class DeskOS:
             return
         if top:
             self.reason = top[1]
-        if (self.reason, self.meeting, self.alerts) != before:
+        if (self.reason, self.meeting, self.alerts, self.agenda) != before:
             await self.broadcast_state()
 
     async def _flash(self, alert: Dict[str, Any]) -> None:

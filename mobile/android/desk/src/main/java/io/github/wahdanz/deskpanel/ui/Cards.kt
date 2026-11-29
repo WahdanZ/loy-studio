@@ -44,6 +44,8 @@ import io.github.wahdanz.deskpanel.displays.Display
 import io.github.wahdanz.deskpanel.displays.DisplayKind
 import io.github.wahdanz.deskpanel.displays.DisplayStatus
 import io.github.wahdanz.deskpanel.displays.LedStatus
+import io.github.wahdanz.deskpanel.logic.Agenda
+import io.github.wahdanz.deskpanel.logic.AgendaItem
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import io.github.wahdanz.deskpanel.logic.Meeting
@@ -72,6 +74,8 @@ data class DashState(
     val weather: WeatherState,
     val phoneMode: DeskMode?,
     val displays: List<Pair<Display, DisplayStatus>>,
+    /** Today's meetings from this phone and the Mac, merged (see Agenda). */
+    val agenda: List<AgendaItem> = emptyList(),
     val ledStatus: LedStatus? = null,
     val hubUrl: String? = null,
     val clockSize: Float,
@@ -132,6 +136,7 @@ object DashCards {
         DashCard("clock", DeskPage.HOME, CardArea.MAIN) { s, _ -> ClockCard(s) },
         DashCard("mode", DeskPage.HOME, CardArea.MAIN) { s, _ -> s.hubDesk?.let { HubSceneBanner(s, it) } ?: ModeBanner(s.phoneMode, s.inGrid, s.compact) },
         DashCard("meeting", DeskPage.HOME, CardArea.MAIN) { s, a -> MeetingLine(s, a) },
+        DashCard("agenda", DeskPage.HOME, CardArea.SIDE, title = "Today") { s, a -> AgendaCard(s, a) },
         DashCard("weather", DeskPage.HOME, CardArea.MAIN) { s, a -> WeatherLine(s, a) },
         DashCard("displays", DeskPage.HOME, CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
         DashCard("led", DeskPage.HOME, CardArea.SIDE, title = "LED panel") { s, _ ->
@@ -262,20 +267,75 @@ private fun InfoLine(
     }
 }
 
+/**
+ * Today's meetings from this phone and the Mac, merged (same meeting in both shows once).
+ * Fits as many rows as the cell holds, then "+N more".
+ */
+@Composable
+private fun AgendaCard(s: DashState, a: DashActions) {
+    val items = Agenda.today(s.agenda, s.now)
+    val phoneOff = s.calendarOff
+    if (items.isEmpty()) {
+        Text("No more meetings today", color = Desk.dim, fontSize = 18.sp)
+    } else {
+        val room = if (s.inGrid) ((s.cellHeight - AGENDA_FRAME_DP - (if (phoneOff) 22f else 0f)) / AGENDA_ROW_DP).toInt().coerceAtLeast(1) else 6
+        val shown = if (items.size > room) items.take((room - 1).coerceAtLeast(1)) else items
+        for (it in shown) AgendaRow(it, s)
+        if (items.size > shown.size) Text("+${items.size - shown.size} more today", color = Desk.dim, fontSize = 13.sp)
+    }
+    if (phoneOff) {
+        Text(
+            "Phone calendar is off · tap to allow",
+            color = Desk.muted, fontSize = 13.sp,
+            modifier = Modifier.padding(top = 6.dp).clickableNoRipple(a.allowCalendar),
+        )
+    }
+}
+
+// Measured: card title and padding take about 60 dp; a row (two tight lines + 4 dp) about 41 dp.
+private const val AGENDA_FRAME_DP = 60f
+private const val AGENDA_ROW_DP = 44f
+
+@Composable
+private fun AgendaRow(it: AgendaItem, s: DashState) {
+    val running = it.begin <= s.now
+    val color = if (running) Desk.now else Desk.text
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+        Text(
+            if (running) "now" else hm(it.begin, s.settings.hour12),
+            color = if (running) Desk.now else Desk.muted, fontSize = 15.sp, fontFamily = FontFamily.Monospace,
+            modifier = Modifier.width(64.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(it.title, color = color, fontSize = 17.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${if (running) "ends" else "until"} ${hm(it.end, s.settings.hour12)} · ${it.source}",
+                color = Desk.dim, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun hm(ms: Long, hour12: Boolean): String {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
+    val (t, ampm) = DashLogic.clockParts(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), hour12)
+    return if (ampm.isBlank()) t else "$t $ampm"
+}
+
 @Composable
 private fun MeetingLine(s: DashState, a: DashActions) {
-    if (s.calendarOff && s.hubDesk?.meeting == null) {
+    // s.meeting comes from both calendars (this phone's and the Mac's), merged.
+    if (s.calendarOff && s.hubDesk?.meeting == null && s.agenda.isEmpty()) {
         InfoLine("📅", "Calendar is off", "tap to allow", inGrid = s.inGrid, compact = s.compact, onClick = a.allowCalendar)
         return
     }
-    // A meeting the Mac calendar knows about, when this phone's calendar has none running.
+    // A meeting running on the Mac that the agenda doesn't have (an older hub sends no agenda).
     val hubMeeting = s.hubDesk?.meeting?.takeIf { it.source == "mac" && it.title.isNotBlank() }
     if (s.meeting !is Meeting.Now && hubMeeting != null) {
         val left = ((hubMeeting.endsAt - s.now) / 60_000).toInt().coerceAtLeast(0)
         InfoLine("🔴", hubMeeting.title, "ends ${DashLogic.inMinutes(left)}", color = Desk.now, inGrid = s.inGrid, compact = s.compact)
         return
     }
-    if (s.calendarOff) return
     when (val m = s.meeting) {
         is Meeting.Now -> InfoLine("🔴", m.event.title, "ends ${DashLogic.inMinutes(m.minutesLeft)}", color = Desk.now, inGrid = s.inGrid, compact = s.compact)
         is Meeting.Next -> InfoLine("📅", m.event.title, DashLogic.inMinutes(m.minutesUntil), inGrid = s.inGrid, compact = s.compact)

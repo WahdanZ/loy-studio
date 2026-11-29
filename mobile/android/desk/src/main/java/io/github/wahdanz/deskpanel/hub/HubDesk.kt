@@ -2,6 +2,7 @@ package io.github.wahdanz.deskpanel.hub
 
 import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.displays.LedStatus
+import io.github.wahdanz.deskpanel.logic.CalEvent
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import org.json.JSONObject
 
@@ -16,6 +17,8 @@ data class HubDesk(
     /** Why the scene is on, when a rule set it ("Standup in the Mac calendar"). */
     val autoReason: String? = null,
     val meeting: HubMeeting? = null,
+    /** Today's meetings from the Mac calendar (titles cut to 24 characters); merged with the phone's. */
+    val agenda: List<CalEvent> = emptyList(),
     val alerts: List<HubAlert> = emptyList(),
     /** Vibrate on new alerts (set on the Mac). */
     val buzz: Boolean = false,
@@ -50,6 +53,14 @@ data class HubDesk(
                 autoReason = j.optJSONObject("auto")?.let { a -> if (a.isNull("reason")) null else a.optString("reason").ifBlank { null } },
                 meeting = j.optJSONObject("meeting")?.let { m ->
                     HubMeeting(if (m.isNull("title")) "" else m.optString("title"), m.optLong("endsAt"), m.optString("source"))
+                },
+                agenda = j.optJSONArray("agenda").let { a ->
+                    (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.mapNotNull {
+                        val title = if (it.isNull("title")) "" else it.optString("title").trim()
+                        val begin = it.optLong("startsAt")
+                        val end = it.optLong("endsAt")
+                        if (title.isBlank() || end <= begin) null else CalEvent(title, begin, end)
+                    }
                 },
                 buzz = j.optBoolean("buzz"),
                 alerts = j.optJSONArray("alerts").let { a ->

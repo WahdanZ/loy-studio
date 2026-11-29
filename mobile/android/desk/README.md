@@ -30,7 +30,8 @@ Taken on the Android emulator with a test hub and demo data.
 | | |
 |---|---|
 | **Clock** | Big clock and date. 24-hour, or 12-hour in Settings. |
-| **Next meeting** | From the phone's own calendar. A running meeting stays until it ends, then the next one. All-day and declined events are skipped. The calendar never leaves the phone. |
+| **Next meeting** | From the phone's own calendar and, when joined to the Mac, the Mac's calendar too. A running meeting stays until it ends, then the next one. All-day and declined events are skipped. The phone calendar never leaves the phone. |
+| **Today's meetings (`agenda`)** | The rest of today from both calendars in one list, sorted by time. A meeting in both (same title, start within 5 minutes) is shown once as "Phone + Mac". Add it in LOY Studio › Displays. |
 | **Weather** | Open-Meteo, only after you type a city. Only the city name is sent. Cached for 30 minutes. |
 | **Modes on every display** | Coding, ON AIR, Focus, Break. The phone shows a coloured banner; the LED panel plays the mode GIF. |
 | **ON AIR during meetings** | On by default. Puts each display back afterwards. A mode you tap during the meeting wins. |

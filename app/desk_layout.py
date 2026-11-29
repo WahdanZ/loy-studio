@@ -19,6 +19,7 @@ CARDS: Dict[str, Dict[str, Any]] = {
     "clock": {"label": "Clock", "kinds": ("android", "browser"), "size": (2, 2)},
     "mode": {"label": "Scene banner", "kinds": ("android", "browser"), "size": (2, 1)},
     "meeting": {"label": "Meeting", "kinds": ("android", "browser"), "size": (2, 1)},
+    "agenda": {"label": "Today's meetings", "kinds": ("android",), "size": (2, 2)},
     "weather": {"label": "Weather", "kinds": ("android",), "size": (2, 1)},
     "displays": {"label": "Displays", "kinds": ("android",), "size": (2, 2)},
     "led": {"label": "LED panel", "kinds": ("android", "browser"), "size": (1, 1)},

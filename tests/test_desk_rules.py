@@ -228,3 +228,37 @@ def test_a_phone_says_a_meeting_is_coming_without_its_title(tmp_path):
         await desk.handle_signal(d, {"kind": "meeting_next", "startsAt": 0})
         assert desk.alerts == []
     asyncio.run(go())
+
+
+def test_mac_agenda_reaches_displays_without_ended_meetings(tmp_path):
+    async def go():
+        desk, _ = hub(tmp_path)
+        desk.clock = lambda: 1_000.0  # now = 1_000_000 ms
+        sent = []
+
+        async def fake_broadcast():
+            sent.append(desk.state_msg()["agenda"])
+        desk.broadcast_state = fake_broadcast
+        agenda = [
+            {"title": "Retro", "startsAt": 1_600_000, "endsAt": 1_900_000},
+            {"title": "Standup", "startsAt": 400_000, "endsAt": 900_000},  # ended
+            {"title": "Planning", "startsAt": 900_000, "endsAt": 1_200_000},  # running
+            {"title": "", "startsAt": 1_000_000, "endsAt": 2_000_000},  # no title
+            "junk",
+        ]
+        await desk.evaluate({**QUIET, "macAgenda": agenda})
+        assert [x["title"] for x in desk.state_msg()["agenda"]] == ["Planning", "Retro"]
+        assert sent and [x["title"] for x in sent[-1]] == ["Planning", "Retro"]  # a change is sent at once
+        n = len(sent)
+        await desk.evaluate({**QUIET, "macAgenda": agenda})
+        assert len(sent) == n  # nothing new: nothing sent
+        await desk.evaluate(QUIET)
+        assert desk.state_msg()["agenda"] == []
+    asyncio.run(go())
+
+
+def test_mac_agenda_is_capped_and_titles_trimmed():
+    items = [{"title": "x" * 200, "startsAt": i, "endsAt": 10_000 + i} for i in range(40)]
+    got = D.mac_agenda(items, 0)
+    assert len(got) == D.AGENDA_MAX and len(got[0]["title"]) == 80
+    assert D.mac_agenda(None, 0) == [] and D.mac_agenda([{"title": "a", "startsAt": "x", "endsAt": 5}], 0) == []

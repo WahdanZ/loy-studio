@@ -4461,9 +4461,14 @@ def _desk_mac_meeting(cfg: Dict[str, Any]) -> Dict[str, Any]:
     cur = ev.get("current")
     nxt = {"title": ev.get("title", ""), "minutesLeft": int(ev["minutes_left"])} \
         if ev.get("title") and isinstance(ev.get("minutes_left"), int) and ev["minutes_left"] >= 0 else None
+    # Today's meetings for the phones' merged agenda: (start_min, end_min, title) from local midnight.
+    midnight = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    agenda = [{"title": str(t), "startsAt": int((midnight + a * 60) * 1000), "endsAt": int((midnight + b * 60) * 1000)}
+              for a, b, t in (ev.get("day") or []) if t]
     _desk_cal_cache.update(ts=now, event={
         "current": {"title": cur.get("title", ""), "endsIn": cur.get("ends_in", 0)} if cur else None,
         "next": nxt,
+        "agenda": agenda,
     })
     return _desk_cal_cache["event"]
 
@@ -4477,6 +4482,7 @@ def desk_signals() -> Dict[str, Any]:
     return {
         "macMeeting": cal.get("current"),
         "macNext": cal.get("next"),
+        "macAgenda": cal.get("agenda") or [],
         "inCall": bool(ctx.get("in_call")),
         "idleSeconds": int(ctx.get("idle_seconds") or 0),
         "isCoding": bool(ctx.get("is_coding")),

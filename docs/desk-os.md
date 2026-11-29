@@ -27,7 +27,9 @@ through `DisplayHub` inside the same LOY Studio app.
 - **Display**: anything that renders the desk. Says what it can show (`caps`): `pixels64` (LED),
   `cards` (phone, browser), `menubar` (Mac). Has a name, a token, and a layout per scene.
 - **Desk state** (on the hub): `scene`, `mode` (coding, on_air, focus, break, away, night or none),
-  `meeting` (title only for Mac-calendar meetings, ends at), `timer` (phase, ends at), `alerts`,
+  `meeting` (title only for Mac-calendar meetings, ends at), `agenda` (today's Mac-calendar meetings
+  that haven't ended: `title` cut to 24 characters, `startsAt`, `endsAt`; up to 20),
+  `timer` (phase, ends at), `alerts`,
   `led` (`connected`, `powerOn`, `brightness`, `name`, `nowPlaying`, `preview` — built-in `/gifs/…`,
   `/user_gifs/…`, `/api/hw_clock_preview/…`, or a `data:` URI up to 200 KB), `music`, `stats`,
   `sessions`.
@@ -132,6 +134,13 @@ is available in the layout editor for both phones and browsers to mirror the liv
 animation with square pixels (`image-rendering: pixelated` in browsers, `ImageDecoder` /
 `BitmapFactory` on Android). Tests: `tests/test_desk_layout.py`, `DeskGridTest.kt`,
 `LedMirrorTest.kt`.
+
+An optional `agenda` ("Today's meetings") card, phones only, lists the rest of today's meetings
+from **both** calendars: the Mac's (the `agenda` field) and the phone's own. The merge runs on the
+phone, so the phone calendar never leaves it. A Mac meeting with the same title (ignoring case,
+first 24 characters) and a start within 5 minutes of a phone meeting is shown once, marked
+"Phone + Mac". The meeting line uses the same merged list. Tests: `AgendaTest.kt`,
+`HubDeskAgendaTest.kt`, `tests/test_desk_rules.py`.
 
 ## Phase 4: discovery and alerts
 

@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import io.github.wahdanz.deskpanel.hub.LayoutItem
 import androidx.compose.foundation.layout.size
+import io.github.wahdanz.deskpanel.logic.Agenda
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -68,7 +69,6 @@ fun DashboardScreen(
 ) {
     val now by ctl.now.collectAsState()
     val settings by ctl.settings.collectAsState()
-    val meeting by ctl.meeting.collectAsState()
     val events by ctl.events.collectAsState()
     val weather by ctl.weather.collectAsState()
     val night by ctl.night.collectAsState()
@@ -159,6 +159,8 @@ fun DashboardScreen(
             val landscape = maxWidth > maxHeight
             val clock = if (landscape) minOf(maxWidth.value * 0.15f, maxHeight.value * 0.34f, 190f)
             else (maxWidth.value * 0.27f).coerceIn(72f, 160f)
+            // Both calendars, merged on this phone: the phone calendar never leaves it.
+            val agenda = remember(events, hubDesk?.agenda, now / 60_000) { Agenda.merge(events, hubDesk?.agenda.orEmpty(), now) }
             val state = DashState(
                 now = now,
                 macFeed = macFeed,
@@ -171,7 +173,8 @@ fun DashboardScreen(
                 musicAccess = ctl.music.hasAccess(),
                 hubDesk = hubDesk,
                 settings = settings,
-                meeting = meeting,
+                meeting = Agenda.pick(agenda, now),
+                agenda = agenda,
                 calendarOff = events == null,
                 weather = weather,
                 phoneMode = phoneStatus.mode,
