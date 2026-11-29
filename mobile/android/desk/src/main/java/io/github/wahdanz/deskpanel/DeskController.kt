@@ -179,7 +179,8 @@ class DeskController(private val app: Context) {
         get() = hub.led.ledStatus
 
     val activeHubUrl: String?
-        get() = if (isHosting) hostUrl.value else prefs.hubUrl
+        // The phone host serves its own files; hostUrl is the /display page link, not a base URL.
+        get() = if (isHosting) "http://127.0.0.1:${HostServer.DEFAULT_PORT}" else prefs.hubUrl
 
     val isHosting: Boolean get() = settings.value.role == "host"
 

@@ -172,10 +172,12 @@ private fun fetchHubBytes(urlStr: String): ByteArray? {
 fun LedMirror(status: LedStatus?, hubUrl: String?, maxSize: Dp = 180.dp) {
     val context = LocalContext.current
     val previewStr = status?.preview ?: status?.nowPlayingGif?.let { "/gifs/$it" }
-    val source = remember(previewStr, hubUrl) { LedPreviewResolver.resolve(previewStr, hubUrl) }
-    var decoded by remember(source) { mutableStateOf<DecodedPreview?>(null) }
+    // Keeps the last image while the next one loads, so a change never flashes "Nothing playing".
+    var decoded by remember { mutableStateOf<DecodedPreview?>(null) }
 
-    LaunchedEffect(source) {
+    LaunchedEffect(previewStr, hubUrl) {
+        // Resolving a data: preview Base64-decodes up to 200 KB, so keep it off the main thread.
+        val source = withContext(Dispatchers.Default) { LedPreviewResolver.resolve(previewStr, hubUrl) }
         decoded = when (source) {
             LedPreviewSource.None -> null
             is LedPreviewSource.Bytes -> withContext(Dispatchers.IO) { decodePreviewBytes(source.data) }

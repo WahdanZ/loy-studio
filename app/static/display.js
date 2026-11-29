@@ -7,6 +7,7 @@
   "use strict";
   const app = document.getElementById("app");
   const KEY = "desk_display_token";
+  let ledImg = null; // kept across renders so the LED GIF doesn't restart
   const store = {
     get() { try { return localStorage.getItem(KEY); } catch (_) { return null; } },
     set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (_) { /* private mode */ } },
@@ -203,9 +204,14 @@
           return h("div", { class: "c-led" }, h("div", { class: "dim" }, off ? "LED panel off" : "Nothing playing"));
         }
         const label = off ? "LED panel off" : (led.nowPlaying || "");
+        // The screen is rebuilt on every message (feed every 3 s); reusing the same <img> keeps the
+        // GIF playing instead of restarting it from the first frame each time.
+        if (!ledImg || ledImg.getAttribute("src") !== led.preview) {
+          ledImg = h("img", { class: "led-img", src: led.preview });
+        }
+        ledImg.alt = led.nowPlaying || "LED panel";
         return h("div", { class: "c-led" },
-          h("div", { class: `led-box${off ? " led-off" : ""}` },
-            h("img", { class: "led-img", src: led.preview, alt: led.nowPlaying || "LED panel" })),
+          h("div", { class: `led-box${off ? " led-off" : ""}` }, ledImg),
           label ? h("div", { class: "led-label" }, label) : null);
       }
       default:
