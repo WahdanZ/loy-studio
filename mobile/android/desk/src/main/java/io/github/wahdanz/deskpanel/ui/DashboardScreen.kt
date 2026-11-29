@@ -121,7 +121,7 @@ fun DashboardScreen(
     }
     LaunchedEffect(barPokes) {
         if (barVisible) {
-            delay(5_000)
+            delay(15_000)
             barVisible = false
             barText = ""
         }
@@ -247,7 +247,7 @@ fun DashboardScreen(
             )
         }
 
-        // Top bar: tap the screen to show it. Hides again after 5 s.
+        // Top bar: tap the screen to show it. Hides again after 15 s.
         AnimatedVisibility(
             visible = barVisible,
             enter = fadeIn(),
