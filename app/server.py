@@ -1095,9 +1095,11 @@ async def _ensure_exit_modal_mode(clear_temp_alert: bool = True) -> None:
 
 
 async def _resync_after_connect() -> None:
-    """After (re)connecting: finish an alert restore that a disconnect interrupted. Caller holds `state.lock`."""
+    """After (re)connecting: finish an alert restore that a disconnect interrupted, and show a desk
+    scene the LED missed while away. Caller holds `state.lock`."""
     if state.temp_alert_active:
         await _end_temp_alert(restore_previous=True)
+    _schedule_desk_led_catch_up()
 
 
 def _reserve_snos(t: Any, frames: List[bytes]) -> None:
@@ -4425,10 +4427,19 @@ async def desk_led_control(action: str, msg: Dict[str, Any]) -> None:
         state.broadcast_soon("status_update", state.status_dict())
 
 
+# A desk scene change the LED missed while it was disconnected: {"scene", "prev"} (prev = what the
+# LED last showed). Replayed once when it connects again; empty when the LED is up to date.
+_desk_led_missed: Dict[str, Any] = {}
+_desk_led_tasks: set = set()
+
+
 async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
     """The LED panel follows the desk scene: the scene's mode GIF, screen off at Night."""
     if not state.transport or not state.transport.is_connected:
+        _desk_led_missed.setdefault("prev", prev)
+        _desk_led_missed["scene"] = scene
         return
+    _desk_led_missed.clear()
     if scene == "night":
         await _desk_led_power(False)
         return
@@ -4438,6 +4449,29 @@ async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
     gif = DESK_MODE_GIFS.get(mode or scene or "")
     if gif:
         await present_gif(gif, "Desk")
+
+
+async def _desk_led_catch_up() -> None:
+    """Show the desk scene the LED missed while away. Runs after connecting, outside `state.lock`."""
+    if not _desk_led_missed:
+        return
+    missed = dict(_desk_led_missed)
+    _desk_led_missed.clear()
+    if missed.get("scene") == missed.get("prev"):
+        return  # changed and changed back: the panel still shows the right thing
+    try:
+        await desk_led_scene(missed.get("scene"), missed.get("prev"))
+    except Exception:
+        log.exception("LED catch-up after reconnect failed")
+
+
+def _schedule_desk_led_catch_up() -> None:
+    """Called while holding `state.lock` (connect paths); the catch-up takes the lock itself."""
+    if not _desk_led_missed:
+        return
+    task = asyncio.get_running_loop().create_task(_desk_led_catch_up())
+    _desk_led_tasks.add(task)
+    task.add_done_callback(_desk_led_tasks.discard)
 
 
 _desk_cal_cache: Dict[str, Any] = {"ts": 0.0, "event": None}

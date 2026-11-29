@@ -622,3 +622,37 @@ def test_desk_mac_meeting_turns_the_day_into_an_agenda(monkeypatch):
     assert first["startsAt"] == int((midnight + dt.timedelta(hours=9)).timestamp() * 1000)
     assert first["endsAt"] - first["startsAt"] == 15 * 60_000
     monkeypatch.setitem(S._desk_cal_cache, "ts", 0.0)
+
+
+def test_led_shows_the_desk_scene_it_missed_while_disconnected(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_missed", {})
+
+    async def body(c):
+        await S.desk_led_scene("meeting", "coding")  # a rule switched scenes while the LED was away
+        assert S._desk_led_missed == {"prev": "coding", "scene": "meeting"}
+        await _connect(c)
+        for _ in range(50):
+            if S.state.now_playing.get("preview_url"):
+                break
+            await asyncio.sleep(0.05)
+        gif = S.DESK_MODE_GIFS["on_air"]
+        assert S.state.now_playing.get("preview_url", "").endswith(gif)
+        assert S._desk_led_missed == {}
+    run(body)
+
+
+def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_missed", {})
+
+    async def body(c):
+        await S.desk_led_scene("meeting", "coding")
+        await S.desk_led_scene("coding", "meeting")  # changed and changed back while away
+        await _connect(c)
+        await asyncio.sleep(0.3)
+        assert not S.state.now_playing.get("preview_url")  # the panel keeps what it showed
+        assert S._desk_led_missed == {}
+        await asyncio.sleep(0)
+        await _connect(c)  # nothing missed at all
+        await asyncio.sleep(0.3)
+        assert not S.state.now_playing.get("preview_url")
+    run(body)
