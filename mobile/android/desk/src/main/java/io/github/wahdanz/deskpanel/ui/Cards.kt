@@ -135,7 +135,8 @@ object DashCards {
         DashCard("weather", DeskPage.HOME, CardArea.MAIN) { s, a -> WeatherLine(s, a) },
         DashCard("displays", DeskPage.HOME, CardArea.SIDE) { s, a -> DisplaysCard(s, a) },
         DashCard("led", DeskPage.HOME, CardArea.SIDE, title = "LED panel") { s, _ ->
-            val max = if (s.inGrid) (s.cellHeight - (if (s.compact) 36f else 62f)).coerceIn(64f, 220f).dp else 150.dp
+            // Room for the cell padding, the card title (not when compact) and the label under the picture.
+            val max = if (s.inGrid) (s.cellHeight - (if (s.compact) 44f else 78f)).coerceIn(48f, 220f).dp else 150.dp
             LedMirror(s.ledStatus, s.hubUrl, maxSize = max)
         },
         DashCard("controls", DeskPage.HOME, CardArea.BOTTOM) { s, a -> ControlsRow(s, a) },
