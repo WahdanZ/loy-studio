@@ -24,7 +24,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # Isolate all user data BEFORE importing the server (DATA_DIR is resolved at import time)
-_DATA_DIR = Path(tempfile.mkdtemp(prefix="loy_test_data_"))
+# (tests/conftest.py sets it first; this keeps the module runnable on its own.)
+_DATA_DIR = Path(os.environ.get("LOY_DATA_DIR") or tempfile.mkdtemp(prefix="loy_test_data_"))
 os.environ["LOY_DATA_DIR"] = str(_DATA_DIR)
 
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
