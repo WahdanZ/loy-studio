@@ -28,6 +28,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw
 
+from app.pixel_design import (
+    FONT_5X7,
+    draw_pixel_circle,
+    draw_pixel_line,
+    draw_text_3x5,
+    draw_text_5x7,
+    led_palette,
+)
+
 RGB = Tuple[int, int, int]
 
 CODING_APPS = {
@@ -40,72 +49,8 @@ MEETING_APPS = {
     "zoom.us", "facetime", "microsoft teams", "MSTeams", "webex", "around", "tuple",
 }
 
-# Crisp 5x7 pixel bitmap font for razor-sharp 64x64 alerts & weather readouts
-FONT_5X7: Dict[str, List[str]] = {
-    "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
-    "C": [".####", "#....", "#....", "#....", "#....", "#....", ".####"],
-    "D": ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-    "E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-    "F": ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
-    "G": [".####", "#....", "#....", "#..##", "#...#", "#...#", ".####"],
-    "H": ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    "I": [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
-    "J": ["..###", "...#.", "...#.", "...#.", "#..#.", "#..#.", ".##.."],
-    "K": ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
-    "L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-    "M": ["#...#", "##.##", "#.#.#", "#...#", "#...#", "#...#", "#...#"],
-    "N": ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
-    "O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    "P": ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
-    "Q": [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
-    "R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-    "S": [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
-    "T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-    "U": ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    "V": ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
-    "W": ["#...#", "#...#", "#...#", "#...#", "#.#.#", "##.##", "#...#"],
-    "X": ["#...#", ".#.#.", "..#..", "..#..", "..#..", ".#.#.", "#...#"],
-    "Y": ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
-    "Z": ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
-    "0": [".###.", "#..##", "#.#.#", "#.#.#", "##..#", "#...#", ".###."],
-    "1": ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
-    "2": [".###.", "#...#", "....#", "..##.", ".#...", "#....", "#####"],
-    "3": ["####.", "....#", "...#.", "..##.", "....#", "#...#", ".###."],
-    "4": ["#...#", "#...#", "#...#", "#####", "....#", "....#", "....#"],
-    "5": ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
-    "6": [".###.", "#....", "####.", "#...#", "#...#", "#...#", ".###."],
-    "7": ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
-    "8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
-    "9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
-    ":": [".....", "..#..", "..#..", ".....", "..#..", "..#..", "....."],
-    "-": [".....", ".....", ".....", ".###.", ".....", ".....", "....."],
-    "+": [".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."],
-    "!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
-    "?": [".###.", "#...#", "....#", "..##.", "..#..", ".....", "..#.."],
-    ".": [".....", ".....", ".....", ".....", ".....", ".....", "..#.."],
-    "%": ["##..#", "##.#.", "..#..", "..#..", ".#.##", "#..##", "....."],
-    "°": [".##..", "#..#.", "#..#.", ".##..", ".....", ".....", "....."],
-    " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
-}
-
-
 def draw_bitmap_str(img: Image.Image, text: str, y: int, color: RGB, *, center: bool = True, x: int = 2) -> None:
-    s = str(text or "").upper()[:10]
-    if not s:
-        return
-    total_w = len(s) * 6 - 1
-    sx = max(1, (img.width - total_w) // 2) if center else x
-    px = img.load()
-    for idx, ch in enumerate(s):
-        glyph = FONT_5X7.get(ch, FONT_5X7[" "])
-        gx = sx + idx * 6
-        for ry, row in enumerate(glyph):
-            for rx, bit in enumerate(row):
-                if bit == "#":
-                    tx, ty = gx + rx, y + ry
-                    if 0 <= tx < img.width and 0 <= ty < img.height:
-                        px[tx, ty] = color
+    draw_text_5x7(img, text, y, color, center=center, x=x, max_chars=10)
 
 
 def _frames_to_gif(frames: List[Image.Image], duration_ms: int = 100) -> bytes:
@@ -523,13 +468,15 @@ def detect_mac_context(*, check_calendar: bool = False, ics_url: str = "", calen
 # 2. Animated Notification / Webhook Alert GIFs & Hydration GIF
 # ---------------------------------------------------------------------------
 
+_PAL = led_palette("dark")
+
 STYLE_THEMES: Dict[str, Tuple[RGB, RGB]] = {
-    "success": ((35, 235, 115), (10, 80, 35)),
-    "error":   ((255, 50, 70), (95, 12, 20)),
-    "warning": ((255, 195, 35), (95, 65, 8)),
-    "meeting": ((255, 45, 125), (90, 12, 45)),
-    "water":   ((5, 217, 232), (8, 65, 95)),
-    "info":    ((65, 155, 255), (15, 45, 95)),
+    "success": (_PAL["green"], (22, 68, 50)),
+    "error":   (_PAL["red"], (82, 24, 22)),
+    "warning": (_PAL["amber"], (82, 58, 24)),
+    "meeting": (_PAL["red"], (82, 24, 22)),
+    "water":   (_PAL["blue"], (22, 52, 76)),
+    "info":    (_PAL["blue"], (22, 52, 76)),
 }
 
 
@@ -539,8 +486,8 @@ def render_notification_gif(
     style: str = "info",
     size: int = 64,
 ) -> bytes:
-    """Generate a punchy 10-frame animated 64x64 alert GIF for `POST /api/notify`."""
-    return _frames_to_gif(render_notification_frames(title, subtitle, style, size), duration_ms=95)
+    """Generate a calm, crisp 10-frame animated 64x64 alert GIF for `POST /api/notify`."""
+    return _frames_to_gif(render_notification_frames(title, subtitle, style, size), duration_ms=110)
 
 
 def render_notification_frames(
@@ -549,50 +496,65 @@ def render_notification_frames(
     style: str = "info",
     size: int = 64,
 ) -> List[Image.Image]:
-    """The RGB frames of render_notification_gif() (the Android app draws the same ones natively)."""
+    """The RGB frames of render_notification_gif() using Track 01 borderless calm LED grammar."""
     fg, dim = STYLE_THEMES.get(style, STYLE_THEMES["info"])
+    primary_txt = _PAL["fg"]
+    muted_txt = _PAL["muted"]
     frames: List[Image.Image] = []
     n = 10
     for f in range(n):
         img = Image.new("RGB", (size, size), (0, 0, 0))
         d = ImageDraw.Draw(img)
         pulse = 0.5 + 0.5 * math.sin(2 * math.pi * (f / n))
-        border_col = tuple(min(255, int(dim[i] + (fg[i] - dim[i]) * pulse)) for i in range(3))
-
-        # Pulsing double neon frame
-        d.rounded_rectangle([1, 1, size - 2, size - 2], radius=5, outline=border_col, width=2)
-        cx, cy = size // 2, 20
+        ring_col = tuple(min(255, int(dim[i] + (fg[i] - dim[i]) * (0.45 + 0.55 * pulse))) for i in range(3))
+        cx, cy = size // 2, 21
 
         if style == "success":
-            d.ellipse([cx - 10, cy - 10, cx + 10, cy + 10], outline=fg, width=2)
-            d.line([(cx - 5, cy), (cx - 1, cy + 4), (cx + 6, cy - 4)], fill=(255, 255, 255), width=2)
+            draw_pixel_circle(img, cx, cy, 15, ring_col, ring_width=2)
+            draw_pixel_line(img, cx - 7, cy, cx - 2, cy + 5, fg, width=3)
+            draw_pixel_line(img, cx - 2, cy + 5, cx + 8, cy - 5, fg, width=3)
         elif style == "error":
-            d.ellipse([cx - 10, cy - 10, cx + 10, cy + 10], outline=fg, width=2)
-            d.line([(cx - 4, cy - 4), (cx + 4, cy + 4)], fill=(255, 255, 255), width=2)
-            d.line([(cx + 4, cy - 4), (cx - 4, cy + 4)], fill=(255, 255, 255), width=2)
+            draw_pixel_circle(img, cx, cy, 15, ring_col, ring_width=2)
+            draw_pixel_line(img, cx - 6, cy - 6, cx + 6, cy + 6, fg, width=3)
+            draw_pixel_line(img, cx + 6, cy - 6, cx - 6, cy + 6, fg, width=3)
         elif style == "warning":
-            d.polygon([(cx, cy - 10), (cx - 11, cy + 9), (cx + 11, cy + 9)], outline=fg)
-            d.line([(cx, cy - 4), (cx, cy + 2)], fill=(255, 255, 255), width=2)
-            d.rectangle([cx - 1, cy + 5, cx + 1, cy + 6], fill=(255, 255, 255))
+            # 8-ray calm attention spark (matches Track 01 Agent Attention)
+            r_in = 6
+            r_out = 13 + int(round(pulse * 2))
+            for k in range(8):
+                ang = k * math.pi / 4.0
+                x0, y0 = round(cx + r_in * math.cos(ang)), round(cy + r_in * math.sin(ang))
+                x1, y1 = round(cx + r_out * math.cos(ang)), round(cy + r_out * math.sin(ang))
+                draw_pixel_line(img, x0, y0, x1, y1, fg if k % 2 == 0 else ring_col, width=2)
         elif style == "meeting":
-            shake = -1 if f % 2 == 0 else 1
-            d.ellipse([cx - 7 + shake, cy - 8, cx + 7 + shake, cy + 6], fill=fg)
-            d.rectangle([cx - 9 + shake, cy + 3, cx + 9 + shake, cy + 6], fill=fg)
-            d.ellipse([cx - 2, cy + 7, cx + 2, cy + 10], fill=(255, 255, 255))
+            # Live broadcast dot + subtle pulsing ring
+            draw_pixel_circle(img, cx, cy, 7, fg)
+            draw_pixel_circle(img, cx, cy, 12 + int(round(pulse * 2)), ring_col, ring_width=1)
         elif style == "water":
-            dy = (f % 5)
-            d.polygon([(cx, cy - 10 + dy), (cx - 7, cy + 2 + dy), (cx + 7, cy + 2 + dy)], fill=fg)
-            d.ellipse([cx - 7, cy - 2 + dy, cx + 7, cy + 9 + dy], fill=fg)
+            dy = (f % 4)
+            d.polygon([(cx, cy - 11 + dy), (cx - 7, cy + 1 + dy), (cx + 7, cy + 1 + dy)], fill=fg)
+            d.ellipse([cx - 7, cy - 3 + dy, cx + 7, cy + 8 + dy], fill=fg)
         else:
-            r = 7 + int(pulse * 2)
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=fg, width=2)
-            d.ellipse([cx - 2, cy - 2, cx + 2, cy + 2], fill=(255, 255, 255))
+            r = 10 + int(round(pulse * 2))
+            draw_pixel_circle(img, cx, cy, r, ring_col, ring_width=2)
+            draw_pixel_circle(img, cx, cy, 3, primary_txt)
 
-        if subtitle:
-            draw_bitmap_str(img, title, 38, (255, 255, 255))
-            draw_bitmap_str(img, subtitle, 49, fg)
+        t_clean = str(title or "").strip().upper()
+        s_clean = str(subtitle or "").strip().upper()
+        if s_clean:
+            if len(t_clean) <= 9:
+                draw_text_5x7(img, t_clean, 41, primary_txt if style != "success" else muted_txt, center=True, max_chars=9)
+            else:
+                draw_text_3x5(img, t_clean[:14], 42, primary_txt, center=True)
+            if len(s_clean) <= 9:
+                draw_text_5x7(img, s_clean, 52, fg, center=True, max_chars=9)
+            else:
+                draw_text_3x5(img, s_clean[:14], 53, fg, center=True)
         else:
-            draw_bitmap_str(img, title, 43, (255, 255, 255))
+            if len(t_clean) <= 9:
+                draw_text_5x7(img, t_clean, 46, primary_txt, center=True, max_chars=9)
+            else:
+                draw_text_3x5(img, t_clean[:14], 47, primary_txt, center=True)
         frames.append(img)
     return frames
 
@@ -687,88 +649,100 @@ def _wmo_to_kind(code: int, is_day: bool) -> str:
 
 def render_weather_clock_bg_gif(temp_c: int, kind: str = "clear_day", city: str = "", size: int = 64) -> bytes:
     """
-    Render a 12-frame 64x64 animated pixel weather scene in the lower half (y=32..63)
-    leaving the top half clean for the autonomous hardware RTC `{hh}:{mm}` clock (`type_bg = 4`).
+    Render a calm, bold 12-frame 64x64 animated pixel weather scene in the lower half (y=29..63)
+    matching the Track 01/02 Design Lab, leaving y=2..26 clean for autonomous RTC `{hh}:{mm}`.
     """
     frames: List[Image.Image] = []
     n = 12
-    temp_str = f"{temp_c:+d}°C" if temp_c < 0 else f"{temp_c}°C"
-    city_short = (city or "").strip()[:6].upper()
+    temp_str = f"{temp_c:+d}°" if temp_c < 0 else f"{temp_c}°"
+    city_short = (city or "").strip()[:12].upper()
 
     for f in range(n):
         img = Image.new("RGB", (size, size), (0, 0, 0))
         d = ImageDraw.Draw(img)
         t = f / n
 
-        # Subtle horizon divider between top RTC clock (y=2..28) and bottom weather scene (y=31..62)
-        d.line([(4, 29), (size - 5, 29)], fill=(25, 45, 70))
+        # Subtle Track 01 horizon hairline between top RTC clock and lower weather zone
+        d.line([(6, 26), (size - 7, 26)], fill=_PAL["track"])
 
-        # Left side (x=4..24, y=33..58): animated weather icon
-        icx, icy = 14, 46
+        # Left side (x=6..28, y=30..50): crisp Track 01 weather icon
+        icx, icy = 17, 40
         if kind == "clear_day":
-            d.ellipse([icx - 6, icy - 6, icx + 6, icy + 6], fill=(255, 205, 35))
+            draw_pixel_circle(img, icx, icy, 6, _PAL["amber"])
             for k in range(8):
                 ang = 2 * math.pi * (k / 8.0 + t * 0.25)
-                x0, y0 = int(icx + 8 * math.cos(ang)), int(icy + 8 * math.sin(ang))
-                x1, y1 = int(icx + 11 * math.cos(ang)), int(icy + 11 * math.sin(ang))
-                d.line([(x0, y0), (x1, y1)], fill=(255, 235, 110))
+                x0, y0 = round(icx + 8 * math.cos(ang)), round(icy + 8 * math.sin(ang))
+                x1, y1 = round(icx + 10 * math.cos(ang)), round(icy + 10 * math.sin(ang))
+                draw_pixel_line(img, x0, y0, x1, y1, _PAL["amber"], width=1)
         elif kind == "clear_night":
-            d.ellipse([icx - 7, icy - 7, icx + 7, icy + 7], fill=(255, 225, 110))
-            d.ellipse([icx - 3, icy - 9, icx + 9, icy + 3], fill=(0, 0, 0))
+            draw_pixel_circle(img, icx, icy, 7, _PAL["amber"])
+            draw_pixel_circle(img, icx + 4, icy - 2, 6, (0, 0, 0))
             if f % 2 == 0:
-                img.putpixel((icx - 10, icy - 7), (200, 220, 255))
-                img.putpixel((icx + 9, icy + 6), (255, 255, 200))
+                img.putpixel((icx - 9, icy - 6), _PAL["fg_secondary"])
+                img.putpixel((icx + 8, icy + 6), _PAL["fg"])
         elif kind == "cloudy":
-            dx = int(round(math.sin(2 * math.pi * t) * 2))
-            d.ellipse([icx - 9 + dx, icy - 3, icx + 1 + dx, icy + 6], fill=(165, 185, 210))
-            d.ellipse([icx - 4 + dx, icy - 7, icx + 7 + dx, icy + 5], fill=(215, 230, 245))
-            d.rectangle([icx - 7 + dx, icy + 1, icx + 7 + dx, icy + 6], fill=(195, 210, 230))
+            dx = int(round(math.sin(2 * math.pi * t) * 1.5))
+            draw_pixel_circle(img, icx - 2 + dx, icy - 4, 6, _PAL["amber"])
+            draw_pixel_circle(img, icx + 2 + dx, icy + 1, 6, _PAL["fg"])
+            draw_pixel_circle(img, icx - 6 + dx, icy + 3, 5, _PAL["fg"])
+            d.rectangle([icx - 10 + dx, icy + 3, icx + 8 + dx, icy + 7], fill=_PAL["fg"])
         elif kind == "snow":
-            d.ellipse([icx - 8, icy - 9, icx + 6, icy - 1], fill=(190, 205, 225))
-            for k, sx in enumerate((icx - 6, icx - 1, icx + 4)):
-                sy = icy + 1 + ((f * 2 + k * 4) % 11)
-                if sy < 61:
-                    d.rectangle([sx, sy, sx + 1, sy + 1], fill=(240, 250, 255))
+            draw_pixel_circle(img, icx, icy - 4, 6, _PAL["fg_secondary"])
+            d.rectangle([icx - 8, icy - 3, icx + 8, icy + 1], fill=_PAL["fg_secondary"])
+            for k, sx in enumerate((icx - 6, icx, icx + 6)):
+                sy = icy + 3 + ((f * 2 + k * 3) % 8)
+                if sy < 52:
+                    d.rectangle([sx, sy, sx + 1, sy + 1], fill=_PAL["fg"])
         elif kind == "storm":
-            d.ellipse([icx - 8, icy - 9, icx + 7, icy - 1], fill=(110, 120, 145))
+            draw_pixel_circle(img, icx, icy - 4, 6, _PAL["muted"])
+            d.rectangle([icx - 8, icy - 3, icx + 8, icy + 1], fill=_PAL["muted"])
             if f % 3 == 0:
-                d.line([(icx, icy - 1), (icx - 3, icy + 5), (icx + 2, icy + 5), (icx - 1, icy + 11)], fill=(255, 235, 60), width=2)
+                draw_pixel_line(img, icx + 1, icy + 1, icx - 2, icy + 6, _PAL["amber"], width=2)
+                draw_pixel_line(img, icx - 2, icy + 6, icx + 2, icy + 10, _PAL["amber"], width=2)
         else:  # rain
-            d.ellipse([icx - 8, icy - 9, icx + 7, icy - 1], fill=(135, 165, 205))
-            for k, rx in enumerate((icx - 6, icx - 1, icx + 4)):
-                ry = icy + ((f * 3 + k * 4) % 11)
-                if ry < 60:
-                    d.line([(rx, ry), (rx - 1, min(61, ry + 3))], fill=(40, 185, 255))
+            draw_pixel_circle(img, icx, icy - 4, 6, _PAL["fg_secondary"])
+            d.rectangle([icx - 8, icy - 3, icx + 8, icy + 1], fill=_PAL["fg_secondary"])
+            for k, rx in enumerate((icx - 5, icx, icx + 5)):
+                ry = icy + 3 + ((f * 2 + k * 3) % 8)
+                if ry < 50:
+                    draw_pixel_line(img, rx, ry, rx - 1, min(51, ry + 2), _PAL["blue"], width=1)
 
-        # Right side (x=27..63): crisp temperature + up to 6-char city name
-        draw_bitmap_str(img, temp_str, 35, (255, 255, 255), center=False, x=28)
+        # Right side (x=31..61): bold 3x5 scale=3 (9x15px) or scale=2 temperature
+        scale = 3 if len(temp_str) <= 3 else 2
+        ty = 32 if scale == 3 else 35
+        draw_text_3x5(img, temp_str, ty, _PAL["fg"], scale=scale, center=False, x=32)
+
+        # Bottom centered city caption in calm Track 01 muted/blue
         if city_short:
-            draw_bitmap_str(img, city_short, 48, (90, 200, 255), center=False, x=27)
+            draw_text_3x5(img, city_short, 55, _PAL["muted"], scale=1, center=True)
 
         frames.append(img)
-    return _frames_to_gif(frames, duration_ms=110)
+    return _frames_to_gif(frames, duration_ms=120)
 
 
 def render_calendar_clock_bg_gif(
     event: Optional[Dict[str, Any]], size: int = 64, now: Optional[datetime.datetime] = None
 ) -> bytes:
     """
-    Workday Calendar Clock: a 24-hour day bar of today's meetings under the hardware RTC clock.
+    Workday Calendar Clock (Track 01/02): day label + 24-hour timeline under the hardware RTC clock.
 
-      y=4..28   left clean for the autonomous hardware `{hh}:{mm}` clock
-      y=31..37  00:00-12:00 bar  (5 px per hour, 1 px = 12 min)
-      y=41..47  12:00-24:00 bar  (red line = now, earlier meetings dimmed)
-      y=53      the meeting in progress, then the next one, as pages (scrolls when long)
+      y=2..27   left clean for the autonomous hardware `{hh}:{mm}` clock
+      y=29..34  day header: e.g. `MON 30` (left) and meeting count / `FREE` (right) in 3x5
+      y=36..41  00:00-12:00 timeline bar (5 px/hr, Track 01 #202B31 track, red now needle)
+      y=44..49  12:00-24:00 timeline bar
+      y=54..60  active or next meeting (scrolls smoothly when >10 chars)
     """
     now = now or datetime.datetime.now()
     now_min = now.hour * 60 + now.minute
     day = list((event or {}).get("day") or [])
+    day_hdr = now.strftime("%a %d").upper()
+    count_hdr = f"{len(day)} MTG" if len(day) == 1 else (f"{len(day)} MTGS" if day else "FREE")
 
     pages: List[Tuple[str, RGB]] = []  # (text, colour)
     if event:
         cur = event.get("current")
         if cur:
-            pages.append((f"NOW {cur.get('title') or 'MEETING'}", (255, 180, 40)))
+            pages.append((f"NOW {cur.get('title') or 'MEETING'}", _PAL["amber"]))
         mins = int(event.get("minutes_left", -1))
         if mins >= 0 and event.get("title"):
             if mins <= 1:
@@ -777,18 +751,17 @@ def render_calendar_clock_bg_gif(
                 when = f"{mins}M"
             else:
                 when = (now + datetime.timedelta(minutes=mins)).strftime("%H:%M")
-            pages.append((f"{when} {event['title']}", (255, 55, 110) if mins <= 10 else (56, 189, 248)))
+            pages.append((f"{when} {event['title']}", _PAL["red"] if mins <= 10 else _PAL["blue"]))
     if not pages:
-        pages.append(("NO MTGS" if not day else "DAY DONE", (35, 220, 120)))
+        pages.append(("NO MTGS" if not day else "DAY DONE", _PAL["green"]))
 
-    palette = [(56, 189, 248), (168, 85, 247), (34, 211, 160), (244, 114, 182)]
+    palette = [_PAL["blue"], _PAL["purple"], _PAL["green"], _PAL["amber"]]
     bar_x0, px_per_h = 2, 5
-    rows = [(0, 31), (720, 41)]  # (start minute, top y)
+    rows = [(0, 36), (720, 44)]  # (start minute, top y)
 
     frames: List[Image.Image] = []
     n = 10
     clean = [re.sub(r"[^A-Za-z0-9 :\-+!?]", "", t).strip().upper() for t, _c in pages]
-    # A long title scrolls one character per frame until it has been shown in full, then the next page.
     page_frames = [n if len(t) <= 10 else max(n, len(t) + 3) for t in clean]
     plan = [(p, k) for p, cnt in enumerate(page_frames) for k in range(cnt)]
     for f, (page, k) in enumerate(plan):
@@ -796,33 +769,38 @@ def render_calendar_clock_bg_gif(
         d = ImageDraw.Draw(img)
         pulse = 0.5 + 0.5 * math.sin(2 * math.pi * ((f % n) / n))
 
+        # Day header (e.g. MON 30 ... 3 MTGS)
+        draw_text_3x5(img, day_hdr, 29, _PAL["fg_secondary"], center=False, x=2)
+        cnt_w = len(count_hdr) * 4 - 1
+        draw_text_3x5(img, count_hdr, 29, _PAL["muted"], center=False, x=max(28, size - 2 - cnt_w))
+
         for row_start, y in rows:
-            d.rectangle([bar_x0, y, bar_x0 + 12 * px_per_h - 1, y + 6], fill=(18, 22, 30))
+            d.rectangle([bar_x0, y, bar_x0 + 12 * px_per_h - 1, y + 5], fill=_PAL["track"])
             for h in range(0, 13, 3):  # tick every 3 hours
-                d.point((min(bar_x0 + h * px_per_h, bar_x0 + 12 * px_per_h - 1), y + 7), fill=(70, 80, 95))
+                d.point((min(bar_x0 + h * px_per_h, bar_x0 + 12 * px_per_h - 1), y + 6), fill=_PAL["muted"])
             for i, (a_min, b_min, _t) in enumerate(day):
                 s2, e2 = max(a_min, row_start), min(b_min, row_start + 720)
                 if s2 >= e2:
                     continue
                 col = palette[i % len(palette)]
                 if a_min <= now_min < b_min:
-                    col = (255, 180, 40)  # in progress
+                    col = _PAL["amber"]  # in progress
                 elif b_min <= now_min:
                     col = tuple(c // 3 for c in col)  # already over
                 x1 = bar_x0 + (s2 - row_start) * px_per_h // 60
                 x2 = max(x1, bar_x0 + (e2 - row_start) * px_per_h // 60 - 1)
-                d.rectangle([x1, y, x2, y + 6], fill=col)
+                d.rectangle([x1, y, x2, y + 5], fill=col)
             if row_start <= now_min < row_start + 720:
                 x = bar_x0 + (now_min - row_start) * px_per_h // 60
-                glow = tuple(int(v * (0.6 + 0.4 * pulse)) for v in (255, 55, 110))
-                d.line([(x, y - 2), (x, y + 8)], fill=glow)
+                glow = tuple(int(v * (0.65 + 0.35 * pulse)) for v in _PAL["red"])
+                d.line([(x, y - 1), (x, y + 6)], fill=glow)
 
         text, colour = clean[page], pages[page][1]
         if len(text) <= 10:
-            draw_bitmap_str(img, text, 53, colour, center=True)
+            draw_bitmap_str(img, text, 54, colour, center=True)
         else:
             padded = text + "   "
             shift = k % len(padded)
-            draw_bitmap_str(img, (padded + padded)[shift : shift + 10], 53, colour, center=False, x=2)
+            draw_bitmap_str(img, (padded + padded)[shift : shift + 10], 54, colour, center=False, x=2)
         frames.append(img)
     return _frames_to_gif(frames, duration_ms=260)

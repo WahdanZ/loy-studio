@@ -1986,3 +1986,20 @@ details.advanced > summary { cursor: pointer; color: var(--text-secondary); font
   width: 64px; height: 64px; border-radius: 6px; background: #000; image-rendering: pixelated;
 }
 .gif-pick-none { display: grid; place-items: center; font-size: 22px; color: var(--text-tertiary); }
+
+/* Layout Builder › page tabs */
+.builder-pages { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.builder-page-tab { font: inherit; font-size: 12.5px; padding: 5px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.builder-page-tab[aria-selected="true"] { background: var(--bg-raised); border-color: var(--accent-fill); color: var(--text-primary); }
+.builder-pages-hint { font-size: 12px; margin-left: var(--space-2); }
+
+/* ---- Track 01/05 Desktop Calendar Week Strip & Workday Timeline ---- */
+.cal-week-strip { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 10px; }
+.cal-day { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 500; color: var(--text-tertiary); }
+.cal-day.today { background: var(--scene-focus, #66b9f1); color: #050507; font-weight: 700; }
+.cal-timeline { position: relative; height: 10px; border-radius: 5px; background: var(--bg-hover); margin: 4px 0; }
+.cal-block { position: absolute; top: 1px; bottom: 1px; border-radius: 4px; background: var(--scene-focus, #66b9f1); }
+.cal-block.now { background: var(--scene-break, #efb066); }
+.cal-block.past { background: var(--scene-away, #60717e); opacity: 0.5; }
+.cal-needle { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 2px; background: var(--scene-meeting, #fa574f); transform: translateX(-1px); }
+.cal-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }

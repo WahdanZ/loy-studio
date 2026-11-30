@@ -27,7 +27,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from app.desk_layout import catalog, clean_items, default_items
+from app.desk_layout import SLIDESHOW_CHOICES, catalog, clean_items, default_items
 from app.desk_rules import ALERT_RULES, RULES, active_rule, claude_alerts, clean_settings, meeting_soon_alerts
 from app.desk_hub import (
     CARD_IDS,
@@ -45,13 +45,14 @@ from app.desk_hub import (
 log = logging.getLogger("loy.desk")
 
 # Scenes: what the whole desk is doing. `mode` is the LED/phone mode it shows.
+# Canonical Track 01 semantic hues (aligned with physical 64x64 LED assets).
 SCENES: List[Dict[str, Any]] = [
-    {"id": "coding", "label": "Coding", "mode": "coding", "color": "#3B82F6"},
-    {"id": "meeting", "label": "Meeting", "mode": "on_air", "color": "#EF4444"},
-    {"id": "focus", "label": "Focus", "mode": "focus", "color": "#A855F7"},
-    {"id": "break", "label": "Break", "mode": "break", "color": "#F59E0B"},
-    {"id": "away", "label": "Away", "mode": None, "color": "#64748B"},
-    {"id": "night", "label": "Night", "mode": None, "color": "#6366F1"},
+    {"id": "coding", "label": "Coding", "mode": "coding", "color": "#57D7A1"},
+    {"id": "meeting", "label": "Meeting", "mode": "on_air", "color": "#FA574F"},
+    {"id": "focus", "label": "Focus", "mode": "focus", "color": "#66B9F1"},
+    {"id": "break", "label": "Break", "mode": "break", "color": "#EFB066"},
+    {"id": "away", "label": "Away", "mode": None, "color": "#60717E"},
+    {"id": "night", "label": "Night", "mode": None, "color": "#A52B20"},
 ]
 SCENE_IDS = [s["id"] for s in SCENES]
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -515,9 +516,32 @@ class DeskOS:
 
     def layout_msg(self, display: Dict[str, Any]) -> Dict[str, Any]:
         items = self.items_for(display, self.scene)
-        return {"type": "layout", "scene": self.scene, "page": SCENE_PAGE.get(self.scene or "", "home"),
-                "items": items, "cards": [x["card"] for x in items if x["card"] in CARD_IDS],
-                "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]}
+        msg: Dict[str, Any] = {
+            "type": "layout", "scene": self.scene, "page": SCENE_PAGE.get(self.scene or "", "home"),
+            "items": items, "cards": [x["card"] for x in items if x["card"] in CARD_IDS],
+            "slideshow": int(display.get("slideshow") or 0),
+            "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck],
+        }
+        if isinstance(display.get("standby"), dict):
+            msg["standby"] = dict(display["standby"])
+        return msg
+
+    async def set_standby(self, display_id: str, cfg: Optional[Dict[str, Any]]) -> None:
+        """Track 04/05: optional Mac-managed per-display StandBy config (additive, ignored by old clients)."""
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        if cfg is None:
+            d.pop("standby", None)
+        else:
+            valid_pages = {"clock", "today", "focus", "music", "pixel", "deck", "developer"}
+            valid_faces = {"digital", "pixel", "analog", "dual"}
+            pages = [p for p in (cfg.get("pages") or []) if p in valid_pages]
+            face = cfg.get("clockFace") if cfg.get("clockFace") in valid_faces else "digital"
+            d["standby"] = {"pages": pages or ["clock", "today", "deck"], "clockFace": face}
+        self.save()
+        await self._send(display_id, self.layout_msg(d))
+        await self.broadcast_admin()
 
     async def set_layout(self, display_id: str, scene: str, items: Any) -> None:
         """Save a layout from the editor (items=None goes back to the built-in one) and show it now."""
@@ -546,6 +570,7 @@ class DeskOS:
                  "online": d["id"] in self.conns, "seen": d.get("seen"),
                  "lastSeen": d.get("lastSeen") or (d.get("seen") * 1000 if d.get("seen") else None),
                  "alerts": self.gets_alerts(d),
+                 "slideshow": int(d.get("slideshow") or 0),
                  "layouts": {sid: self.items_for(d, sid) for sid in self.all_scene_ids()},
                  "custom": sorted((d.get("layouts") or {}).keys())}
                 for d in self.displays
@@ -770,6 +795,25 @@ class DeskOS:
         d["alerts"] = bool(on)
         self.save()
         await self.broadcast_state()
+
+    async def set_display_slideshow(self, display_id: str, seconds: Any) -> None:
+        """Flip through this display's pages every `seconds` (0 = only by swiping)."""
+        try:
+            secs = int(seconds)
+        except (TypeError, ValueError):
+            raise ValueError("Pick how often the pages change.") from None
+        if secs not in SLIDESHOW_CHOICES:
+            raise ValueError("Pick how often the pages change.")
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        if secs:
+            d["slideshow"] = secs
+        else:
+            d.pop("slideshow", None)
+        self.save()
+        await self._send(display_id, self.layout_msg(d))
+        await self.broadcast_admin()
 
     async def set_display_role(self, display_id: str, role: str) -> None:
         """Grant or revoke remote rights (Mac only)."""

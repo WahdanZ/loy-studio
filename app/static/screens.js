@@ -5,7 +5,8 @@
 (() => {
   "use strict";
 
-  let selectedId = "led";
+  // A link straight to one screen (#screens/<id>) can arrive before this file loads, so read it here too.
+  let selectedId = (/^#\/?screens\/([\w-]+)/.exec(window.location.hash) || [])[1] || "led";
   let deckDraft = null; // Control Deck edits not saved yet (survives the 2.5 s re-render)
   let deckBase = ""; // the saved deck the draft was copied from
 
@@ -354,6 +355,17 @@
 
       h("div", { class: "card" },
         h("div", { class: "prop-grid" },
+          h("span", { class: "k" }, "Flip pages"),
+          h("select", {
+            "aria-label": `How often ${d.name} flips to its next page`,
+            "data-focus-key": `slideshow:${d.id}`,
+            onchange: (e) => {
+              const seconds = Number(e.target.value);
+              window.LOYDesk.post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/slideshow`, { seconds },
+                seconds ? `${d.name} flips pages every ${seconds} s` : `${d.name}: swipe to change pages`);
+            },
+          }, ...[[0, "Off (swipe only)"], [10, "Every 10 s"], [20, "Every 20 s"], [30, "Every 30 s"], [60, "Every minute"]]
+            .map(([v, label]) => h("option", { value: String(v), selected: (d.slideshow || 0) === v }, label))),
           h("span", { class: "k" }, "Desk alerts"),
           switchEl({
             checked: Boolean(d.alerts),

@@ -43,32 +43,9 @@ PRODUCT_COLORS: Dict[str, RGB] = {
     "regional": (200, 30, 30), "ferry": (40, 120, 200), "express": (120, 120, 120),
 }
 
-# Full 3x5 pixel font (4 px advance): 16 characters fit across 64 px.
-FONT_3X5: Dict[str, Tuple[str, ...]] = {
-    "A": ("010", "101", "111", "101", "101"), "B": ("110", "101", "110", "101", "110"),
-    "C": ("011", "100", "100", "100", "011"), "D": ("110", "101", "101", "101", "110"),
-    "E": ("111", "100", "110", "100", "111"), "F": ("111", "100", "110", "100", "100"),
-    "G": ("011", "100", "101", "101", "011"), "H": ("101", "101", "111", "101", "101"),
-    "I": ("111", "010", "010", "010", "111"), "J": ("001", "001", "001", "101", "010"),
-    "K": ("101", "101", "110", "101", "101"), "L": ("100", "100", "100", "100", "111"),
-    "M": ("101", "111", "111", "101", "101"), "N": ("110", "101", "101", "101", "101"),
-    "O": ("010", "101", "101", "101", "010"), "P": ("110", "101", "110", "100", "100"),
-    "Q": ("010", "101", "101", "110", "011"), "R": ("110", "101", "110", "101", "101"),
-    "S": ("011", "100", "010", "001", "110"), "T": ("111", "010", "010", "010", "010"),
-    "U": ("101", "101", "101", "101", "111"), "V": ("101", "101", "101", "101", "010"),
-    "W": ("101", "101", "111", "111", "101"), "X": ("101", "101", "010", "101", "101"),
-    "Y": ("101", "101", "010", "010", "010"), "Z": ("111", "001", "010", "100", "111"),
-    "0": ("111", "101", "101", "101", "111"), "1": ("010", "110", "010", "010", "111"),
-    "2": ("111", "001", "111", "100", "111"), "3": ("111", "001", "111", "001", "111"),
-    "4": ("101", "101", "111", "001", "001"), "5": ("111", "100", "111", "001", "111"),
-    "6": ("111", "100", "111", "101", "111"), "7": ("111", "001", "001", "010", "010"),
-    "8": ("111", "101", "111", "101", "111"), "9": ("111", "101", "111", "001", "111"),
-    ":": ("000", "010", "000", "010", "000"), "-": ("000", "000", "111", "000", "000"),
-    ".": ("000", "000", "000", "000", "010"), "/": ("001", "001", "010", "100", "100"),
-    "+": ("000", "010", "111", "010", "000"), "!": ("010", "010", "010", "000", "010"),
-    "(": ("010", "100", "100", "100", "010"), ")": ("010", "001", "001", "001", "010"),
-    " ": ("000", "000", "000", "000", "000"),
-}
+from app.pixel_design import FONT_3X5, led_palette
+
+_PAL = led_palette("dark")
 
 _UMLAUTS = str.maketrans({"Ä": "AE", "Ö": "OE", "Ü": "UE", "ä": "AE", "ö": "OE", "ü": "UE", "ß": "SS", "é": "E", "è": "E"})
 
@@ -196,12 +173,13 @@ def render_transit_bg_gif(station: str, departures: List[Dict[str, Any]], size: 
 
     img = Image.new("RGB", (size, size), (0, 0, 0))
     d = ImageDraw.Draw(img)
+    d.line([(4, 29), (size - 5, 29)], fill=_PAL["track"])
     name = clean_name(station)[:16]
-    draw_small(img, name, max(0, (size - text_width(name)) // 2), 31, (110, 120, 140))
+    draw_small(img, name, max(0, (size - text_width(name)) // 2), 31, _PAL["muted"])
 
     if not departures:
         msg = "NO TRAINS"
-        draw_small(img, msg, (size - text_width(msg)) // 2, 47, (120, 120, 120))
+        draw_small(img, msg, (size - text_width(msg)) // 2, 47, _PAL["muted"])
         return _frames_to_gif([img], duration_ms=1000)
 
     for i, dep in enumerate(departures[:rows]):
@@ -212,15 +190,15 @@ def render_transit_bg_gif(station: str, departures: List[Dict[str, Any]], size: 
         draw_small(img, line, 2, y, (255, 255, 255))
 
         if dep.get("cancelled"):
-            t, tcol = "AUSF", (255, 55, 70)  # Ausfall (cancelled)
+            t, tcol = "AUSF", _PAL["red"]  # Ausfall (cancelled)
         else:
             t = dep["time"]
-            tcol = (255, 190, 60) if dep.get("delay_min", 0) >= 3 else (255, 255, 255)
+            tcol = _PAL["amber"] if dep.get("delay_min", 0) >= 3 else _PAL["fg"]
         tx = size - text_width(t)
         draw_small(img, t, tx, y, tcol)
 
         room = (tx - 2 - (badge_w + 2) + 1) // 4
-        draw_small(img, dep["direction"][: max(0, room)], badge_w + 2, y, (190, 200, 215))
+        draw_small(img, dep["direction"][: max(0, room)], badge_w + 2, y, _PAL["fg_secondary"])
     return _frames_to_gif([img], duration_ms=1000)
 
 

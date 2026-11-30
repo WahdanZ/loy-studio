@@ -1,8 +1,17 @@
 package io.github.wahdanz.deskpanel.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,13 +28,40 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import io.github.wahdanz.deskpanel.hub.DeskGrid
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
+import io.github.wahdanz.deskpanel.WeatherState
+import io.github.wahdanz.deskpanel.data.Pomodoro
+import io.github.wahdanz.deskpanel.logic.DashLogic
+import io.github.wahdanz.deskpanel.logic.Meeting
+import io.github.wahdanz.deskpanel.standby.MomentEvent
+import io.github.wahdanz.deskpanel.standby.MomentPolicy
+import io.github.wahdanz.deskpanel.standby.MomentQueueState
+import io.github.wahdanz.deskpanel.standby.MomentSeverity
+import io.github.wahdanz.deskpanel.standby.StandByActivationState
+import io.github.wahdanz.deskpanel.standby.StandByPage
+import io.github.wahdanz.deskpanel.standby.StandByPolicy
+import io.github.wahdanz.deskpanel.standby.StandByScreen
+import io.github.wahdanz.deskpanel.standby.StandByTimelineSlot
+import io.github.wahdanz.deskpanel.standby.StandByTriggerMode
+import io.github.wahdanz.deskpanel.standby.StandByUiModel
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /** Pages, swipe between them (or volume keys): Home, Focus, Mac, then Apps. Settings opens on top. */
 @Composable
@@ -51,12 +87,19 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         layout?.takeIf { hubDesk != null }
             ?: (DeskController.LOCAL_CARDS + if (paired) DeskController.MAC_CARDS else emptySet())
     }
-    // With the Mac, its grid is the whole dashboard (one page, then Apps). Without, the phone's own pages.
+    // With the Mac, its grid is the dashboard: its pages (swipe, volume keys, optional slideshow), then
+    // Apps. A page holds what fits this screen; the rest moves to the next page. Without, the phone's own pages.
     val grid = if (isHost) null else hubItems?.takeIf { hubDesk != null }
+    val rowsFit = DeskGrid.rowsFit(LocalConfiguration.current.screenHeightDp - GRID_CHROME_DP)
+    val gridPages = remember(grid, rowsFit) {
+        val known = DashCards.all.mapTo(hashSetOf()) { it.id }
+        grid?.let { items -> DeskGrid.pages(items.filter { it.card in known }, rowsFit).ifEmpty { listOf(emptyList()) } }
+    }
     val pages = when {
         isHost && settings.hostShowDesk -> listOf(DeskPage.HOME, DeskPage.FOCUS) // slot 0 = Desk, slot 1 = Host controls
         isHost -> listOf(DeskPage.HOME) // slot 0 = Host controls
-        isRemote || grid != null -> listOf(DeskPage.HOME)
+        isRemote -> listOf(DeskPage.HOME)
+        gridPages != null -> List(gridPages.size) { DeskPage.HOME }
         else -> DeskPage.entries.filter { p -> DashCards.all.any { it.page == p && it.id in enabled } }.ifEmpty { listOf(DeskPage.HOME) }
     }
     val pagesNow by rememberUpdatedState(pages)
@@ -90,6 +133,21 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             pager.animateScrollToPage(target)
         }
     }
+    // Slideshow: flip the Mac's pages every N seconds (set per display in LOY Studio › Screens).
+    // Any touch pauses it for two minutes; it never moves off the Apps page.
+    val slideshow by ctl.slideshow.collectAsState()
+    var lastTouch by remember { mutableLongStateOf(0L) }
+    val gridCount = gridPages?.size ?: 0
+    LaunchedEffect(slideshow, gridCount, lastTouch, showSettings, showMeetingNotes) {
+        if (slideshow <= 0 || gridCount < 2 || showSettings || showMeetingNotes) return@LaunchedEffect
+        delay((lastTouch + SLIDESHOW_PAUSE_MS - System.currentTimeMillis()).coerceAtLeast(0L))
+        while (true) {
+            delay(slideshow * 1_000L)
+            val cur = pager.currentPage
+            if (cur < gridCount && !pager.isScrollInProgress) pager.animateScrollToPage((cur + 1) % gridCount)
+        }
+    }
+
     // A home screen never closes on Back: Back closes overlays, then returns to the first page.
     BackHandler(enabled = true) {
         when {
@@ -138,7 +196,135 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
 
     val waitingForRemote = settings.role == "remote" && hubDesk != null && !isRemote
 
-    Box(Modifier.fillMaxSize().background(Desk.bg)) {
+    // Track 03: StandBy activation (landscape + charging/always) with manual-exit suppression.
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isCharging by ctl.charging.collectAsState()
+    val standbyTrigger = StandByTriggerMode.fromKey(settings.standbyMode)
+    var standbyState by remember { mutableStateOf(StandByActivationState()) }
+    LaunchedEffect(standbyTrigger, isLandscape, isCharging) {
+        standbyState = StandByPolicy.step(standbyState, standbyTrigger, isLandscape, isCharging)
+    }
+    var momentQueue by remember { mutableStateOf(MomentQueueState()) }
+    val hubAlerts = hubDesk?.alerts.orEmpty()
+    LaunchedEffect(hubAlerts) {
+        val nowMs = System.currentTimeMillis()
+        var q = MomentPolicy.prune(momentQueue, nowMs)
+        for (a in hubAlerts) {
+            val sev = when {
+                a.id.startsWith("meeting_soon:") -> MomentSeverity.URGENT
+                a.id.startsWith("claude:") -> MomentSeverity.ATTENTION
+                else -> MomentSeverity.INFO
+            }
+            q = MomentPolicy.enqueue(
+                q,
+                MomentEvent(a.id, sev, a.text, createdAtMs = nowMs, expiresAtMs = nowMs + 30_000L),
+                nowMs = nowMs,
+            )
+        }
+        momentQueue = q
+    }
+
+    if (standbyState.active && !showSettings && !showMeetingNotes && !isRemote) {
+        val nowMs by ctl.now.collectAsState()
+        val meeting by ctl.meeting.collectAsState()
+        val weather by ctl.weather.collectAsState()
+        val pomo by ctl.pomodoro.collectAsState()
+        val feed by ctl.macFeed.collectAsState()
+        val ledSt by ctl.ledStatus.collectAsState()
+        val cal = remember(nowMs) { Calendar.getInstance().apply { timeInMillis = nowMs } }
+        val timeFmt = remember(settings.hour12) { SimpleDateFormat(if (settings.hour12) "h:mm" else "HH:mm", Locale.getDefault()) }
+        val utcFmt = remember { SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+        val dateFmt = remember { SimpleDateFormat("EEEE · MMMM d", Locale.getDefault()) }
+        val dt = remember(nowMs) { Date(nowMs) }
+        val minuteSlot = (nowMs / 60_000L).toInt()
+        val driftX = ((minuteSlot % 5) - 2) * 2
+        val driftY = (((minuteSlot / 5) % 5) - 2) * 2
+        val (mtgWhen, mtgTitle) = when (val m = meeting) {
+            is Meeting.Now -> "Now · ${m.minutesLeft}m left" to m.event.title
+            is Meeting.Next -> DashLogic.inMinutes(m.minutesUntil) to m.event.title
+            Meeting.Free -> null to null
+        }
+        val weatherTxt = (weather as? WeatherState.Ok)?.weather?.let { "${it.tempC}° · ${it.kind.label}" }
+        val pomoLeft = if (pomo.phase != Pomodoro.Phase.IDLE && pomo.endsAt > nowMs) {
+            val sec = ((pomo.endsAt - nowMs) / 1000L).toInt().coerceAtLeast(0)
+            "%02d:%02d".format(sec / 60, sec % 60)
+        } else null
+        val topSession = feed?.sessions?.firstOrNull { it.status == "needs_you" } ?: feed?.sessions?.firstOrNull()
+        val phoneEvents by ctl.events.collectAsState()
+        val midnightMs = remember(cal.get(Calendar.YEAR), cal.get(Calendar.DAY_OF_YEAR)) {
+            (cal.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+        val dayEndMs = midnightMs + 86_400_000L
+        val todaySlots = remember(phoneEvents, hubDesk?.agenda, midnightMs) {
+            (phoneEvents.orEmpty() + hubDesk?.agenda.orEmpty())
+                .filter { !it.allDay && it.end > midnightMs && it.begin < dayEndMs }
+                .map { ev ->
+                    val s = ((ev.begin - midnightMs) / 60_000L).toInt().coerceIn(0, 1440)
+                    val e = ((ev.end - midnightMs) / 60_000L).toInt().coerceIn(s + 5, 1440)
+                    StandByTimelineSlot(s, e, ev.title)
+                }
+                .distinctBy { it.startMin to it.title }
+                .sortedBy { it.startMin }
+        }
+        val dowMon0 = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+        val uiModel = StandByUiModel(
+            timeText = timeFmt.format(dt),
+            utcTimeText = utcFmt.format(dt),
+            hour24 = cal.get(Calendar.HOUR_OF_DAY),
+            minute = cal.get(Calendar.MINUTE),
+            dateText = dateFmt.format(dt),
+            dayOfWeekIndex = dowMon0,
+            dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+            todaySlots = todaySlots,
+            activeSceneId = hubDesk?.scene,
+            nextMeetingTitle = mtgTitle,
+            nextMeetingWhen = mtgWhen,
+            weatherSummary = weatherTxt,
+            focusRemainingText = pomoLeft,
+            focusRunning = pomo.phase != Pomodoro.Phase.IDLE,
+            musicTitle = feed?.music?.title,
+            musicArtist = feed?.music?.artist,
+            musicPlaying = feed?.music?.playing == true,
+            ledNowPlaying = ledSt?.nowPlaying,
+            devProject = topSession?.project,
+            devStatus = topSession?.let { "${it.status.replace('_', ' ')}${it.detail?.let { d -> " · $d" } ?: ""}" },
+            macCpuText = feed?.stats?.cpu?.let { "$it%" },
+            macMemText = feed?.stats?.ram?.let { "$it%" },
+            driftPxX = driftX,
+            driftPxY = driftY,
+        )
+        BackHandler(enabled = true) { standbyState = StandByPolicy.manualExit(standbyState) }
+        StandByScreen(
+            model = uiModel,
+            initialClockFace = settings.standbyClockFace,
+            activeMoment = momentQueue.active,
+            onSelectScene = ctl::chooseScene,
+            onClockFaceChange = { face -> ctl.prefs.update { it.copy(standbyClockFace = face) } },
+            onToggleFocus = { if (pomo.phase == Pomodoro.Phase.IDLE) ctl.startPomodoro() else ctl.stopPomodoro() },
+            onMediaAction = ctl::macMedia,
+            onDismissMoment = { momentQueue = MomentPolicy.dismissActive(momentQueue, System.currentTimeMillis()).first },
+            onExitStandBy = { standbyState = StandByPolicy.manualExit(standbyState) },
+            pages = StandByPage.parseList(settings.standbyPages),
+        )
+        return
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Desk.bg)
+            .pointerInput(Unit) {
+                // See every touch (without taking it) so the slideshow can pause.
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        lastTouch = System.currentTimeMillis()
+                    }
+                }
+            },
+    ) {
         HorizontalPager(pager, beyondViewportPageCount = 1) { index ->
             when {
                 isHost && settings.hostShowDesk -> when (index) {
@@ -181,7 +367,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
                 else -> {
                     val page = pages.getOrNull(index)
                     if (page != null) {
-                        DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = grid)
+                        DashboardScreen(ctl, dashActions, page, enabled, onOpenApps = { scope.launch { pager.animateScrollToPage(pagesNow.size) } }, gridItems = gridPages?.getOrNull(index))
                     } else {
                         AppsScreen(ctl, onBack = { scope.launch { pager.animateScrollToPage(0) } })
                     }
@@ -199,16 +385,69 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
                     .background(Desk.card),
             ) {
                 Text(
-                    "On the Mac, tick Remote next to $phoneName in LOY Studio › Device › Desk.",
+                    "On the Mac, turn on Remote rights for $phoneName in LOY Studio › Screens.",
                     color = Desk.now,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
+        if (gridPages != null && !showSettings && !showMeetingNotes) {
+            val sceneColor = hubDesk?.let { d -> d.scenes.firstOrNull { it.id == d.scene }?.color }
+            DeskChrome(
+                sceneLabel = hubDesk?.let { d -> d.scenes.firstOrNull { it.id == d.scene }?.label },
+                sceneColor = sceneColor?.let { Color(it) },
+                pageCount = gridPages.size,
+                page = pager.currentPage.takeIf { it < gridPages.size },
+            )
+        }
         if (showMeetingNotes && !showSettings) {
             MeetingNotesScreen(ctl, settingsActions.requestMic, onClose = { showMeetingNotes = false })
         }
         if (showSettings) SettingsScreen(ctl, settingsActions, onClose = { showSettings = false })
+    }
+}
+
+/** Space the grid can't use for rows: padding above and below, plus the page dots. */
+private const val GRID_CHROME_DP = 36f
+private const val SLIDESHOW_PAUSE_MS = 120_000L
+
+/**
+ * Always on screen while the Mac runs the desk: a slim strip in the scene's color along the top,
+ * and at the bottom the scene's name and one dot per page. Dim, so it doesn't burn into the screen.
+ */
+@Composable
+private fun DeskChrome(sceneLabel: String?, sceneColor: Color?, pageCount: Int, page: Int?) {
+    Box(Modifier.fillMaxSize()) {
+        if (sceneColor != null) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp).background(sceneColor.copy(alpha = 0.75f)))
+        }
+        if (page != null) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(horizontal = 18.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (sceneLabel != null) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(sceneColor ?: Desk.dim))
+                    Spacer(Modifier.width(6.dp))
+                    Text(sceneLabel, color = Desk.dim, fontSize = 12.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                if (pageCount > 1) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(pageCount) { i ->
+                            Box(
+                                Modifier
+                                    .size(if (i == page) 8.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (i == page) Desk.muted else Desk.dim.copy(alpha = 0.6f)),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (sceneLabel != null) Spacer(Modifier.width(80.dp)) // keeps the dots centered
+            }
+        }
     }
 }

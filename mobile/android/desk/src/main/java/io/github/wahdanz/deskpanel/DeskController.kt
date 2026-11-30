@@ -118,6 +118,7 @@ class DeskController(private val app: Context) {
                 _adminState.value = null
                 hub.led.setHubLed(null, null, null)
                 if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
+                syncFinder() // after "Leave the desk", start looking for Macs right away
             }
         })
     }
@@ -125,6 +126,10 @@ class DeskController(private val app: Context) {
     /** The Mac's grid for this phone in the current scene (phase 3); null = use the phone's own pages. */
     private val _hubItems = MutableStateFlow<List<LayoutItem>?>(null)
     val hubItems: StateFlow<List<LayoutItem>?> = _hubItems
+
+    /** Seconds between pages, set per display on the Mac (Screens); 0 = only by swiping. */
+    private val _slideshow = MutableStateFlow(0)
+    val slideshow: StateFlow<Int> = _slideshow
 
     /** LOY Studio hubs announced on this Wi-Fi (phase 4: join without typing). */
     val hostAnnouncer = HostAnnouncer(app)
@@ -217,6 +222,14 @@ class DeskController(private val app: Context) {
 
     private val _night = MutableStateFlow(false)
     val night: StateFlow<Boolean> = _night
+
+    private val _charging = MutableStateFlow(false)
+    val charging: StateFlow<Boolean> = _charging
+    fun setCharging(value: Boolean) { _charging.value = value }
+
+    private val _sensorDark = MutableStateFlow(false)
+    val sensorDark: StateFlow<Boolean> = _sensorDark
+    fun setSensorDark(value: Boolean) { _sensorDark.value = value }
 
     private val _weather = MutableStateFlow<WeatherState>(WeatherState.Off)
     val weather: StateFlow<WeatherState> = _weather
@@ -482,7 +495,7 @@ class DeskController(private val app: Context) {
         _hubDesk.value = d
         if (d.you?.role != "remote") _adminState.value = null
         if (first) {
-            finder.stop()
+            syncFinder()
             sentMeeting = null
             sentNext = null
             sendMeetingSignal(_meeting.value, settings.value.autoOnAir)
@@ -516,6 +529,7 @@ class DeskController(private val app: Context) {
         val cards = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.filter { it in Cards.IDS }.toSet()
         onLayout(cards, MacFeedJson.parseDeck(j.optJSONArray("deck")))
         _hubItems.value = if (j.has("items")) DeskGrid.parse(j.optJSONArray("items")) else null
+        _slideshow.value = j.optInt("slideshow", 0).coerceIn(0, 600)
         val scene = if (j.isNull("scene")) null else j.optString("scene")
         if (scene != lastHubScene) {
             lastHubScene = scene
@@ -544,9 +558,28 @@ class DeskController(private val app: Context) {
         }
     }
 
-    /** Look for LOY Studio on the Wi-Fi while this phone has not joined a desk. */
+    private var dashboardInFront = false
+    private var macListOpen = false
+
+    /** The app came to the front (true) or went away (false). */
     fun updateFinder(inFront: Boolean) {
-        if (inFront && prefs.hubToken == null && !isHosting) finder.start() else finder.stop()
+        dashboardInFront = inFront
+        syncFinder()
+    }
+
+    /** Settings shows the list of Macs: keep looking for them, also while this phone has joined one. */
+    fun setMacListOpen(open: Boolean) {
+        macListOpen = open
+        syncFinder()
+    }
+
+    /**
+     * Look for LOY Studio on the Wi-Fi while the app is in front and either this phone has not joined
+     * a desk or Settings lists the Macs to switch to. Never while this phone hosts the desk itself.
+     */
+    private fun syncFinder() {
+        val want = dashboardInFront && !isHosting && (macListOpen || prefs.hubToken == null)
+        if (want) finder.start() else finder.stop()
     }
 
     /** A mode button: through the host/hub when active (sets every display), else on this phone. */

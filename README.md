@@ -80,6 +80,20 @@ LOY Studio on the Mac runs the desk. Old phones (the LOY Desk Android app) and a
 | :---: | :---: |
 | <img src="docs/screenshots/desk_phone_focus.jpg" width="420" alt="LOY Desk phone showing the focus timer, Mac music and the LED mirror card" /> | <img src="docs/screenshots/desk_browser_display.jpg" width="420" alt="Browser desk display showing the focus timer, Mac music, Mac stats and the LED mirror card" /> |
 
+### StandBy Mode & Unified 64×64 Visual Language
+
+Landscape + charging automatically turns LOY Desk into a calm nightstand display (**Clock**, **Today & Workday Timeline** with independent Smart Stacks, **Control Deck**, plus opt-in **Focus**, **Music**, **Pixel**, and **Developer** pages) with **Dark**, **Light**, **Red Night**, and **Adaptive** (`TYPE_LIGHT` sensor hysteresis) themes. All 20 physical 64×64 LED work modes (`09`..`28`), borderless alerts, Weather Clock, and Calendar Timeline share the same semantic palette on true `#000000` unlit negative space.
+
+| StandBy: Digital Clock (Samsung SM-A175F) | StandBy: 5×7 Pixel Clock |
+| :---: | :---: |
+| <img src="docs/redesign/deliverables/03-samsung-live/01_standby_clock_v2.png" width="420" alt="StandBy Digital Clock on Samsung SM-A175F" /> | <img src="docs/redesign/deliverables/03-samsung-live/01b_standby_pixel_clock.png" width="420" alt="StandBy 5x7 Pixel Clock on Samsung SM-A175F" /> |
+
+| StandBy: Today Week Strip & Workday Timeline | StandBy: Semantic Control Deck |
+| :---: | :---: |
+| <img src="docs/redesign/deliverables/03-samsung-live/02_standby_today_timeline.png" width="420" alt="StandBy Today Week Strip and Workday Timeline on Samsung SM-A175F" /> | <img src="docs/redesign/deliverables/03-samsung-live/03_standby_deck_v2.png" width="420" alt="StandBy Semantic Control Deck on Samsung SM-A175F" /> |
+
+<img src="docs/redesign/deliverables/02-physical-led-panel/all_52_gifs_after.png" width="760" alt="Unified 52-GIF 64x64 LED Catalog" />
+
 ---
 
 ## Supported Display Hardware

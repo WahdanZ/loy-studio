@@ -1568,41 +1568,7 @@ async def handle_library_delete(req: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
-# Crisp 3x5 pixel bitmap font (digits, punctuation, and A-Z for weekdays/AM/PM)
-_FONT_3X5: Dict[str, List[str]] = {
-    "0": ["111", "101", "101", "101", "111"],
-    "1": ["010", "110", "010", "010", "111"],
-    "2": ["111", "001", "111", "100", "111"],
-    "3": ["111", "001", "111", "001", "111"],
-    "4": ["101", "101", "111", "001", "001"],
-    "5": ["111", "100", "111", "001", "111"],
-    "6": ["111", "100", "111", "101", "111"],
-    "7": ["111", "001", "001", "010", "010"],
-    "8": ["111", "101", "111", "101", "111"],
-    "9": ["111", "101", "111", "001", "111"],
-    ":": ["000", "010", "000", "010", "000"],
-    "-": ["000", "000", "111", "000", "000"],
-    "/": ["001", "001", "010", "100", "100"],
-    " ": ["000", "000", "000", "000", "000"],
-    "A": ["010", "101", "111", "101", "101"],
-    "B": ["110", "101", "110", "101", "110"],
-    "C": ["011", "100", "100", "100", "011"],
-    "D": ["110", "101", "101", "101", "110"],
-    "E": ["111", "100", "110", "100", "111"],
-    "F": ["111", "100", "110", "100", "100"],
-    "G": ["011", "100", "101", "101", "011"],
-    "H": ["101", "101", "111", "101", "101"],
-    "I": ["111", "010", "010", "010", "111"],
-    "M": ["101", "111", "101", "101", "101"],
-    "N": ["111", "101", "101", "101", "101"],
-    "O": ["111", "101", "101", "101", "111"],
-    "P": ["110", "101", "110", "100", "100"],
-    "R": ["110", "101", "110", "101", "101"],
-    "S": ["011", "100", "010", "001", "110"],
-    "T": ["111", "010", "010", "010", "010"],
-    "U": ["101", "101", "101", "101", "111"],
-    "W": ["101", "101", "101", "111", "101"],
-}
+from app.pixel_design import FONT_3X5 as _FONT_3X5
 
 
 def _draw_pixel_text(
@@ -4735,6 +4701,17 @@ async def handle_desk_admin_alerts(req: web.Request) -> web.Response:
     return web.json_response(_desk(req).public())
 
 
+async def handle_desk_admin_slideshow(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_display_slideshow(req.match_info["id"], body.get("seconds", 0))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
 async def handle_desk_admin_role(req: web.Request) -> web.Response:
     body = await _desk_json(req)
     try:
@@ -4985,6 +4962,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/displays/{id}/layout", handle_desk_admin_layout)
     app.router.add_post("/api/desk/admin/displays/{id}/alerts", handle_desk_admin_alerts)
     app.router.add_post("/api/desk/admin/displays/{id}/role", handle_desk_admin_role)
+    app.router.add_post("/api/desk/admin/displays/{id}/slideshow", handle_desk_admin_slideshow)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 
