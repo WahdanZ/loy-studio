@@ -804,10 +804,10 @@ def test_ux_redesign_static_assets_and_invariants():
         assert 'id="inspector"' in idx
         assert 'id="autoActivityMount"' in idx
 
-        # Night hue is #6366F1 (AA visible)
+        # Night hue is #A52B20 (Track 01 Red Night semantic token)
         from app.desk_os import SCENES
         night = next(s for s in SCENES if s["id"] == "night")
-        assert night["color"].upper() == "#6366F1"
+        assert night["color"].upper() == "#A52B20"
     run(body)
 
 

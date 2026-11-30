@@ -132,8 +132,38 @@ def meeting_soon_alerts(signals: Dict[str, Any], settings: Dict[str, Any], now_m
         if 0 <= mins <= 5 and not soon:
             soon.append(("A meeting", int(mins), "phone"))
     return [{"id": f"meeting_soon:{src}:{title}", "kind": "meeting_soon", "level": "info",
+             "priority": ALERT_PRIORITY["urgent"] if m == 0 else ALERT_PRIORITY["attention"],
              "text": f"{title} in {m} min" if m else f"{title} starts now",
              "led": ["MEETING", f"IN {m} MIN" if m else "NOW"], "style": "meeting"} for title, m, src in soon[:1]]
+
+
+ALERT_PRIORITY: Dict[str, int] = {
+    "urgent": 5,
+    "error": 4,
+    "attention": 3,
+    "warning": 3,
+    "success": 2,
+    "info": 1,
+}
+
+
+def prioritize_alerts(
+    alerts: List[Dict[str, Any]],
+    dismissed: Optional[set] = None,
+) -> List[Dict[str, Any]]:
+    """Track 04: deduplicate by stable id, drop dismissed, and order highest priority first."""
+    seen: Dict[str, Dict[str, Any]] = {}
+    skip = dismissed or set()
+    for al in alerts or []:
+        aid = str(al.get("id") or "")
+        if not aid or aid in skip:
+            continue
+        prio = int(al.get("priority") or ALERT_PRIORITY.get(str(al.get("level", "info")), 1))
+        entry = {**al, "priority": prio}
+        prev = seen.get(aid)
+        if prev is None or prio > prev["priority"]:
+            seen[aid] = entry
+    return sorted(seen.values(), key=lambda a: (-a["priority"], str(a.get("id", ""))))
 
 
 def claude_alerts(sessions: List[Dict[str, Any]], settings: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -145,6 +175,7 @@ def claude_alerts(sessions: List[Dict[str, Any]], settings: Dict[str, Any]) -> L
         if x.get("status") == "needs_you":
             tool = f" ({x['detail']})" if x.get("detail") else ""
             out.append({"id": f"claude:{x.get('project')}", "kind": "claude", "level": "attention",
+                        "priority": ALERT_PRIORITY["attention"],
                         "text": f"Claude Code needs you: {x.get('project')}{tool}",
                         "led": ["CLAUDE", "NEEDS YOU"], "style": "warning"})
     return out

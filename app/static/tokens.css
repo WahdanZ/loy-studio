@@ -50,13 +50,13 @@
   --status-offline: #8b93a7;  --status-offline-bg: rgba(139, 147, 167, 0.12);
   --danger-fill: #dc2626;
 
-  /* ---- Scene hues (dots, stripes, phone banners — never small text) ---- */
-  --scene-coding: #3b82f6;
-  --scene-meeting: #ef4444;
-  --scene-focus: #a855f7;
-  --scene-break: #f59e0b;
-  --scene-away: #94a3b8;
-  --scene-night: #6366f1;
+  /* ---- Scene hues (Track 01 shared semantic language) ---- */
+  --scene-coding: #57d7a1;
+  --scene-meeting: #fa574f;
+  --scene-focus: #66b9f1;
+  --scene-break: #efb066;
+  --scene-away: #60717e;
+  --scene-night: #a52b20;
 
   /* ---- Elevation ---- */
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--border-default);

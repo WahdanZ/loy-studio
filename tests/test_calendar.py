@@ -86,7 +86,7 @@ def test_day_bar_kept_when_all_meetings_are_done():
 def test_day_bar_draws_meetings_and_now_line():
     ev = sf._pick_meetings([(_at(10, 15), _at(12, 15), "Review"), (_at(13, 0), _at(14, 0), "Sync")], NOW, HORIZON, "t")
     im = Image.open(io.BytesIO(sf.render_calendar_clock_bg_gif(ev, now=NOW))).convert("RGB")
-    # 11:00 on the top bar (x = 2 + 55) is the in-progress meeting colour; 13:30 on the bottom bar is lit.
-    assert im.getpixel((2 + 11 * 5, 34))[0] > 200
-    assert sum(im.getpixel((2 + (90 * 5) // 60, 44))) > 150
-    assert sum(im.getpixel((2 + 4 * 5, 34))) < 120  # 04:00: empty track
+    # 11:00 on the top bar (y=36..41, below day header) is in-progress amber; 13:30 on bottom bar (y=44..49) is lit.
+    assert im.getpixel((2 + 11 * 5, 38))[0] > 200
+    assert sum(im.getpixel((2 + (90 * 5) // 60, 46))) > 150
+    assert sum(im.getpixel((2 + 4 * 5, 38))) < 140  # 04:00: empty track
