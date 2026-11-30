@@ -1,0 +1,98 @@
+[
+  {
+    "file": "01_underwater_diver.gif",
+    "title": "Underwater Diver",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 17598
+  },
+  {
+    "file": "02_synthwave_highway.gif",
+    "title": "Synthwave Highway",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 11818
+  },
+  {
+    "file": "03_midnight_campfire.gif",
+    "title": "Midnight Campfire",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 9020
+  },
+  {
+    "file": "04_deep_sea_jellyfish.gif",
+    "title": "Deep Sea Jellyfish",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 13714
+  },
+  {
+    "file": "05_rainy_window.gif",
+    "title": "Rainy Window",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 14754
+  },
+  {
+    "file": "06_northern_lights.gif",
+    "title": "Northern Lights",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 34680
+  },
+  {
+    "file": "07_coding_terminal.gif",
+    "title": "Coding Terminal",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 2875
+  },
+  {
+    "file": "08_deep_focus.gif",
+    "title": "Deep Focus",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 13068
+  },
+  {
+    "file": "09_coffee_break.gif",
+    "title": "Coffee Break",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 8859
+  },
+  {
+    "file": "10_build_successful.gif",
+    "title": "Build Successful",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 10727
+  },
+  {
+    "file": "11_on_air.gif",
+    "title": "On Air",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 10915
+  },
+  {
+    "file": "12_space_invaders.gif",
+    "title": "Space Invaders",
+    "resolution": "64x64",
+    "frames": 32,
+    "duration_ms": 3840,
+    "bytes": 13674
+  }
+]

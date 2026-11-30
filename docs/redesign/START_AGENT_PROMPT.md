@@ -1,0 +1,7 @@
+# Start Track 01 only
+
+Read `docs/redesign/START_HERE.md`, `plans/LOY_Unified_Design_Master_Plan_v2.pdf`, all six Markdown prompts, and the original detailed plans in the same folder. Open and inspect `prototypes/LOY_Design_Lab.html`, the original clock prototype and the supplied GIFs. All paths are relative to `docs/redesign/`.
+
+Do not start another redesign from scratch. Treat these prototypes as the initial design baseline, not approved production UI. Compare against actual current repository renders, preserve strengths, improve weaknesses, and document each departure. Focus exclusively on Track 01: Shared LOY Design Language. Establish the semantic palette, typography, icon family, motion, scene/alert vocabulary and surface-specific rendering rules. Physical 64x64 content is the priority; Android StandBy and Deck are a separate surface. Do not assume a software preview can reproduce firmware RTC glyphs or that phone designs transfer directly to the LED.
+
+Refine the supplied unified Design Lab rather than replacing it without justification. Deliver the design contract, concrete visual comparisons, refined interactive prototype, compatibility constraints and approval checklist in `docs/redesign/deliverables/01-design-language/`. Use real repo output as evidence and identify unverified hardware behavior. Stop at design approval. Do not modify production code, commit production assets, or start Tracks 02–06 until authorized.
