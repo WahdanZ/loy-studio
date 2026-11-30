@@ -43,7 +43,9 @@ PRODUCT_COLORS: Dict[str, RGB] = {
     "regional": (200, 30, 30), "ferry": (40, 120, 200), "express": (120, 120, 120),
 }
 
-from app.pixel_design import FONT_3X5
+from app.pixel_design import FONT_3X5, led_palette
+
+_PAL = led_palette("dark")
 
 _UMLAUTS = str.maketrans({"Ä": "AE", "Ö": "OE", "Ü": "UE", "ä": "AE", "ö": "OE", "ü": "UE", "ß": "SS", "é": "E", "è": "E"})
 
@@ -171,12 +173,13 @@ def render_transit_bg_gif(station: str, departures: List[Dict[str, Any]], size: 
 
     img = Image.new("RGB", (size, size), (0, 0, 0))
     d = ImageDraw.Draw(img)
+    d.line([(4, 29), (size - 5, 29)], fill=_PAL["track"])
     name = clean_name(station)[:16]
-    draw_small(img, name, max(0, (size - text_width(name)) // 2), 31, (110, 120, 140))
+    draw_small(img, name, max(0, (size - text_width(name)) // 2), 31, _PAL["muted"])
 
     if not departures:
         msg = "NO TRAINS"
-        draw_small(img, msg, (size - text_width(msg)) // 2, 47, (120, 120, 120))
+        draw_small(img, msg, (size - text_width(msg)) // 2, 47, _PAL["muted"])
         return _frames_to_gif([img], duration_ms=1000)
 
     for i, dep in enumerate(departures[:rows]):
@@ -187,15 +190,15 @@ def render_transit_bg_gif(station: str, departures: List[Dict[str, Any]], size: 
         draw_small(img, line, 2, y, (255, 255, 255))
 
         if dep.get("cancelled"):
-            t, tcol = "AUSF", (255, 55, 70)  # Ausfall (cancelled)
+            t, tcol = "AUSF", _PAL["red"]  # Ausfall (cancelled)
         else:
             t = dep["time"]
-            tcol = (255, 190, 60) if dep.get("delay_min", 0) >= 3 else (255, 255, 255)
+            tcol = _PAL["amber"] if dep.get("delay_min", 0) >= 3 else _PAL["fg"]
         tx = size - text_width(t)
         draw_small(img, t, tx, y, tcol)
 
         room = (tx - 2 - (badge_w + 2) + 1) // 4
-        draw_small(img, dep["direction"][: max(0, room)], badge_w + 2, y, (190, 200, 215))
+        draw_small(img, dep["direction"][: max(0, room)], badge_w + 2, y, _PAL["fg_secondary"])
     return _frames_to_gif([img], duration_ms=1000)
 
 

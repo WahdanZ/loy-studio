@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -264,62 +267,105 @@ private fun AnalogClockDial(hour24: Int, minute: Int, modifier: Modifier = Modif
 private fun StandByTodayPage(model: StandByUiModel) {
     val weekLetters = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
     val nowMin = model.hour24 * 60 + model.minute
+    val leftPager = rememberPagerState(pageCount = { 2 })
+    val rightPager = rememberPagerState(pageCount = { 2 })
+
     Row(modifier = Modifier.fillMaxSize().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp))
-                .background(Desk.card).border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Calendar week day strip (Track 01)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                weekLetters.forEachIndexed { idx, ch ->
-                    val isToday = idx == model.dayOfWeekIndex
-                    Box(
-                        modifier = Modifier.size(28.dp).clip(CircleShape)
-                            .background(if (isToday) Desk.accent else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) {
+        // Left Smart Stack (swipe vertically: Clock+Week / Weather+Focus)
+        VerticalPager(
+            state = leftPager,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+                .semantics { contentDescription = "Left smart stack, swipe vertically to switch cards" },
+        ) { cardIdx ->
+            Column(
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+                    .background(Desk.card).border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (cardIdx == 0) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        weekLetters.forEachIndexed { idx, ch ->
+                            val isToday = idx == model.dayOfWeekIndex
+                            Box(
+                                modifier = Modifier.size(28.dp).clip(CircleShape)
+                                    .background(if (isToday) Desk.accent else Color.Transparent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = ch,
+                                    color = if (isToday) Desk.onAccent else Desk.muted,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                    Column {
+                        Text(model.dateText.uppercase(), color = Desk.muted, fontSize = 12.sp, letterSpacing = 1.5.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(model.timeText, color = Desk.text, fontSize = 48.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                        if (!model.weatherSummary.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(model.weatherSummary, color = Desk.warn, fontSize = 18.sp)
+                        }
+                    }
+                } else {
+                    Text("WEATHER & FOCUS", color = Desk.warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(model.weatherSummary ?: "Weather off", color = Desk.text, fontSize = 28.sp)
                         Text(
-                            text = ch,
-                            color = if (isToday) Desk.onAccent else Desk.muted,
-                            fontSize = 12.sp,
-                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                            text = if (model.focusRunning) "Focus · ${model.focusRemainingText ?: ""}" else "Focus ready",
+                            color = Desk.accent,
+                            fontSize = 18.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
                 }
             }
-            Column {
-                Text(model.dateText.uppercase(), color = Desk.muted, fontSize = 12.sp, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(model.timeText, color = Desk.text, fontSize = 48.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                if (!model.weatherSummary.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(model.weatherSummary, color = Desk.warn, fontSize = 18.sp)
-                }
-            }
         }
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp))
-                .background(Desk.card).border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Text("UP NEXT", color = Desk.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(6.dp))
-                Text(model.nextMeetingWhen ?: "Clear schedule", color = Desk.text, fontSize = 30.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                if (!model.nextMeetingTitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(model.nextMeetingTitle, color = Desk.muted, fontSize = 15.sp, maxLines = 2)
-                }
-            }
-            // Workday timeline (08:00–20:00) matching the 64x64 LED Calendar Timeline language
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                WorkdayTimelineBar(slots = model.todaySlots, nowMin = nowMin, modifier = Modifier.fillMaxWidth().height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("08:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                    Text("12:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                    Text("16:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                    Text("20:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+
+        // Right Smart Stack (swipe vertically: Up Next + Timeline / Developer + Mac)
+        VerticalPager(
+            state = rightPager,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+                .semantics { contentDescription = "Right smart stack, swipe vertically to switch cards" },
+        ) { cardIdx ->
+            Column(
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+                    .background(Desk.card).border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (cardIdx == 0) {
+                    Column {
+                        Text("UP NEXT", color = Desk.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(model.nextMeetingWhen ?: "Clear schedule", color = Desk.text, fontSize = 30.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                        if (!model.nextMeetingTitle.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(model.nextMeetingTitle, color = Desk.muted, fontSize = 15.sp, maxLines = 2)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WorkdayTimelineBar(slots = model.todaySlots, nowMin = nowMin, modifier = Modifier.fillMaxWidth().height(16.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("08:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                            Text("12:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                            Text("16:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                            Text("20:00", color = Desk.dim, fontSize = 10.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                        }
+                    }
+                } else {
+                    Text("DEVELOPER & MAC", color = Desk.warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(model.devProject ?: "No active session", color = Desk.text, fontSize = 24.sp, maxLines = 1)
+                        Text(model.devStatus ?: "Connected to Mac", color = Desk.muted, fontSize = 14.sp)
+                        Text(
+                            text = "CPU ${model.macCpuText ?: "—"} · RAM ${model.macMemText ?: "—"}",
+                            color = Desk.accent,
+                            fontSize = 16.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
                 }
             }
         }
