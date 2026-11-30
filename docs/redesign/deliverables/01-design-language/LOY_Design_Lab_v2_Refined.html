@@ -88,6 +88,44 @@ button:focus-visible,select:focus-visible{outline:3px solid #235ea7;outline-offs
 .reduced *{transition:none!important;animation:none!important}
 @media(max-width:860px){.stage{grid-template-columns:1fr}.phone{max-width:720px}.surface{padding:15px}h1{font-size:34px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+.tvwrap{margin-top:20px}
+.tv{
+  --bg:#050507;--fg:#f2f2f4;--mut:#92939a;--tile:#14161b;--line:#2a2e36;
+  --acc:#66b9f1;--green:#57d7a1;--warm:#efb066;--red:#fa574f;--purple:#ab96e5;--on-acc:#050507;
+  position:relative;background:var(--bg);color:var(--fg);border:10px solid #1e2127;border-radius:16px;
+  aspect-ratio:16/9;width:100%;overflow:hidden;container-type:inline-size;margin:14px 0;
+  transition:background .24s ease,color .24s ease;
+}
+.tv.light{--bg:#f0f0ec;--fg:#17191d;--mut:#63656c;--tile:#ffffff;--line:#d1d2d5;--acc:#235ea7;--green:#1e6f4b;--warm:#995516;--red:#b42321;--purple:#6b46c1;--on-acc:#ffffff}
+.tv.night{--bg:#070000;--fg:#bd352e;--mut:#83251e;--tile:#160403;--line:#37100d;--acc:#c7372c;--green:#a32c23;--warm:#b52d24;--red:#c7372c;--purple:#8f261f;--on-acc:#070000}
+.tv.safe:after{content:"5% TV OVERSCAN SAFE AREA (1080p / 4K)";position:absolute;inset:5%;border:2px dashed var(--acc);pointer-events:none;font-size:1.1cqw;color:var(--acc);padding:4px;opacity:.75}
+.tv-inner{position:absolute;inset:4.5%;display:flex;flex-direction:column;gap:1.6cqw}
+.tv-bar{display:flex;align-items:center;justify-content:space-between;font-size:1.25cqw;color:var(--mut)}
+.tv-pill{display:inline-flex;align-items:center;gap:.6cqw;padding:.35cqw .9cqw;border-radius:999px;background:var(--tile);border:1px solid var(--line);color:var(--fg);font-weight:600}
+.tv-pill svg{width:1.4cqw;height:1.4cqw}
+.tv-grid{flex:1;display:grid;gap:1.4cqw;min-height:0}
+.tv-card{background:var(--tile);border:1px solid var(--line);border-radius:1.4cqw;padding:1.8cqw;display:flex;flex-direction:column;justify-content:space-between;min-width:0;min-height:0;overflow:hidden;position:relative}
+.tv-card:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.tv-card.span2{grid-column:span 2}
+.tv-eye{font-size:1.05cqw;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.tv-big{font-size:4.6cqw;font-weight:300;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.15cqw}
+.tv-med{font-size:2.3cqw;font-weight:500;line-height:1.15;font-variant-numeric:tabular-nums}
+.tv-sub{font-size:1.25cqw;color:var(--mut)}
+.tv-tl{position:relative;height:1.1cqw;border-radius:99px;background:var(--line);margin:.8cqw 0 .4cqw}
+.tv-tlb{position:absolute;top:0;bottom:0;border-radius:99px;background:var(--acc)}
+.tv-tln{position:absolute;top:-30%;bottom:-30%;width:2px;background:var(--red)}
+.tv-ambient{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-between;padding:5%;background:radial-gradient(circle at 65% 32%,#284569 0%,#0b1320 55%,#050507 100%)}
+.tv.night .tv-ambient{background:radial-gradient(circle at 65% 32%,#4a120d 0%,#140302 60%,#070000 100%)}
+.tv.light .tv-ambient{background:radial-gradient(circle at 65% 32%,#d8e4f2 0%,#eaece8 60%,#f0f0ec 100%)}
+.tv-builder{display:grid;gap:10px;margin-top:12px;padding:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px}
+.wchips{display:flex;flex-wrap:wrap;gap:6px}
+.wchips button{min-height:32px;padding:5px 10px;font-size:12px}
+.wchips button.on{background:#17191d;color:#fff;border-color:#17191d}
+.future-tag{font-size:10px;opacity:.75;margin-left:4px;padding:1px 4px;border-radius:4px;background:#e2e8f0;color:#334155}
+.wchips button.on .future-tag{background:#334155;color:#e2e8f0}
+.spanbtn{font-size:10px;padding:2px 6px;min-height:0;border-radius:6px;background:transparent;color:var(--mut);border:1px solid var(--line);cursor:pointer}
+
 </style>
 </head>
 <body>
@@ -138,6 +176,36 @@ button:focus-visible,select:focus-visible{outline:3px solid #235ea7;outline-offs
       </div>
       <p class="notes">Active Control Deck tiles now use each scene's canonical semantic color (Coding = green, Meeting = red, Focus = blue, Break = amber, Away = slate, Night = deep red) and unified 24×24 SVG icons instead of raw emoji.</p>
     </article>
+  </section>
+
+  
+  <section class="surface tvwrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+      <h2 style="margin:0">LOY Canvas · 16:9 TV &amp; Large Monitor (Track 07 Concept)</h2>
+      <span class="badge live">Future Track 07 · Multi-Widget Workspace</span>
+    </div>
+    <p class="notes">Configurable 1080p / 4K workspace combining Apple StandBy restraint, a digital art frame, and a multi-widget home-office dashboard. Syncs with Appearance and Scene controls above; production TV implementation remains a separate future track.</p>
+    <div class="toolbar" id="tvPresets">
+      <span>Workspace</span>
+      <button data-tv="workspace" aria-pressed="true">Workspace</button>
+      <button data-tv="ambient" aria-pressed="false">Ambient</button>
+      <button data-tv="developer" aria-pressed="false">Developer</button>
+      <button data-tv="focus" aria-pressed="false">Focus</button>
+      <button data-tv="custom" aria-pressed="false">Custom Builder</button>
+      <label style="margin-left:8px"><input type="checkbox" id="tvPrivacy"> Guest privacy</label>
+      <label><input type="checkbox" id="tvSafe"> 5% TV safe area</label>
+    </div>
+    <div class="tv" id="tv" aria-label="LOY Canvas 16:9 TV preview"></div>
+    <div class="tv-builder" id="tvBuilder" style="display:none">
+      <div class="toolbar" style="margin:0">
+        <strong style="font-size:13px">Canvas Layout Builder (Mac-hosted)</strong>
+        <button data-tvcols="2" aria-pressed="false">2 columns</button>
+        <button data-tvcols="3" aria-pressed="true">3 columns</button>
+        <button data-tvcols="4" aria-pressed="false">4 columns</button>
+        <small>Click "2× span" on any widget card above to span two columns.</small>
+      </div>
+      <div class="wchips" id="tvWidgets"></div>
+    </div>
   </section>
 
   <section class="surface gallery">
@@ -343,6 +411,105 @@ document.addEventListener('click',e=>{
 });
 $('phone').addEventListener('input',e=>{if(e.target.id==='deckbrightness'){brightness=+e.target.value;e.target.previousElementSibling.textContent='Brightness '+brightness+'%'}});
 render();
+
+// ---- Track 07: LOY Canvas (16:9 TV & Monitor Workspace Concept) ----
+let tvPreset='workspace', tvCols=3, tvPrivacy=false, tvSafe=false;
+const TV_WIDGET_DEFS=[
+  {id:'clock',label:'Clock',future:false},
+  {id:'weather',label:'Weather',future:false},
+  {id:'calendar',label:'Calendar + Timeline',future:false},
+  {id:'claude',label:'Claude Code',future:false},
+  {id:'music',label:'Music',future:false},
+  {id:'mac',label:'Mac Stats',future:false},
+  {id:'focus',label:'Focus Timer',future:false},
+  {id:'led',label:'LED Mirror',future:false},
+  {id:'transit',label:'Transit (BVG)',future:false},
+  {id:'notes',label:'Notes',future:false},
+  {id:'photos',label:'Photos',future:true},
+  {id:'news',label:'News',future:true},
+];
+let tvCustom=[
+  {id:'clock',span:1},{id:'weather',span:1},{id:'calendar',span:2},
+  {id:'claude',span:1},{id:'music',span:1},{id:'mac',span:1}
+];
+
+function tvWidgetCard(w, editable){
+  const t=$('time').value||'10:09';
+  const priv=tvPrivacy;
+  const spanCtl=editable?`<button class="spanbtn" data-tvspan="${w.id}">${w.span===2?'1×':'2× span'}</button>`:'';
+  const cls=`tv-card${w.span===2?' span2':''}`;
+  if(w.id==='clock') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>CLOCK · MON 30</span>${spanCtl}</div><div class="tv-big">${t}</div><div class="tv-sub">M · T · W · T · F · S · S</div></div>`;
+  if(w.id==='weather') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>WEATHER</span>${spanCtl}</div><div class="tv-big" style="color:var(--warm)">6°</div><div class="tv-sub">Berlin · Partly cloudy</div></div>`;
+  if(w.id==='calendar') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span style="color:var(--acc)">UP NEXT · WORKDAY TIMELINE</span>${spanCtl}</div><div><div class="tv-med">21 min · ${priv?'Busy':'Daily stand-up'}</div><div class="tv-sub">${priv?'10:30–10:45 · Private':'10:30–10:45 · 13:00 Design review'}</div></div><div class="tv-tl"><span class="tv-tlb" style="left:16%;width:12%"></span><span class="tv-tlb" style="left:42%;width:18%;background:var(--purple)"></span><span class="tv-tln" style="left:22%"></span></div></div>`;
+  if(w.id==='claude') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span style="color:var(--green)">● CLAUDE CODE</span>${spanCtl}</div><div class="tv-med">${priv?'Active session':'LOY Studio'}</div><div class="tv-sub">${priv?'Details hidden in Guest Mode':'main · Working'}</div></div>`;
+  if(w.id==='music') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>PLAYING ON MAC</span>${spanCtl}</div><div class="tv-med">Midnight Drive</div><div class="tv-sub">Late Night Sessions · Playing</div></div>`;
+  if(w.id==='mac') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>MAC STATS</span>${spanCtl}</div><div class="tv-big">24%</div><div class="tv-sub">CPU · 9.4 GB RAM · 2 displays</div></div>`;
+  if(w.id==='focus') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span style="color:var(--acc)">FOCUS TIMER</span>${spanCtl}</div><div class="tv-big">17:42</div><div class="tv-sub">Deep work · Session 2 of 4</div></div>`;
+  if(w.id==='led') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>LED MIRROR · 64×64</span>${spanCtl}</div><div class="tv-med" style="color:var(--green)">&lt;/&gt; ${scene.toUpperCase()}</div><div class="tv-sub">YS6232270488L · Brightness ${brightness}%</div></div>`;
+  if(w.id==='transit') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>BERLIN TRANSIT</span>${spanCtl}</div><div class="tv-sub" style="color:var(--fg)">U8 · 4 min &nbsp;|&nbsp; S41 · 7 min</div><div class="tv-sub">U2 · 12 min · Alexanderplatz</div></div>`;
+  if(w.id==='notes') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>NOTES</span>${spanCtl}</div><div class="tv-sub" style="color:var(--fg)">${priv?'Hidden in Guest Mode':'• Review Track 07 Canvas specs'}</div><div class="tv-sub">${priv?'':'• Test Samsung Red Night'}</div></div>`;
+  if(w.id==='photos') return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>PHOTOS · FUTURE</span>${spanCtl}</div><div class="tv-med">Ambient Frame</div><div class="tv-sub">Requires future Photos integration</div></div>`;
+  return `<div class="${cls}" tabindex="0"><div class="tv-eye"><span>NEWS · FUTURE</span>${spanCtl}</div><div class="tv-sub" style="color:var(--fg)">Morning briefing placeholder</div><div class="tv-sub">Requires future feed integration</div></div>`;
+}
+
+function renderTv(){
+  const tv=$('tv'), t=$('time').value||'10:09';
+  tv.className='tv '+theme+(tvSafe?' safe':'');
+  $('tvBuilder').style.display=tvPreset==='custom'?'grid':'none';
+  document.querySelectorAll('[data-tv]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tv===tvPreset));
+  document.querySelectorAll('[data-tvcols]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.tvcols===tvCols));
+
+  if(tvPreset==='ambient'){
+    tv.innerHTML=`<div class="tv-ambient"><div><div class="tv-big" style="font-size:7cqw">${t}</div><div class="tv-sub">MONDAY · NOVEMBER 30 &nbsp;·&nbsp; 6° BERLIN</div></div><div class="tv-pill">${SVG_ICONS[scene]||''}<span>${scene}${tvPrivacy?' · Guest':''}</span></div></div>`;
+    return;
+  }
+  if(tvPreset==='focus'){
+    tv.innerHTML=`<div class="tv-inner"><div class="tv-bar"><span>LOY CANVAS · FOCUS WORKSPACE</span><span class="tv-pill">${SVG_ICONS.Focus}<span>Focus${tvPrivacy?' · Guest':''}</span></span></div><div style="flex:1;display:flex;align-items:center;justify-content:center;gap:6cqw"><div class="ring" style="width:24cqw;height:24cqw"><div><span class="tv-big">17:42</span><span class="tv-eye" style="justify-content:center">REMAINING</span></div></div><div style="display:grid;gap:1.2cqw;max-width:44%"><span class="tv-eye" style="color:var(--acc)">CURRENT TASK</span><div class="tv-med" style="font-size:3.2cqw">${tvPrivacy?'Deep focus session':'LOY Canvas Design'}</div><div class="tv-sub">Next: ${tvPrivacy?'Busy in 21 min':'Daily stand-up in 21 min'}</div></div></div></div>`;
+    return;
+  }
+
+  let cols=3, list=[];
+  if(tvPreset==='workspace'){
+    cols=4;
+    list=[{id:'clock',span:1},{id:'weather',span:1},{id:'calendar',span:2},{id:'claude',span:1},{id:'music',span:1},{id:'mac',span:1},{id:'led',span:1}];
+  }else if(tvPreset==='developer'){
+    cols=3;
+    list=[{id:'claude',span:2},{id:'mac',span:1},{id:'calendar',span:2},{id:'led',span:1}];
+  }else{
+    cols=tvCols;
+    list=tvCustom;
+  }
+  tv.innerHTML=`<div class="tv-inner"><div class="tv-bar"><span>LOY CANVAS · ${tvPreset.toUpperCase()} (${cols} COL · 1080p/4K)</span><span class="tv-pill">${SVG_ICONS[scene]||''}<span>${scene}${tvPrivacy?' · Guest Privacy':''}</span></span></div><div class="tv-grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${list.map(w=>tvWidgetCard(w,tvPreset==='custom')).join('')}</div></div>`;
+
+  const activeIds=new Set(tvCustom.map(x=>x.id));
+  $('tvWidgets').innerHTML=TV_WIDGET_DEFS.map(w=>`<button class="${activeIds.has(w.id)?'on':''}" data-tvw="${w.id}">${w.label}${w.future?'<span class="future-tag">Future</span>':''}</button>`).join('');
+}
+
+$('tvPrivacy').onchange=e=>{tvPrivacy=e.target.checked;renderTv()};
+$('tvSafe').onchange=e=>{tvSafe=e.target.checked;renderTv()};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tv){tvPreset=b.dataset.tv;renderTv()}
+  if(b.dataset.tvcols){tvCols=+b.dataset.tvcols;renderTv()}
+  if(b.dataset.tvw){
+    const id=b.dataset.tvw, idx=tvCustom.findIndex(x=>x.id===id);
+    if(idx>=0){if(tvCustom.length>1)tvCustom.splice(idx,1)}else{tvCustom.push({id,span:1})}
+    renderTv();
+  }
+  if(b.dataset.tvspan){
+    const item=tvCustom.find(x=>x.id===b.dataset.tvspan);
+    if(item){item.span=item.span===2?1:2;renderTv()}
+  }
+  if(b.dataset.scene){
+    const tvMap={Coding:'developer',Focus:'focus',Break:'ambient',Meeting:'workspace',Away:'ambient',Night:'ambient'};
+    if(tvPreset!=='custom'&&tvMap[b.dataset.scene])tvPreset=tvMap[b.dataset.scene];
+    renderTv();
+  }
+});
+const _origRender=render;
+render=function(){_origRender();renderTv()};
+renderTv();
+
 </script>
 </body>
 </html>
