@@ -223,6 +223,14 @@ class DeskController(private val app: Context) {
     private val _night = MutableStateFlow(false)
     val night: StateFlow<Boolean> = _night
 
+    private val _charging = MutableStateFlow(false)
+    val charging: StateFlow<Boolean> = _charging
+    fun setCharging(value: Boolean) { _charging.value = value }
+
+    private val _sensorDark = MutableStateFlow(false)
+    val sensorDark: StateFlow<Boolean> = _sensorDark
+    fun setSensorDark(value: Boolean) { _sensorDark.value = value }
+
     private val _weather = MutableStateFlow<WeatherState>(WeatherState.Off)
     val weather: StateFlow<WeatherState> = _weather
 

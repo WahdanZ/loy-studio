@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -21,6 +26,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import io.github.wahdanz.deskpanel.standby.NightHysteresis
+import io.github.wahdanz.deskpanel.standby.NightHysteresisState
+import io.github.wahdanz.deskpanel.ui.AppearanceMode
 import io.github.wahdanz.deskpanel.ui.Desk as DeskPalette
 import io.github.wahdanz.deskpanel.ui.DeskPanelApp
 import io.github.wahdanz.deskpanel.ui.DeskTheme
@@ -33,6 +41,18 @@ import kotlinx.coroutines.launch
 class DeskActivity : ComponentActivity() {
     private val ctl get() = Desk.controller(this)
     private var charging = false
+    private var sensorManager: SensorManager? = null
+    private var lightSensor: Sensor? = null
+    private var hysteresis = NightHysteresisState()
+
+    private val lightListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val lux = event.values.firstOrNull() ?: return
+            hysteresis = NightHysteresis.update(hysteresis, lux, System.currentTimeMillis())
+            ctl.setSensorDark(hysteresis.isDark)
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)) openAppSettings()
@@ -63,6 +83,7 @@ class DeskActivity : ComponentActivity() {
     private val battery = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            ctl.setCharging(charging)
             applyKeepAwake()
         }
     }
@@ -72,7 +93,11 @@ class DeskActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hideSystemBars()
         ctl.start()
-        DeskPalette.palette = if (ctl.settings.value.pixelLook) Palettes.Pixel else Palettes.Default
+        DeskPalette.palette = Palettes.resolve(
+            mode = AppearanceMode.fromKey(ctl.settings.value.appearance),
+            isNight = ctl.night.value,
+            pixelLook = ctl.settings.value.pixelLook,
+        )
 
         val settingsActions = SettingsActions(
             allowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) },
@@ -85,13 +110,25 @@ class DeskActivity : ComponentActivity() {
 
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
 
-        // Screen care: keep awake (always, or while charging) and dim the backlight at night.
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+
+        // Screen care: keep awake (always, or while charging) and dim / Red Night when dark.
         lifecycleScope.launch {
-            ctl.settings.combine(ctl.night) { s, night -> s to night }.collect { (s, night) ->
-                DeskPalette.palette = if (s.pixelLook) Palettes.Pixel else Palettes.Default
+            combine(ctl.settings, ctl.night, ctl.sensorDark) { s, schedNight, luxDark ->
+                Triple(s, schedNight, luxDark)
+            }.collect { (s, schedNight, luxDark) ->
+                val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_NO
+                val effectiveNight = schedNight || luxDark
+                DeskPalette.palette = Palettes.resolve(
+                    mode = AppearanceMode.fromKey(s.appearance),
+                    isNight = effectiveNight,
+                    systemDark = systemDark,
+                    pixelLook = s.pixelLook,
+                )
                 applyKeepAwake()
                 window.attributes = window.attributes.apply {
-                    screenBrightness = if (night) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    screenBrightness = if (effectiveNight && s.nightDim) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 }
             }
         }
@@ -101,6 +138,7 @@ class DeskActivity : ComponentActivity() {
         super.onResume()
         hideSystemBars()
         ctl.onResume()
+        lightSensor?.let { sensorManager?.registerListener(lightListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,6 +163,7 @@ class DeskActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        sensorManager?.unregisterListener(lightListener)
         ctl.updateFinder(false)
     }
 
