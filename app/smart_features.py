@@ -649,66 +649,75 @@ def _wmo_to_kind(code: int, is_day: bool) -> str:
 
 def render_weather_clock_bg_gif(temp_c: int, kind: str = "clear_day", city: str = "", size: int = 64) -> bytes:
     """
-    Render a 12-frame 64x64 animated pixel weather scene in the lower half (y=32..63)
-    leaving the top half clean for the autonomous hardware RTC `{hh}:{mm}` clock (`type_bg = 4`).
+    Render a calm, bold 12-frame 64x64 animated pixel weather scene in the lower half (y=29..63)
+    matching the Track 01/02 Design Lab, leaving y=2..26 clean for autonomous RTC `{hh}:{mm}`.
     """
     frames: List[Image.Image] = []
     n = 12
-    temp_str = f"{temp_c:+d}°C" if temp_c < 0 else f"{temp_c}°C"
-    city_short = (city or "").strip()[:6].upper()
+    temp_str = f"{temp_c:+d}°" if temp_c < 0 else f"{temp_c}°"
+    city_short = (city or "").strip()[:12].upper()
 
     for f in range(n):
         img = Image.new("RGB", (size, size), (0, 0, 0))
         d = ImageDraw.Draw(img)
         t = f / n
 
-        # Subtle horizon divider between top RTC clock (y=2..28) and bottom weather scene (y=31..62)
-        d.line([(4, 29), (size - 5, 29)], fill=_PAL["track"])
+        # Subtle Track 01 horizon hairline between top RTC clock and lower weather zone
+        d.line([(6, 26), (size - 7, 26)], fill=_PAL["track"])
 
-        # Left side (x=4..24, y=33..58): animated weather icon
-        icx, icy = 14, 46
+        # Left side (x=6..28, y=30..50): crisp Track 01 weather icon
+        icx, icy = 17, 40
         if kind == "clear_day":
-            d.ellipse([icx - 6, icy - 6, icx + 6, icy + 6], fill=(255, 205, 35))
+            draw_pixel_circle(img, icx, icy, 6, _PAL["amber"])
             for k in range(8):
                 ang = 2 * math.pi * (k / 8.0 + t * 0.25)
-                x0, y0 = int(icx + 8 * math.cos(ang)), int(icy + 8 * math.sin(ang))
-                x1, y1 = int(icx + 11 * math.cos(ang)), int(icy + 11 * math.sin(ang))
-                d.line([(x0, y0), (x1, y1)], fill=(255, 235, 110))
+                x0, y0 = round(icx + 8 * math.cos(ang)), round(icy + 8 * math.sin(ang))
+                x1, y1 = round(icx + 10 * math.cos(ang)), round(icy + 10 * math.sin(ang))
+                draw_pixel_line(img, x0, y0, x1, y1, _PAL["amber"], width=1)
         elif kind == "clear_night":
-            d.ellipse([icx - 7, icy - 7, icx + 7, icy + 7], fill=(255, 225, 110))
-            d.ellipse([icx - 3, icy - 9, icx + 9, icy + 3], fill=(0, 0, 0))
+            draw_pixel_circle(img, icx, icy, 7, _PAL["amber"])
+            draw_pixel_circle(img, icx + 4, icy - 2, 6, (0, 0, 0))
             if f % 2 == 0:
-                img.putpixel((icx - 10, icy - 7), (200, 220, 255))
-                img.putpixel((icx + 9, icy + 6), (255, 255, 200))
+                img.putpixel((icx - 9, icy - 6), _PAL["fg_secondary"])
+                img.putpixel((icx + 8, icy + 6), _PAL["fg"])
         elif kind == "cloudy":
-            dx = int(round(math.sin(2 * math.pi * t) * 2))
-            d.ellipse([icx - 9 + dx, icy - 3, icx + 1 + dx, icy + 6], fill=(165, 185, 210))
-            d.ellipse([icx - 4 + dx, icy - 7, icx + 7 + dx, icy + 5], fill=(215, 230, 245))
-            d.rectangle([icx - 7 + dx, icy + 1, icx + 7 + dx, icy + 6], fill=(195, 210, 230))
+            dx = int(round(math.sin(2 * math.pi * t) * 1.5))
+            draw_pixel_circle(img, icx - 2 + dx, icy - 4, 6, _PAL["amber"])
+            draw_pixel_circle(img, icx + 2 + dx, icy + 1, 6, _PAL["fg"])
+            draw_pixel_circle(img, icx - 6 + dx, icy + 3, 5, _PAL["fg"])
+            d.rectangle([icx - 10 + dx, icy + 3, icx + 8 + dx, icy + 7], fill=_PAL["fg"])
         elif kind == "snow":
-            d.ellipse([icx - 8, icy - 9, icx + 6, icy - 1], fill=(190, 205, 225))
-            for k, sx in enumerate((icx - 6, icx - 1, icx + 4)):
-                sy = icy + 1 + ((f * 2 + k * 4) % 11)
-                if sy < 61:
-                    d.rectangle([sx, sy, sx + 1, sy + 1], fill=(240, 250, 255))
+            draw_pixel_circle(img, icx, icy - 4, 6, _PAL["fg_secondary"])
+            d.rectangle([icx - 8, icy - 3, icx + 8, icy + 1], fill=_PAL["fg_secondary"])
+            for k, sx in enumerate((icx - 6, icx, icx + 6)):
+                sy = icy + 3 + ((f * 2 + k * 3) % 8)
+                if sy < 52:
+                    d.rectangle([sx, sy, sx + 1, sy + 1], fill=_PAL["fg"])
         elif kind == "storm":
-            d.ellipse([icx - 8, icy - 9, icx + 7, icy - 1], fill=(110, 120, 145))
+            draw_pixel_circle(img, icx, icy - 4, 6, _PAL["muted"])
+            d.rectangle([icx - 8, icy - 3, icx + 8, icy + 1], fill=_PAL["muted"])
             if f % 3 == 0:
-                d.line([(icx, icy - 1), (icx - 3, icy + 5), (icx + 2, icy + 5), (icx - 1, icy + 11)], fill=(255, 235, 60), width=2)
+                draw_pixel_line(img, icx + 1, icy + 1, icx - 2, icy + 6, _PAL["amber"], width=2)
+                draw_pixel_line(img, icx - 2, icy + 6, icx + 2, icy + 10, _PAL["amber"], width=2)
         else:  # rain
-            d.ellipse([icx - 8, icy - 9, icx + 7, icy - 1], fill=(135, 165, 205))
-            for k, rx in enumerate((icx - 6, icx - 1, icx + 4)):
-                ry = icy + ((f * 3 + k * 4) % 11)
-                if ry < 60:
-                    d.line([(rx, ry), (rx - 1, min(61, ry + 3))], fill=(40, 185, 255))
+            draw_pixel_circle(img, icx, icy - 4, 6, _PAL["fg_secondary"])
+            d.rectangle([icx - 8, icy - 3, icx + 8, icy + 1], fill=_PAL["fg_secondary"])
+            for k, rx in enumerate((icx - 5, icx, icx + 5)):
+                ry = icy + 3 + ((f * 2 + k * 3) % 8)
+                if ry < 50:
+                    draw_pixel_line(img, rx, ry, rx - 1, min(51, ry + 2), _PAL["blue"], width=1)
 
-        # Right side (x=28..61): crisp temperature + up to 8-char 3x5 city name with safe margin
-        draw_text_5x7(img, temp_str, 35, _PAL["fg"], center=False, x=28, max_chars=5)
+        # Right side (x=31..61): bold 3x5 scale=3 (9x15px) or scale=2 temperature
+        scale = 3 if len(temp_str) <= 3 else 2
+        ty = 32 if scale == 3 else 35
+        draw_text_3x5(img, temp_str, ty, _PAL["fg"], scale=scale, center=False, x=32)
+
+        # Bottom centered city caption in calm Track 01 muted/blue
         if city_short:
-            draw_text_3x5(img, (city or "").strip()[:8].upper(), 49, _PAL["blue"], center=False, x=28)
+            draw_text_3x5(img, city_short, 55, _PAL["muted"], scale=1, center=True)
 
         frames.append(img)
-    return _frames_to_gif(frames, duration_ms=110)
+    return _frames_to_gif(frames, duration_ms=120)
 
 
 def render_calendar_clock_bg_gif(
