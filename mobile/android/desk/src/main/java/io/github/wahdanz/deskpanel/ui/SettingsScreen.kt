@@ -124,6 +124,53 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             }
         }
 
+        Section("Appearance & StandBy") {
+            Hint("Choose a theme for this phone. Light mode never turns the physical LED panel white.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("dark" to "Dark", "light" to "Light", "red_night" to "Red Night", "adaptive" to "Adaptive").forEach { (key, lbl) ->
+                    DeskButton(
+                        lbl,
+                        active = s.appearance == key,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(appearance = key) } },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Hint("StandBy turns landscape into a calm nightstand display.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("charging" to "While charging", "always" to "Always", "off" to "Off").forEach { (key, lbl) ->
+                    DeskButton(
+                        lbl,
+                        active = s.standbyMode == key,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(standbyMode = key) } },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            val enabledPages = s.standbyPages.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            Hint("StandBy pages (tap to toggle):")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("clock" to "Clock", "today" to "Today", "deck" to "Deck", "focus" to "Focus").forEach { (pid, lbl) ->
+                    val on = pid in enabledPages
+                    DeskButton(lbl, active = on, small = true, onClick = {
+                        val next = enabledPages.toMutableSet().apply { if (on && size > 1) remove(pid) else add(pid) }
+                        ctl.prefs.update { it.copy(standbyPages = next.joinToString(",")) }
+                    })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("music" to "Music", "pixel" to "Pixel", "developer" to "Developer").forEach { (pid, lbl) ->
+                    val on = pid in enabledPages
+                    DeskButton(lbl, active = on, small = true, onClick = {
+                        val next = enabledPages.toMutableSet().apply { if (on && size > 1) remove(pid) else add(pid) }
+                        ctl.prefs.update { it.copy(standbyPages = next.joinToString(",")) }
+                    })
+                }
+            }
+        }
+
         Section("Clock and pages") {
             Toggle("Pixel look — LED-style screen", s.pixelLook) { v -> ctl.prefs.update { it.copy(pixelLook = v) } }
             Toggle("12-hour clock", s.hour12) { v -> ctl.prefs.update { it.copy(hour12 = v) } }

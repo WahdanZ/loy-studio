@@ -37,6 +37,14 @@ data class DeskSettings(
     val meetingSpeechLang: String = "",
     /** Retro LED-style desk screen with pixel clock. */
     val pixelLook: Boolean = false,
+    /** Track 01/03 appearance: "dark", "light", "red_night", or "adaptive". */
+    val appearance: String = "dark",
+    /** Track 03 StandBy activation: "charging", "always", or "off". */
+    val standbyMode: String = "charging",
+    /** Track 03 StandBy clock face: "digital", "pixel", "analog", "dual". */
+    val standbyClockFace: String = "digital",
+    /** Track 03 enabled StandBy pages (comma-separated). Default: clock,today,deck. */
+    val standbyPages: String = "clock,today,deck",
 )
 
 class Prefs(context: Context) {
@@ -66,6 +74,10 @@ class Prefs(context: Context) {
             .putString("meetingAiApiKey", next.meetingAiApiKey.trim().take(256))
             .putString("meetingSpeechLang", next.meetingSpeechLang.trim().take(20))
             .putBoolean("pixelLook", next.pixelLook)
+            .putString("appearance", next.appearance.ifBlank { "dark" })
+            .putString("standbyMode", next.standbyMode.ifBlank { "charging" })
+            .putString("standbyClockFace", next.standbyClockFace.ifBlank { "digital" })
+            .putString("standbyPages", next.standbyPages.ifBlank { "clock,today,deck" })
             .apply()
         _settings.value = readSettings()
     }
@@ -91,6 +103,10 @@ class Prefs(context: Context) {
             meetingAiApiKey = sp.getString("meetingAiApiKey", d.meetingAiApiKey) ?: d.meetingAiApiKey,
             meetingSpeechLang = sp.getString("meetingSpeechLang", d.meetingSpeechLang) ?: d.meetingSpeechLang,
             pixelLook = sp.getBoolean("pixelLook", d.pixelLook),
+            appearance = sp.getString("appearance", d.appearance) ?: d.appearance,
+            standbyMode = sp.getString("standbyMode", d.standbyMode) ?: d.standbyMode,
+            standbyClockFace = sp.getString("standbyClockFace", d.standbyClockFace) ?: d.standbyClockFace,
+            standbyPages = sp.getString("standbyPages", d.standbyPages) ?: d.standbyPages,
         )
     }
 

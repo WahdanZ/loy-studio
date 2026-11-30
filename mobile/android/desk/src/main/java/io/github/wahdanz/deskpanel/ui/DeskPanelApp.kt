@@ -1,5 +1,6 @@
 package io.github.wahdanz.deskpanel.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
+import io.github.wahdanz.deskpanel.WeatherState
+import io.github.wahdanz.deskpanel.data.Pomodoro
+import io.github.wahdanz.deskpanel.logic.DashLogic
+import io.github.wahdanz.deskpanel.logic.Meeting
+import io.github.wahdanz.deskpanel.standby.MomentEvent
+import io.github.wahdanz.deskpanel.standby.MomentPolicy
+import io.github.wahdanz.deskpanel.standby.MomentQueueState
+import io.github.wahdanz.deskpanel.standby.MomentSeverity
+import io.github.wahdanz.deskpanel.standby.StandByActivationState
+import io.github.wahdanz.deskpanel.standby.StandByPage
+import io.github.wahdanz.deskpanel.standby.StandByPolicy
+import io.github.wahdanz.deskpanel.standby.StandByScreen
+import io.github.wahdanz.deskpanel.standby.StandByTimelineSlot
+import io.github.wahdanz.deskpanel.standby.StandByTriggerMode
+import io.github.wahdanz.deskpanel.standby.StandByUiModel
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /** Pages, swipe between them (or volume keys): Home, Focus, Mac, then Apps. Settings opens on top. */
 @Composable
@@ -174,6 +195,121 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     }
 
     val waitingForRemote = settings.role == "remote" && hubDesk != null && !isRemote
+
+    // Track 03: StandBy activation (landscape + charging/always) with manual-exit suppression.
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isCharging by ctl.charging.collectAsState()
+    val standbyTrigger = StandByTriggerMode.fromKey(settings.standbyMode)
+    var standbyState by remember { mutableStateOf(StandByActivationState()) }
+    LaunchedEffect(standbyTrigger, isLandscape, isCharging) {
+        standbyState = StandByPolicy.step(standbyState, standbyTrigger, isLandscape, isCharging)
+    }
+    var momentQueue by remember { mutableStateOf(MomentQueueState()) }
+    val hubAlerts = hubDesk?.alerts.orEmpty()
+    LaunchedEffect(hubAlerts) {
+        val nowMs = System.currentTimeMillis()
+        var q = MomentPolicy.prune(momentQueue, nowMs)
+        for (a in hubAlerts) {
+            val sev = when {
+                a.id.startsWith("meeting_soon:") -> MomentSeverity.URGENT
+                a.id.startsWith("claude:") -> MomentSeverity.ATTENTION
+                else -> MomentSeverity.INFO
+            }
+            q = MomentPolicy.enqueue(
+                q,
+                MomentEvent(a.id, sev, a.text, createdAtMs = nowMs, expiresAtMs = nowMs + 30_000L),
+                nowMs = nowMs,
+            )
+        }
+        momentQueue = q
+    }
+
+    if (standbyState.active && !showSettings && !showMeetingNotes && !isRemote) {
+        val nowMs by ctl.now.collectAsState()
+        val meeting by ctl.meeting.collectAsState()
+        val weather by ctl.weather.collectAsState()
+        val pomo by ctl.pomodoro.collectAsState()
+        val feed by ctl.macFeed.collectAsState()
+        val ledSt by ctl.ledStatus.collectAsState()
+        val cal = remember(nowMs) { Calendar.getInstance().apply { timeInMillis = nowMs } }
+        val timeFmt = remember(settings.hour12) { SimpleDateFormat(if (settings.hour12) "h:mm" else "HH:mm", Locale.getDefault()) }
+        val utcFmt = remember { SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+        val dateFmt = remember { SimpleDateFormat("EEEE · MMMM d", Locale.getDefault()) }
+        val dt = remember(nowMs) { Date(nowMs) }
+        val minuteSlot = (nowMs / 60_000L).toInt()
+        val driftX = ((minuteSlot % 5) - 2) * 2
+        val driftY = (((minuteSlot / 5) % 5) - 2) * 2
+        val (mtgWhen, mtgTitle) = when (val m = meeting) {
+            is Meeting.Now -> "Now · ${m.minutesLeft}m left" to m.event.title
+            is Meeting.Next -> DashLogic.inMinutes(m.minutesUntil) to m.event.title
+            Meeting.Free -> null to null
+        }
+        val weatherTxt = (weather as? WeatherState.Ok)?.weather?.let { "${it.tempC}° · ${it.kind.label}" }
+        val pomoLeft = if (pomo.phase != Pomodoro.Phase.IDLE && pomo.endsAt > nowMs) {
+            val sec = ((pomo.endsAt - nowMs) / 1000L).toInt().coerceAtLeast(0)
+            "%02d:%02d".format(sec / 60, sec % 60)
+        } else null
+        val topSession = feed?.sessions?.firstOrNull { it.status == "needs_you" } ?: feed?.sessions?.firstOrNull()
+        val phoneEvents by ctl.events.collectAsState()
+        val midnightMs = remember(cal.get(Calendar.YEAR), cal.get(Calendar.DAY_OF_YEAR)) {
+            (cal.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+        val dayEndMs = midnightMs + 86_400_000L
+        val todaySlots = remember(phoneEvents, hubDesk?.agenda, midnightMs) {
+            (phoneEvents.orEmpty() + hubDesk?.agenda.orEmpty())
+                .filter { !it.allDay && it.end > midnightMs && it.begin < dayEndMs }
+                .map { ev ->
+                    val s = ((ev.begin - midnightMs) / 60_000L).toInt().coerceIn(0, 1440)
+                    val e = ((ev.end - midnightMs) / 60_000L).toInt().coerceIn(s + 5, 1440)
+                    StandByTimelineSlot(s, e, ev.title)
+                }
+                .distinctBy { it.startMin to it.title }
+                .sortedBy { it.startMin }
+        }
+        val dowMon0 = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+        val uiModel = StandByUiModel(
+            timeText = timeFmt.format(dt),
+            utcTimeText = utcFmt.format(dt),
+            hour24 = cal.get(Calendar.HOUR_OF_DAY),
+            minute = cal.get(Calendar.MINUTE),
+            dateText = dateFmt.format(dt),
+            dayOfWeekIndex = dowMon0,
+            dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+            todaySlots = todaySlots,
+            activeSceneId = hubDesk?.scene,
+            nextMeetingTitle = mtgTitle,
+            nextMeetingWhen = mtgWhen,
+            weatherSummary = weatherTxt,
+            focusRemainingText = pomoLeft,
+            focusRunning = pomo.phase != Pomodoro.Phase.IDLE,
+            musicTitle = feed?.music?.title,
+            musicArtist = feed?.music?.artist,
+            musicPlaying = feed?.music?.playing == true,
+            ledNowPlaying = ledSt?.nowPlaying,
+            devProject = topSession?.project,
+            devStatus = topSession?.let { "${it.status.replace('_', ' ')}${it.detail?.let { d -> " · $d" } ?: ""}" },
+            macCpuText = feed?.stats?.cpu?.let { "$it%" },
+            macMemText = feed?.stats?.ram?.let { "$it%" },
+            driftPxX = driftX,
+            driftPxY = driftY,
+        )
+        BackHandler(enabled = true) { standbyState = StandByPolicy.manualExit(standbyState) }
+        StandByScreen(
+            model = uiModel,
+            initialClockFace = settings.standbyClockFace,
+            activeMoment = momentQueue.active,
+            onSelectScene = ctl::chooseScene,
+            onClockFaceChange = { face -> ctl.prefs.update { it.copy(standbyClockFace = face) } },
+            onToggleFocus = { if (pomo.phase == Pomodoro.Phase.IDLE) ctl.startPomodoro() else ctl.stopPomodoro() },
+            onMediaAction = ctl::macMedia,
+            onDismissMoment = { momentQueue = MomentPolicy.dismissActive(momentQueue, System.currentTimeMillis()).first },
+            onExitStandBy = { standbyState = StandByPolicy.manualExit(standbyState) },
+            pages = StandByPage.parseList(settings.standbyPages),
+        )
+        return
+    }
 
     Box(
         Modifier
