@@ -1,0 +1,3543 @@
+{
+  "summary": {
+    "orig": 22,
+    "track02": 9,
+    "cand_upgrade": 21,
+    "cand_new": 6
+  },
+  "total": 58,
+  "items": [
+    {
+      "id": 1,
+      "file": "01_cyber_eyes.gif",
+      "title": "Cyber Eyes",
+      "collection": "Play",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Richer shaded eyes, smoother 24f motion (vs 13f), compact 8.4 KB payload.",
+      "selected_bytes": 8593,
+      "selected_wire_bytes": 9023,
+      "selected_wire_frames": 12,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "ba92d7484036",
+        "bytes": 4318,
+        "wire_bytes": 4600,
+        "wire_frames": 8,
+        "frames": 13,
+        "duration_ms": 1920,
+        "avg_delay_ms": 147.7,
+        "black_pct": 78.8,
+        "avg_colors": 4.8,
+        "motion_pct": 4.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "ba92d7484036",
+        "bytes": 4318,
+        "wire_bytes": 4600,
+        "wire_frames": 8,
+        "frames": 13,
+        "duration_ms": 1920,
+        "avg_delay_ms": 147.7,
+        "black_pct": 78.8,
+        "avg_colors": 4.8,
+        "motion_pct": 4.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "e1e5694df65e",
+        "bytes": 8593,
+        "wire_bytes": 9023,
+        "wire_frames": 12,
+        "frames": 24,
+        "duration_ms": 3200,
+        "avg_delay_ms": 133.3,
+        "black_pct": 74.6,
+        "avg_colors": 5.0,
+        "motion_pct": 6.9,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "file": "02_pulsing_heart.gif",
+      "title": "Pulsing Heart",
+      "collection": "Play",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Refined pixel heart with subtle ECG pulse line, 3.5x smoother (28f vs 8f), 9.1 KB.",
+      "selected_bytes": 9346,
+      "selected_wire_bytes": 9813,
+      "selected_wire_frames": 13,
+      "selected_frames": 28,
+      "orig": {
+        "sha256": "614358487b3d",
+        "bytes": 3274,
+        "wire_bytes": 3519,
+        "wire_frames": 7,
+        "frames": 8,
+        "duration_ms": 880,
+        "avg_delay_ms": 110.0,
+        "black_pct": 50.0,
+        "avg_colors": 4.0,
+        "motion_pct": 30.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "614358487b3d",
+        "bytes": 3274,
+        "wire_bytes": 3519,
+        "wire_frames": 7,
+        "frames": 8,
+        "duration_ms": 880,
+        "avg_delay_ms": 110.0,
+        "black_pct": 50.0,
+        "avg_colors": 4.0,
+        "motion_pct": 30.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "4d7f44a6e5ce",
+        "bytes": 9346,
+        "wire_bytes": 9813,
+        "wire_frames": 13,
+        "frames": 28,
+        "duration_ms": 3200,
+        "avg_delay_ms": 114.3,
+        "black_pct": 76.4,
+        "avg_colors": 4.0,
+        "motion_pct": 1.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "file": "03_matrix_rain.gif",
+      "title": "Matrix Rain",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Crispest Matrix trails on #000 at 11.0 KB (vs 25.3 KB cand / 46.3 KB orig).",
+      "selected_bytes": 11257,
+      "selected_wire_bytes": 11798,
+      "selected_wire_frames": 15,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "78af9fc1ba20",
+        "bytes": 47361,
+        "wire_bytes": 49308,
+        "wire_frames": 53,
+        "frames": 24,
+        "duration_ms": 2160,
+        "avg_delay_ms": 90.0,
+        "black_pct": 85.7,
+        "avg_colors": 142.0,
+        "motion_pct": 15.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "ebed77eda5cc",
+        "bytes": 11257,
+        "wire_bytes": 11798,
+        "wire_frames": 15,
+        "frames": 12,
+        "duration_ms": 2160,
+        "avg_delay_ms": 180.0,
+        "black_pct": 85.7,
+        "avg_colors": 16.0,
+        "motion_pct": 16.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "657f666f1fd5",
+        "bytes": 25943,
+        "wire_bytes": 27074,
+        "wire_frames": 31,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 79.8,
+        "avg_colors": 14.0,
+        "motion_pct": 31.1,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "file": "04_retro_fire.gif",
+      "title": "Retro Fire",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Iconic stylized flame silhouette with 32f motion on #000 (17.9 KB vs 10f strip).",
+      "selected_bytes": 18363,
+      "selected_wire_bytes": 19198,
+      "selected_wire_frames": 23,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "2b843f7c1705",
+        "bytes": 53814,
+        "wire_bytes": 56018,
+        "wire_frames": 60,
+        "frames": 20,
+        "duration_ms": 1600,
+        "avg_delay_ms": 80.0,
+        "black_pct": 63.4,
+        "avg_colors": 243.1,
+        "motion_pct": 37.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "122f8b44b7f0",
+        "bytes": 9513,
+        "wire_bytes": 9980,
+        "wire_frames": 13,
+        "frames": 10,
+        "duration_ms": 1600,
+        "avg_delay_ms": 160.0,
+        "black_pct": 63.0,
+        "avg_colors": 24.0,
+        "motion_pct": 36.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "f675ae4ffa65",
+        "bytes": 18363,
+        "wire_bytes": 19198,
+        "wire_frames": 23,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 60.8,
+        "avg_colors": 11.6,
+        "motion_pct": 1.5,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "file": "05_rainbow_wave.gif",
+      "title": "Rainbow Wave",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "True vibrant rainbow diagonal at 23.4 KB; candidate is desaturated plasma at 47.0 KB.",
+      "selected_bytes": 23928,
+      "selected_wire_bytes": 24950,
+      "selected_wire_frames": 28,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "a7100db3616d",
+        "bytes": 23928,
+        "wire_bytes": 24950,
+        "wire_frames": 28,
+        "frames": 16,
+        "duration_ms": 1280,
+        "avg_delay_ms": 80.0,
+        "black_pct": 0.0,
+        "avg_colors": 96.3,
+        "motion_pct": 100.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "a7100db3616d",
+        "bytes": 23928,
+        "wire_bytes": 24950,
+        "wire_frames": 28,
+        "frames": 16,
+        "duration_ms": 1280,
+        "avg_delay_ms": 80.0,
+        "black_pct": 0.0,
+        "avg_colors": 96.3,
+        "motion_pct": 100.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "19ac5c334c2b",
+        "bytes": 48107,
+        "wire_bytes": 50089,
+        "wire_frames": 54,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 21.0,
+        "motion_pct": 67.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "file": "06_pacman_chomp.gif",
+      "title": "Chomp",
+      "collection": "Play",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Punchier iconic yellow Pac-Man contrast on LED and half the payload (4.0 KB vs 7.8 KB).",
+      "selected_bytes": 4055,
+      "selected_wire_bytes": 4336,
+      "selected_wire_frames": 8,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "97550a6260b0",
+        "bytes": 4055,
+        "wire_bytes": 4336,
+        "wire_frames": 8,
+        "frames": 16,
+        "duration_ms": 1600,
+        "avg_delay_ms": 100.0,
+        "black_pct": 68.9,
+        "avg_colors": 3.0,
+        "motion_pct": 3.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "97550a6260b0",
+        "bytes": 4055,
+        "wire_bytes": 4336,
+        "wire_frames": 8,
+        "frames": 16,
+        "duration_ms": 1600,
+        "avg_delay_ms": 100.0,
+        "black_pct": 68.9,
+        "avg_colors": 3.0,
+        "motion_pct": 3.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "0f7a3a72ca9a",
+        "bytes": 7995,
+        "wire_bytes": 8425,
+        "wire_frames": 12,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 75.8,
+        "avg_colors": 3.0,
+        "motion_pct": 1.6,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "file": "07_equalizer_bars.gif",
+      "title": "Equalizer",
+      "collection": "Play",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Classic multicolor VU bars read far better on RGB LED and are 2.3x smaller (6.9 KB).",
+      "selected_bytes": 7070,
+      "selected_wire_bytes": 7463,
+      "selected_wire_frames": 11,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "8c35128076f4",
+        "bytes": 7070,
+        "wire_bytes": 7463,
+        "wire_frames": 11,
+        "frames": 16,
+        "duration_ms": 1440,
+        "avg_delay_ms": 90.0,
+        "black_pct": 56.9,
+        "avg_colors": 5.0,
+        "motion_pct": 10.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "8c35128076f4",
+        "bytes": 7070,
+        "wire_bytes": 7463,
+        "wire_frames": 11,
+        "frames": 16,
+        "duration_ms": 1440,
+        "avg_delay_ms": 90.0,
+        "black_pct": 56.9,
+        "avg_colors": 5.0,
+        "motion_pct": 10.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "0c2a58d96d54",
+        "bytes": 16589,
+        "wire_bytes": 17352,
+        "wire_frames": 21,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 90.0,
+        "avg_colors": 25.6,
+        "motion_pct": 11.7,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "file": "08_starfield_warp.gif",
+      "title": "Starfield Warp",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "True radial warp streaks with 32 smooth frames on 97.6% #000 (14.9 KB).",
+      "selected_bytes": 15248,
+      "selected_wire_bytes": 15937,
+      "selected_wire_frames": 19,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "4a377e7e8e91",
+        "bytes": 4298,
+        "wire_bytes": 4580,
+        "wire_frames": 8,
+        "frames": 16,
+        "duration_ms": 1120,
+        "avg_delay_ms": 70.0,
+        "black_pct": 99.4,
+        "avg_colors": 23.2,
+        "motion_pct": 1.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "4a377e7e8e91",
+        "bytes": 4298,
+        "wire_bytes": 4580,
+        "wire_frames": 8,
+        "frames": 16,
+        "duration_ms": 1120,
+        "avg_delay_ms": 70.0,
+        "black_pct": 99.4,
+        "avg_colors": 23.2,
+        "motion_pct": 1.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "6cb25b1b49a4",
+        "bytes": 15248,
+        "wire_bytes": 15937,
+        "wire_frames": 19,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 97.6,
+        "avg_colors": 36.6,
+        "motion_pct": 3.7,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "file": "09_mode_deep_focus.gif",
+      "title": "Deep Focus",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Refined Track 01 concentric rings with bolder FOCUS typography and smoother 24f pulse.",
+      "selected_bytes": 10394,
+      "selected_wire_bytes": 10898,
+      "selected_wire_frames": 14,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "9f0a12b589cb",
+        "bytes": 6961,
+        "wire_bytes": 7353,
+        "wire_frames": 11,
+        "frames": 16,
+        "duration_ms": 1440,
+        "avg_delay_ms": 90.0,
+        "black_pct": 91.9,
+        "avg_colors": 6.0,
+        "motion_pct": 3.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "1c01a4b412b3",
+        "bytes": 9137,
+        "wire_bytes": 9604,
+        "wire_frames": 13,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 88.5,
+        "avg_colors": 32.0,
+        "motion_pct": 5.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "7cfa20e17084",
+        "bytes": 10394,
+        "wire_bytes": 10898,
+        "wire_frames": 14,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 87.1,
+        "avg_colors": 5.0,
+        "motion_pct": 1.9,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "file": "10_mode_coding.gif",
+      "title": "Coding",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Bolder CODING legibility and smoother 16f typing (vs 11f cand); verified on hardware.",
+      "selected_bytes": 6529,
+      "selected_wire_bytes": 6885,
+      "selected_wire_frames": 10,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "93347d523da8",
+        "bytes": 7790,
+        "wire_bytes": 8218,
+        "wire_frames": 12,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 34.5,
+        "avg_colors": 11.0,
+        "motion_pct": 1.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "156b344884c5",
+        "bytes": 6529,
+        "wire_bytes": 6885,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1920,
+        "avg_delay_ms": 120.0,
+        "black_pct": 85.8,
+        "avg_colors": 3.9,
+        "motion_pct": 7.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "4d1679de11cc",
+        "bytes": 4461,
+        "wire_bytes": 4743,
+        "wire_frames": 8,
+        "frames": 11,
+        "duration_ms": 2880,
+        "avg_delay_ms": 261.8,
+        "black_pct": 85.2,
+        "avg_colors": 4.0,
+        "motion_pct": 0.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "file": "11_mode_on_air_meeting.gif",
+      "title": "On Air",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Cleaner ON AIR glyph spacing and half the BLE payload (4.1 KB vs 8.8 KB); verified.",
+      "selected_bytes": 4228,
+      "selected_wire_bytes": 4510,
+      "selected_wire_frames": 8,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "fdab3c9beb22",
+        "bytes": 8125,
+        "wire_bytes": 8555,
+        "wire_frames": 12,
+        "frames": 12,
+        "duration_ms": 1200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 68.7,
+        "avg_colors": 11.0,
+        "motion_pct": 24.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "e178cb621e92",
+        "bytes": 4228,
+        "wire_bytes": 4510,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1440,
+        "avg_delay_ms": 120.0,
+        "black_pct": 88.4,
+        "avg_colors": 3.9,
+        "motion_pct": 2.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "0354d7cd7361",
+        "bytes": 9055,
+        "wire_bytes": 9522,
+        "wire_frames": 13,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 85.9,
+        "avg_colors": 5.0,
+        "motion_pct": 5.4,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "file": "12_mode_do_not_disturb.gif",
+      "title": "Do Not Disturb",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "High-contrast white DND on #000 (cand red N reads like M) and half the payload (3.8 KB).",
+      "selected_bytes": 3849,
+      "selected_wire_bytes": 4129,
+      "selected_wire_frames": 8,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "e35fc359b730",
+        "bytes": 4939,
+        "wire_bytes": 5257,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 75.1,
+        "avg_colors": 8.0,
+        "motion_pct": 7.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "b3d78dda8621",
+        "bytes": 3849,
+        "wire_bytes": 4129,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1440,
+        "avg_delay_ms": 120.0,
+        "black_pct": 85.7,
+        "avg_colors": 3.0,
+        "motion_pct": 8.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "12bcac4943e7",
+        "bytes": 8389,
+        "wire_bytes": 8819,
+        "wire_frames": 12,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 82.9,
+        "avg_colors": 4.0,
+        "motion_pct": 10.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "file": "13_mode_coffee_break.gif",
+      "title": "Coffee Break",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Richer shaded mug with smooth rising steam, bold BREAK text, 3x smoother (24f vs 8f).",
+      "selected_bytes": 10245,
+      "selected_wire_bytes": 10749,
+      "selected_wire_frames": 14,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "8e04123cb1a8",
+        "bytes": 8078,
+        "wire_bytes": 8508,
+        "wire_frames": 12,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 81.3,
+        "avg_colors": 18.0,
+        "motion_pct": 2.9,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "0fb483e3cf72",
+        "bytes": 2601,
+        "wire_bytes": 2809,
+        "wire_frames": 6,
+        "frames": 8,
+        "duration_ms": 1920,
+        "avg_delay_ms": 240.0,
+        "black_pct": 80.6,
+        "avg_colors": 4.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "07117b97676b",
+        "bytes": 10245,
+        "wire_bytes": 10749,
+        "wire_frames": 14,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 72.9,
+        "avg_colors": 7.0,
+        "motion_pct": 1.4,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "file": "14_mode_pomodoro.gif",
+      "title": "Pomodoro",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Much stronger FLOW legibility and smoother 24f progress ring (10.1 KB).",
+      "selected_bytes": 10352,
+      "selected_wire_bytes": 10856,
+      "selected_wire_frames": 14,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "0a685d2f044b",
+        "bytes": 6992,
+        "wire_bytes": 7385,
+        "wire_frames": 11,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 82.5,
+        "avg_colors": 7.9,
+        "motion_pct": 1.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "a337ee533e2f",
+        "bytes": 6648,
+        "wire_bytes": 7004,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 87.2,
+        "avg_colors": 5.0,
+        "motion_pct": 0.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "00855e8c70f0",
+        "bytes": 10352,
+        "wire_bytes": 10856,
+        "wire_frames": 14,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 84.1,
+        "avg_colors": 5.0,
+        "motion_pct": 0.4,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "file": "15_mode_gaming_chill.gif",
+      "title": "Gaming",
+      "collection": "Essential",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Clean Track 01 controller on 91.7% #000 with 12f motion (cand is choppy 4f block).",
+      "selected_bytes": 3854,
+      "selected_wire_bytes": 4134,
+      "selected_wire_frames": 8,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "43d4f584422a",
+        "bytes": 5349,
+        "wire_bytes": 5668,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 70.4,
+        "avg_colors": 9.0,
+        "motion_pct": 3.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "badaa45b9cad",
+        "bytes": 3854,
+        "wire_bytes": 4134,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1440,
+        "avg_delay_ms": 120.0,
+        "black_pct": 91.7,
+        "avg_colors": 5.9,
+        "motion_pct": 5.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "1191c3122572",
+        "bytes": 1824,
+        "wire_bytes": 1995,
+        "wire_frames": 5,
+        "frames": 4,
+        "duration_ms": 2880,
+        "avg_delay_ms": 720.0,
+        "black_pct": 63.0,
+        "avg_colors": 7.8,
+        "motion_pct": 1.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "file": "16_mode_music_vibe.gif",
+      "title": "Lo-Fi Vibe",
+      "collection": "Essential",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Fuller shaded headphones, bold VIBE label, and smoother 24f equalizer bars (11.5 KB).",
+      "selected_bytes": 11757,
+      "selected_wire_bytes": 12334,
+      "selected_wire_frames": 16,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "195dcc3ee74d",
+        "bytes": 6977,
+        "wire_bytes": 7370,
+        "wire_frames": 11,
+        "frames": 14,
+        "duration_ms": 1260,
+        "avg_delay_ms": 90.0,
+        "black_pct": 86.2,
+        "avg_colors": 13.0,
+        "motion_pct": 4.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "8a000d5593ed",
+        "bytes": 5556,
+        "wire_bytes": 5875,
+        "wire_frames": 9,
+        "frames": 14,
+        "duration_ms": 1540,
+        "avg_delay_ms": 110.0,
+        "black_pct": 87.5,
+        "avg_colors": 7.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "72108e1fd21a",
+        "bytes": 11757,
+        "wire_bytes": 12334,
+        "wire_frames": 16,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 79.6,
+        "avg_colors": 14.1,
+        "motion_pct": 4.3,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "file": "17_mode_away_brb.gif",
+      "title": "Be Right Back",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Bright sky-blue exit icon + bold AWAY is far more legible than dim grey at same 2.5 KB.",
+      "selected_bytes": 2588,
+      "selected_wire_bytes": 2796,
+      "selected_wire_frames": 6,
+      "selected_frames": 8,
+      "orig": {
+        "sha256": "c03dc2fefd09",
+        "bytes": 4829,
+        "wire_bytes": 5146,
+        "wire_frames": 9,
+        "frames": 14,
+        "duration_ms": 1540,
+        "avg_delay_ms": 110.0,
+        "black_pct": 88.6,
+        "avg_colors": 6.8,
+        "motion_pct": 1.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "53c67a137e44",
+        "bytes": 2485,
+        "wire_bytes": 2693,
+        "wire_frames": 6,
+        "frames": 8,
+        "duration_ms": 1680,
+        "avg_delay_ms": 210.0,
+        "black_pct": 90.6,
+        "avg_colors": 3.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "268333e4b9a5",
+        "bytes": 2588,
+        "wire_bytes": 2796,
+        "wire_frames": 6,
+        "frames": 8,
+        "duration_ms": 2880,
+        "avg_delay_ms": 360.0,
+        "black_pct": 87.6,
+        "avg_colors": 3.0,
+        "motion_pct": 0.9,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "file": "18_mode_done_offline.gif",
+      "title": "Done for Today",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Warm amber crescent + bold DONE reads far better than dim grey Track 02 at tiny 0.9 KB.",
+      "selected_bytes": 906,
+      "selected_wire_bytes": 1004,
+      "selected_wire_frames": 1,
+      "selected_frames": 3,
+      "orig": {
+        "sha256": "cd76ff0d87a6",
+        "bytes": 5186,
+        "wire_bytes": 5505,
+        "wire_frames": 9,
+        "frames": 16,
+        "duration_ms": 1920,
+        "avg_delay_ms": 120.0,
+        "black_pct": 92.5,
+        "avg_colors": 12.0,
+        "motion_pct": 1.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "c4879a8ff255",
+        "bytes": 3009,
+        "wire_bytes": 3253,
+        "wire_frames": 7,
+        "frames": 12,
+        "duration_ms": 1680,
+        "avg_delay_ms": 140.0,
+        "black_pct": 92.9,
+        "avg_colors": 3.0,
+        "motion_pct": 5.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "4c0aea4387a6",
+        "bytes": 906,
+        "wire_bytes": 1004,
+        "wire_frames": 1,
+        "frames": 3,
+        "duration_ms": 2880,
+        "avg_delay_ms": 960.0,
+        "black_pct": 90.6,
+        "avg_colors": 5.0,
+        "motion_pct": 0.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "file": "19_mode_lunch.gif",
+      "title": "Lunch",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Appetizing shaded plate + bold LUNCH vs empty Track 02 plate, tiny 3.1 KB payload.",
+      "selected_bytes": 3128,
+      "selected_wire_bytes": 3372,
+      "selected_wire_frames": 7,
+      "selected_frames": 5,
+      "orig": {
+        "sha256": "c64b99761f25",
+        "bytes": 7811,
+        "wire_bytes": 8240,
+        "wire_frames": 12,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 76.5,
+        "avg_colors": 19.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "384db02808cf",
+        "bytes": 3428,
+        "wire_bytes": 3673,
+        "wire_frames": 7,
+        "frames": 8,
+        "duration_ms": 1560,
+        "avg_delay_ms": 195.0,
+        "black_pct": 86.5,
+        "avg_colors": 4.0,
+        "motion_pct": 0.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "c2a3fe1ad985",
+        "bytes": 3128,
+        "wire_bytes": 3372,
+        "wire_frames": 7,
+        "frames": 5,
+        "duration_ms": 2880,
+        "avg_delay_ms": 576.0,
+        "black_pct": 71.2,
+        "avg_colors": 10.0,
+        "motion_pct": 0.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "file": "20_mode_workout.gif",
+      "title": "Workout",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Cleaner shaded mint dumbbell + bolder WORKOUT typography at virtually identical 2.8 KB.",
+      "selected_bytes": 2872,
+      "selected_wire_bytes": 3080,
+      "selected_wire_frames": 6,
+      "selected_frames": 8,
+      "orig": {
+        "sha256": "1599f5c3def8",
+        "bytes": 4909,
+        "wire_bytes": 5226,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1080,
+        "avg_delay_ms": 90.0,
+        "black_pct": 81.8,
+        "avg_colors": 6.4,
+        "motion_pct": 5.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "b462bd265ff4",
+        "bytes": 2707,
+        "wire_bytes": 2915,
+        "wire_frames": 6,
+        "frames": 8,
+        "duration_ms": 1320,
+        "avg_delay_ms": 165.0,
+        "black_pct": 84.8,
+        "avg_colors": 4.0,
+        "motion_pct": 3.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "cf8a00545c71",
+        "bytes": 2872,
+        "wire_bytes": 3080,
+        "wire_frames": 6,
+        "frames": 8,
+        "duration_ms": 2880,
+        "avg_delay_ms": 360.0,
+        "black_pct": 73.9,
+        "avg_colors": 3.0,
+        "motion_pct": 2.5,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "file": "21_mode_reading.gif",
+      "title": "Reading",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Delightful turning-page book animation + bold cyan READING at compact 4.9 KB.",
+      "selected_bytes": 5051,
+      "selected_wire_bytes": 5369,
+      "selected_wire_frames": 9,
+      "selected_frames": 10,
+      "orig": {
+        "sha256": "faa255387e3c",
+        "bytes": 7003,
+        "wire_bytes": 7396,
+        "wire_frames": 11,
+        "frames": 12,
+        "duration_ms": 1560,
+        "avg_delay_ms": 130.0,
+        "black_pct": 61.9,
+        "avg_colors": 11.0,
+        "motion_pct": 5.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "86a9d5e62a33",
+        "bytes": 4365,
+        "wire_bytes": 4647,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1680,
+        "avg_delay_ms": 140.0,
+        "black_pct": 87.0,
+        "avg_colors": 4.0,
+        "motion_pct": 0.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "e5ef8e138060",
+        "bytes": 5051,
+        "wire_bytes": 5369,
+        "wire_frames": 9,
+        "frames": 10,
+        "duration_ms": 2880,
+        "avg_delay_ms": 288.0,
+        "black_pct": 57.3,
+        "avg_colors": 5.9,
+        "motion_pct": 1.9,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "file": "22_mode_sleep.gif",
+      "title": "Sleep",
+      "collection": "Essential",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Crisper NIGHT typography and 4x smoother 12f Red-Night breathing (vs 3f cand) at 3.4 KB.",
+      "selected_bytes": 3466,
+      "selected_wire_bytes": 3711,
+      "selected_wire_frames": 7,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "2b1fe0660c60",
+        "bytes": 5573,
+        "wire_bytes": 5892,
+        "wire_frames": 9,
+        "frames": 16,
+        "duration_ms": 1920,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.8,
+        "motion_pct": 0.9,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "45cb2eb60779",
+        "bytes": 3466,
+        "wire_bytes": 3711,
+        "wire_frames": 7,
+        "frames": 12,
+        "duration_ms": 1800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 90.1,
+        "avg_colors": 2.9,
+        "motion_pct": 5.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "031337f5fc63",
+        "bytes": 954,
+        "wire_bytes": 1088,
+        "wire_frames": 4,
+        "frames": 3,
+        "duration_ms": 2880,
+        "avg_delay_ms": 960.0,
+        "black_pct": 90.0,
+        "avg_colors": 5.0,
+        "motion_pct": 0.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "file": "23_mode_meeting_soon.gif",
+      "title": "Meeting Soon",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Calendar + ticking clock + bold MEETING clearly signals Meeting Soon, 24 smooth frames.",
+      "selected_bytes": 12523,
+      "selected_wire_bytes": 13136,
+      "selected_wire_frames": 17,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "abcfffe36b17",
+        "bytes": 5982,
+        "wire_bytes": 6337,
+        "wire_frames": 10,
+        "frames": 12,
+        "duration_ms": 1200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 60.3,
+        "avg_colors": 10.0,
+        "motion_pct": 3.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "5ee4bc99b6db",
+        "bytes": 2141,
+        "wire_bytes": 2348,
+        "wire_frames": 6,
+        "frames": 8,
+        "duration_ms": 1320,
+        "avg_delay_ms": 165.0,
+        "black_pct": 84.6,
+        "avg_colors": 3.0,
+        "motion_pct": 1.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "15292f6ecf0a",
+        "bytes": 12523,
+        "wire_bytes": 13136,
+        "wire_frames": 17,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 59.3,
+        "avg_colors": 6.0,
+        "motion_pct": 2.1,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "file": "24_mode_recording.gif",
+      "title": "Recording",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Higher-contrast white REC + viewfinder on #000 at half the payload (3.9 KB); verified.",
+      "selected_bytes": 3957,
+      "selected_wire_bytes": 4237,
+      "selected_wire_frames": 8,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "9568d7e7a141",
+        "bytes": 2121,
+        "wire_bytes": 2328,
+        "wire_frames": 6,
+        "frames": 4,
+        "duration_ms": 1320,
+        "avg_delay_ms": 330.0,
+        "black_pct": 70.8,
+        "avg_colors": 11.0,
+        "motion_pct": 2.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "689b7c4b66a5",
+        "bytes": 3957,
+        "wire_bytes": 4237,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1440,
+        "avg_delay_ms": 120.0,
+        "black_pct": 87.5,
+        "avg_colors": 4.0,
+        "motion_pct": 6.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "c43952ecf7eb",
+        "bytes": 7941,
+        "wire_bytes": 8371,
+        "wire_frames": 12,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 83.8,
+        "avg_colors": 4.0,
+        "motion_pct": 10.1,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "file": "25_mode_out_of_office.gif",
+      "title": "Out of Office",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Unmistakable swaying palm island + bold OOO on 73% #000 with 20 smooth frames (8.2 KB).",
+      "selected_bytes": 8391,
+      "selected_wire_bytes": 8821,
+      "selected_wire_frames": 12,
+      "selected_frames": 20,
+      "orig": {
+        "sha256": "28223c79b464",
+        "bytes": 3185,
+        "wire_bytes": 3430,
+        "wire_frames": 7,
+        "frames": 8,
+        "duration_ms": 1440,
+        "avg_delay_ms": 180.0,
+        "black_pct": 0.0,
+        "avg_colors": 7.0,
+        "motion_pct": 1.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "604e10e8fc27",
+        "bytes": 3355,
+        "wire_bytes": 3600,
+        "wire_frames": 7,
+        "frames": 12,
+        "duration_ms": 1680,
+        "avg_delay_ms": 140.0,
+        "black_pct": 86.6,
+        "avg_colors": 4.9,
+        "motion_pct": 6.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "96dd1b1941e6",
+        "bytes": 8391,
+        "wire_bytes": 8821,
+        "wire_frames": 12,
+        "frames": 20,
+        "duration_ms": 2880,
+        "avg_delay_ms": 144.0,
+        "black_pct": 73.0,
+        "avg_colors": 6.0,
+        "motion_pct": 0.4,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "file": "26_mode_on_my_way.gif",
+      "title": "On My Way",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Clear cruising car icon + ON MY WAY on #000 (vs abstract arrows), 8f at 2.9 KB.",
+      "selected_bytes": 2980,
+      "selected_wire_bytes": 3223,
+      "selected_wire_frames": 7,
+      "selected_frames": 8,
+      "orig": {
+        "sha256": "5cac525e98ea",
+        "bytes": 5825,
+        "wire_bytes": 6179,
+        "wire_frames": 10,
+        "frames": 12,
+        "duration_ms": 1080,
+        "avg_delay_ms": 90.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.0,
+        "motion_pct": 7.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "db9254ada84f",
+        "bytes": 1011,
+        "wire_bytes": 1180,
+        "wire_frames": 5,
+        "frames": 3,
+        "duration_ms": 1440,
+        "avg_delay_ms": 480.0,
+        "black_pct": 91.1,
+        "avg_colors": 4.0,
+        "motion_pct": 4.9,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "3083da7b9615",
+        "bytes": 2980,
+        "wire_bytes": 3223,
+        "wire_frames": 7,
+        "frames": 8,
+        "duration_ms": 2880,
+        "avg_delay_ms": 360.0,
+        "black_pct": 72.2,
+        "avg_colors": 6.0,
+        "motion_pct": 2.8,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "file": "27_mode_ship_it.gif",
+      "title": "Ship It",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Larger shaded rocket with thruster flame + bolder SHIP IT, 20 smooth frames (8.2 KB).",
+      "selected_bytes": 8405,
+      "selected_wire_bytes": 8835,
+      "selected_wire_frames": 12,
+      "selected_frames": 20,
+      "orig": {
+        "sha256": "c483a01c0111",
+        "bytes": 4982,
+        "wire_bytes": 5300,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1080,
+        "avg_delay_ms": 90.0,
+        "black_pct": 0.0,
+        "avg_colors": 9.0,
+        "motion_pct": 2.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "5b5560a16e57",
+        "bytes": 4052,
+        "wire_bytes": 4333,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 88.8,
+        "avg_colors": 5.0,
+        "motion_pct": 1.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "f6de8c73be45",
+        "bytes": 8405,
+        "wire_bytes": 8835,
+        "wire_frames": 12,
+        "frames": 20,
+        "duration_ms": 2880,
+        "avg_delay_ms": 144.0,
+        "black_pct": 77.4,
+        "avg_colors": 5.0,
+        "motion_pct": 1.2,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 28,
+      "file": "28_mode_build_failed.gif",
+      "title": "Build Failed",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Sharper X badge + much bolder FAILED legibility from 1-2m, 2x smoother (24f, 10.6 KB).",
+      "selected_bytes": 10857,
+      "selected_wire_bytes": 11398,
+      "selected_wire_frames": 15,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "3683ff13b818",
+        "bytes": 6993,
+        "wire_bytes": 7386,
+        "wire_frames": 11,
+        "frames": 12,
+        "duration_ms": 1200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 60.4,
+        "avg_colors": 6.0,
+        "motion_pct": 30.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "678c70a21561",
+        "bytes": 4781,
+        "wire_bytes": 5063,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 88.0,
+        "avg_colors": 3.9,
+        "motion_pct": 4.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "efc6d11a6a11",
+        "bytes": 10857,
+        "wire_bytes": 11398,
+        "wire_frames": 15,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 84.4,
+        "avg_colors": 4.0,
+        "motion_pct": 5.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "file": "29_aquarium.gif",
+      "title": "Aquarium",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Vivid high-contrast aquarium fish at 6.0 KB (cand is muted and 7.3x heavier at 43.7 KB).",
+      "selected_bytes": 6191,
+      "selected_wire_bytes": 6547,
+      "selected_wire_frames": 10,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "885682152b25",
+        "bytes": 6191,
+        "wire_bytes": 6547,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 9.6,
+        "motion_pct": 7.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "885682152b25",
+        "bytes": 6191,
+        "wire_bytes": 6547,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 9.6,
+        "motion_pct": 7.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "f43bbe089ce7",
+        "bytes": 44734,
+        "wire_bytes": 46570,
+        "wire_frames": 50,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 59.0,
+        "motion_pct": 4.2,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 30,
+      "file": "30_rain_window.gif",
+      "title": "Rainy Window",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Crisp dark window + city lights at 8.1 KB (cand is hazy and 4.7x heavier at 38.5 KB).",
+      "selected_bytes": 8330,
+      "selected_wire_bytes": 8760,
+      "selected_wire_frames": 12,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "b268cfe0c28f",
+        "bytes": 8330,
+        "wire_bytes": 8760,
+        "wire_frames": 12,
+        "frames": 12,
+        "duration_ms": 1200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 13.0,
+        "motion_pct": 2.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "b268cfe0c28f",
+        "bytes": 8330,
+        "wire_bytes": 8760,
+        "wire_frames": 12,
+        "frames": 12,
+        "duration_ms": 1200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 13.0,
+        "motion_pct": 2.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "85d27bce311b",
+        "bytes": 39434,
+        "wire_bytes": 41083,
+        "wire_frames": 45,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 46.0,
+        "motion_pct": 6.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "file": "31_sleeping_cat.gif",
+      "title": "Sleeping Cat",
+      "collection": "Play",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Warmer high-contrast orange cat at 5.5 KB (cand is muted beige and 2.5x heavier).",
+      "selected_bytes": 5683,
+      "selected_wire_bytes": 6002,
+      "selected_wire_frames": 9,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "05ce263e346c",
+        "bytes": 5683,
+        "wire_bytes": 6002,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1680,
+        "avg_delay_ms": 140.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.9,
+        "motion_pct": 0.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "05ce263e346c",
+        "bytes": 5683,
+        "wire_bytes": 6002,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1680,
+        "avg_delay_ms": 140.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.9,
+        "motion_pct": 0.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "d9bea517b384",
+        "bytes": 14186,
+        "wire_bytes": 14838,
+        "wire_frames": 18,
+        "frames": 13,
+        "duration_ms": 3200,
+        "avg_delay_ms": 246.2,
+        "black_pct": 0.0,
+        "avg_colors": 56.0,
+        "motion_pct": 0.3,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "file": "32_ocean_waves.gif",
+      "title": "Ocean Sunset",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Punchier sunset + wave contrast at 9.1 KB (cand is 3.5x heavier at 32.4 KB).",
+      "selected_bytes": 9288,
+      "selected_wire_bytes": 9755,
+      "selected_wire_frames": 13,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "8288cf3a9705",
+        "bytes": 9288,
+        "wire_bytes": 9755,
+        "wire_frames": 13,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.0,
+        "motion_pct": 5.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "8288cf3a9705",
+        "bytes": 9288,
+        "wire_bytes": 9755,
+        "wire_frames": 13,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.0,
+        "motion_pct": 5.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "b66036de714e",
+        "bytes": 33227,
+        "wire_bytes": 34619,
+        "wire_frames": 38,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 38.0,
+        "motion_pct": 8.7,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "file": "33_cloudy_sky.gif",
+      "title": "Cloudy Sky",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Crisp bright clouds & sun at 5.3 KB (cand is desaturated and 7.8x heavier at 41.3 KB).",
+      "selected_bytes": 5453,
+      "selected_wire_bytes": 5772,
+      "selected_wire_frames": 9,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "7908516de05e",
+        "bytes": 5453,
+        "wire_bytes": 5772,
+        "wire_frames": 9,
+        "frames": 16,
+        "duration_ms": 2080,
+        "avg_delay_ms": 130.0,
+        "black_pct": 0.0,
+        "avg_colors": 6.0,
+        "motion_pct": 7.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "7908516de05e",
+        "bytes": 5453,
+        "wire_bytes": 5772,
+        "wire_frames": 9,
+        "frames": 16,
+        "duration_ms": 2080,
+        "avg_delay_ms": 130.0,
+        "black_pct": 0.0,
+        "avg_colors": 6.0,
+        "motion_pct": 7.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "a9ca66453be9",
+        "bytes": 42302,
+        "wire_bytes": 44062,
+        "wire_frames": 48,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 67.0,
+        "motion_pct": 1.2,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 34,
+      "file": "34_falling_blocks.gif",
+      "title": "Falling Blocks",
+      "collection": "Play",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Smooth 16f colorful Tetris stack (cand is sparse 4f jump).",
+      "selected_bytes": 9665,
+      "selected_wire_bytes": 10167,
+      "selected_wire_frames": 14,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "b5e560a3452a",
+        "bytes": 9665,
+        "wire_bytes": 10167,
+        "wire_frames": 14,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.8,
+        "motion_pct": 4.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "b5e560a3452a",
+        "bytes": 9665,
+        "wire_bytes": 10167,
+        "wire_frames": 14,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.8,
+        "motion_pct": 4.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "913a776b767d",
+        "bytes": 2180,
+        "wire_bytes": 2388,
+        "wire_frames": 6,
+        "frames": 4,
+        "duration_ms": 3200,
+        "avg_delay_ms": 800.0,
+        "black_pct": 32.0,
+        "avg_colors": 8.0,
+        "motion_pct": 7.8,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "file": "35_ramadan_lantern.gif",
+      "title": "Ramadan Lantern",
+      "collection": "Play",
+      "catalog_category": "seasonal",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Brighter golden fanous glow on LED and 4.9x smaller payload (7.1 KB vs 34.8 KB).",
+      "selected_bytes": 7249,
+      "selected_wire_bytes": 7642,
+      "selected_wire_frames": 11,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "84e2d0dd207b",
+        "bytes": 7249,
+        "wire_bytes": 7642,
+        "wire_frames": 11,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.9,
+        "motion_pct": 7.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "84e2d0dd207b",
+        "bytes": 7249,
+        "wire_bytes": 7642,
+        "wire_frames": 11,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.9,
+        "motion_pct": 7.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "2ae1128d49d6",
+        "bytes": 35651,
+        "wire_bytes": 37153,
+        "wire_frames": 41,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 40.0,
+        "motion_pct": 5.7,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 36,
+      "file": "36_eid_mubarak.gif",
+      "title": "Eid Mubarak",
+      "collection": "Play",
+      "catalog_category": "seasonal",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Far more legible EID MUBARAK and 4x smoother 12f twinkle (vs 3f cand).",
+      "selected_bytes": 4225,
+      "selected_wire_bytes": 4507,
+      "selected_wire_frames": 8,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "2c2515b66649",
+        "bytes": 4225,
+        "wire_bytes": 4507,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1440,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 7.0,
+        "motion_pct": 1.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "2c2515b66649",
+        "bytes": 4225,
+        "wire_bytes": 4507,
+        "wire_frames": 8,
+        "frames": 12,
+        "duration_ms": 1440,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 7.0,
+        "motion_pct": 1.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "9cc0bf55ec94",
+        "bytes": 3057,
+        "wire_bytes": 3301,
+        "wire_frames": 7,
+        "frames": 3,
+        "duration_ms": 3200,
+        "avg_delay_ms": 1066.7,
+        "black_pct": 0.0,
+        "avg_colors": 39.0,
+        "motion_pct": 0.1,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "file": "37_new_year.gif",
+      "title": "New Year",
+      "collection": "Play",
+      "catalog_category": "seasonal",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Brighter colorful fireworks and clearer NEW YEAR text at 6.0 KB (vs faint cand dots).",
+      "selected_bytes": 6148,
+      "selected_wire_bytes": 6504,
+      "selected_wire_frames": 10,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "584c1a3caf97",
+        "bytes": 6148,
+        "wire_bytes": 6504,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1600,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 6.7,
+        "motion_pct": 6.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "584c1a3caf97",
+        "bytes": 6148,
+        "wire_bytes": 6504,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1600,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 6.7,
+        "motion_pct": 6.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "b0bf06faa014",
+        "bytes": 10214,
+        "wire_bytes": 10718,
+        "wire_frames": 14,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 97.0,
+        "avg_colors": 9.0,
+        "motion_pct": 1.3,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "file": "38_birthday.gif",
+      "title": "Birthday",
+      "collection": "Play",
+      "catalog_category": "seasonal",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Clean shaded birthday cake on 73.3% #000 with full BIRTHDAY label, smaller (5.2 KB).",
+      "selected_bytes": 5323,
+      "selected_wire_bytes": 5642,
+      "selected_wire_frames": 9,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "f0f87dc4c223",
+        "bytes": 5805,
+        "wire_bytes": 6159,
+        "wire_frames": 10,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.0,
+        "motion_pct": 1.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "f0f87dc4c223",
+        "bytes": 5805,
+        "wire_bytes": 6159,
+        "wire_frames": 10,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.0,
+        "motion_pct": 1.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "0b96004981f3",
+        "bytes": 5323,
+        "wire_bytes": 5642,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 3200,
+        "avg_delay_ms": 266.7,
+        "black_pct": 73.3,
+        "avg_colors": 8.0,
+        "motion_pct": 0.1,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 39,
+      "file": "39_winter.gif",
+      "title": "Winter",
+      "collection": "Play",
+      "catalog_category": "seasonal",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Crisp white snowman contrast on dark sky at 6.3 KB (cand is greyed-out at 33.0 KB).",
+      "selected_bytes": 6435,
+      "selected_wire_bytes": 6791,
+      "selected_wire_frames": 10,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "a3549eaa9eaa",
+        "bytes": 6435,
+        "wire_bytes": 6791,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "a3549eaa9eaa",
+        "bytes": 6435,
+        "wire_bytes": 6791,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 1760,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "1f872ac650b5",
+        "bytes": 33842,
+        "wire_bytes": 35270,
+        "wire_frames": 39,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 55.0,
+        "motion_pct": 0.8,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 40,
+      "file": "40_halloween.gif",
+      "title": "Halloween",
+      "collection": "Play",
+      "catalog_category": "seasonal",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Punchier glowing orange jack-o-lantern at 5.5 KB (cand is muted and 6.2x heavier).",
+      "selected_bytes": 5664,
+      "selected_wire_bytes": 5983,
+      "selected_wire_frames": 9,
+      "selected_frames": 12,
+      "orig": {
+        "sha256": "e3e8d89bbefb",
+        "bytes": 5664,
+        "wire_bytes": 5983,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 8.0,
+        "motion_pct": 3.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "e3e8d89bbefb",
+        "bytes": 5664,
+        "wire_bytes": 5983,
+        "wire_frames": 9,
+        "frames": 12,
+        "duration_ms": 1320,
+        "avg_delay_ms": 110.0,
+        "black_pct": 0.0,
+        "avg_colors": 8.0,
+        "motion_pct": 3.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "faa2f3cb46fe",
+        "bytes": 35095,
+        "wire_bytes": 36561,
+        "wire_frames": 40,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 50.0,
+        "motion_pct": 4.4,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "file": "41_underwater_diver.gif",
+      "title": "Underwater Diver",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Richer colorful coral reef + diver, same 32f smoothness, 2.6x smaller (17.2 KB vs 45.1 KB).",
+      "selected_bytes": 17598,
+      "selected_wire_bytes": 18398,
+      "selected_wire_frames": 22,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "73233e138847",
+        "bytes": 17598,
+        "wire_bytes": 18398,
+        "wire_frames": 22,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 38.0,
+        "motion_pct": 4.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "73233e138847",
+        "bytes": 17598,
+        "wire_bytes": 18398,
+        "wire_frames": 22,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 38.0,
+        "motion_pct": 4.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "93a66ad2e2b0",
+        "bytes": 46208,
+        "wire_bytes": 48117,
+        "wire_frames": 52,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 59.0,
+        "motion_pct": 4.9,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "file": "42_synthwave_highway.gif",
+      "title": "Synthwave Highway",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Iconic high-contrast neon synthwave highway, same 32f, 3.7x smaller (11.5 KB vs 42.7 KB).",
+      "selected_bytes": 11818,
+      "selected_wire_bytes": 12396,
+      "selected_wire_frames": 16,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "23b7d8247770",
+        "bytes": 11818,
+        "wire_bytes": 12396,
+        "wire_frames": 16,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 42.1,
+        "motion_pct": 1.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "23b7d8247770",
+        "bytes": 11818,
+        "wire_bytes": 12396,
+        "wire_frames": 16,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 42.1,
+        "motion_pct": 1.7,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "458fbde0f3d9",
+        "bytes": 43743,
+        "wire_bytes": 45542,
+        "wire_frames": 49,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 0.0,
+        "avg_colors": 69.0,
+        "motion_pct": 7.8,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "file": "43_midnight_campfire.gif",
+      "title": "Midnight Campfire",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Warmer crackling fire contrast on dark sky, same 32f, 4.7x smaller (8.8 KB vs 41.8 KB).",
+      "selected_bytes": 9020,
+      "selected_wire_bytes": 9487,
+      "selected_wire_frames": 13,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "40e94ec3ef01",
+        "bytes": 9020,
+        "wire_bytes": 9487,
+        "wire_frames": 13,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 29.8,
+        "motion_pct": 1.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "40e94ec3ef01",
+        "bytes": 9020,
+        "wire_bytes": 9487,
+        "wire_frames": 13,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 29.8,
+        "motion_pct": 1.1,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "de1db2ce5444",
+        "bytes": 42805,
+        "wire_bytes": 44567,
+        "wire_frames": 48,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 64.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "file": "44_deep_sea_jellyfish.gif",
+      "title": "Deep Sea Jellyfish",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Brighter bioluminescent jellyfish, same 32f, less than half the size (13.4 KB vs 29.4 KB).",
+      "selected_bytes": 13714,
+      "selected_wire_bytes": 14366,
+      "selected_wire_frames": 18,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "4718dce6f547",
+        "bytes": 13714,
+        "wire_bytes": 14366,
+        "wire_frames": 18,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.0,
+        "motion_pct": 6.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "4718dce6f547",
+        "bytes": 13714,
+        "wire_bytes": 14366,
+        "wire_frames": 18,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 10.0,
+        "motion_pct": 6.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "3563ff477bdb",
+        "bytes": 30068,
+        "wire_bytes": 31349,
+        "wire_frames": 35,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 31.0,
+        "motion_pct": 3.5,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 45,
+      "file": "45_rainy_window_night.gif",
+      "title": "Rainy Window (Night)",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Clear window frame + rain streaks, same 32f, 2.6x smaller (cand lacks window frame).",
+      "selected_bytes": 14754,
+      "selected_wire_bytes": 15443,
+      "selected_wire_frames": 19,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "0216fbb27d0e",
+        "bytes": 14754,
+        "wire_bytes": 15443,
+        "wire_frames": 19,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.0,
+        "motion_pct": 6.9,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "0216fbb27d0e",
+        "bytes": 14754,
+        "wire_bytes": 15443,
+        "wire_frames": 19,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 11.0,
+        "motion_pct": 6.9,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "fd01dd17c846",
+        "bytes": 39029,
+        "wire_bytes": 40643,
+        "wire_frames": 44,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 40.0,
+        "motion_pct": 6.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 46,
+      "file": "46_northern_lights.gif",
+      "title": "Northern Lights",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "More vivid emerald aurora, same 32f, half the BLE payload (33.9 KB vs 64.8 KB).",
+      "selected_bytes": 34680,
+      "selected_wire_bytes": 36144,
+      "selected_wire_frames": 40,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "4079af2702d0",
+        "bytes": 34680,
+        "wire_bytes": 36144,
+        "wire_frames": 40,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 60.9,
+        "motion_pct": 19.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "4079af2702d0",
+        "bytes": 34680,
+        "wire_bytes": 36144,
+        "wire_frames": 40,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 60.9,
+        "motion_pct": 19.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "cabe878c244f",
+        "bytes": 66332,
+        "wire_bytes": 69017,
+        "wire_frames": 73,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 171.9,
+        "motion_pct": 15.7,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 47,
+      "file": "47_coding_terminal.gif",
+      "title": "Coding Terminal",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Ultra-clean 32f syntax-highlighted terminal at tiny 2.8 KB (2x smoother, 2.2x smaller).",
+      "selected_bytes": 2875,
+      "selected_wire_bytes": 3083,
+      "selected_wire_frames": 6,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "bea7a18fb3d7",
+        "bytes": 2875,
+        "wire_bytes": 3083,
+        "wire_frames": 6,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 13.5,
+        "motion_pct": 0.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "bea7a18fb3d7",
+        "bytes": 2875,
+        "wire_bytes": 3083,
+        "wire_frames": 6,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 13.5,
+        "motion_pct": 0.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "fc8f8e833cb9",
+        "bytes": 6375,
+        "wire_bytes": 6731,
+        "wire_frames": 10,
+        "frames": 16,
+        "duration_ms": 2880,
+        "avg_delay_ms": 180.0,
+        "black_pct": 29.5,
+        "avg_colors": 8.0,
+        "motion_pct": 0.7,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "file": "48_deep_focus_zen.gif",
+      "title": "Deep Focus (Zen)",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Concentric BREATHE zen ripples nicely differentiate #48 from #09 FOCUS, 24f on #000.",
+      "selected_bytes": 15718,
+      "selected_wire_bytes": 16444,
+      "selected_wire_frames": 20,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "a553a10f5e91",
+        "bytes": 13068,
+        "wire_bytes": 13683,
+        "wire_frames": 17,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 60.0,
+        "motion_pct": 3.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "11cd871df740",
+        "bytes": 10349,
+        "wire_bytes": 10853,
+        "wire_frames": 14,
+        "frames": 16,
+        "duration_ms": 3840,
+        "avg_delay_ms": 240.0,
+        "black_pct": 87.8,
+        "avg_colors": 23.8,
+        "motion_pct": 5.6,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "bae25bcd11c3",
+        "bytes": 15718,
+        "wire_bytes": 16444,
+        "wire_frames": 20,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 82.9,
+        "avg_colors": 6.8,
+        "motion_pct": 7.5,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 49,
+      "file": "49_coffee_break_cozy.gif",
+      "title": "Coffee Break (Cozy)",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Keeps #49 cozy latte mug distinct from #13 (cand #49 nearly duplicates #13), 10.0 KB.",
+      "selected_bytes": 10229,
+      "selected_wire_bytes": 10733,
+      "selected_wire_frames": 14,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "0b8af9dd1bba",
+        "bytes": 8859,
+        "wire_bytes": 9325,
+        "wire_frames": 13,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 57.0,
+        "motion_pct": 0.5,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "5cac5032603c",
+        "bytes": 10229,
+        "wire_bytes": 10733,
+        "wire_frames": 14,
+        "frames": 16,
+        "duration_ms": 3840,
+        "avg_delay_ms": 240.0,
+        "black_pct": 69.3,
+        "avg_colors": 24.0,
+        "motion_pct": 1.0,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "be13167b74fb",
+        "bytes": 11452,
+        "wire_bytes": 11993,
+        "wire_frames": 15,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 72.9,
+        "avg_colors": 9.0,
+        "motion_pct": 1.4,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "file": "50_build_successful.gif",
+      "title": "Build Successful",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "Candidate (Pack 58)",
+      "rationale": "Borderless green check + bold BUILD PASSED on 85.4% #000, 24f, smaller than Track 02.",
+      "selected_bytes": 10401,
+      "selected_wire_bytes": 10905,
+      "selected_wire_frames": 14,
+      "selected_frames": 24,
+      "orig": {
+        "sha256": "5d578bd6dd09",
+        "bytes": 10727,
+        "wire_bytes": 11267,
+        "wire_frames": 15,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 59.8,
+        "motion_pct": 0.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "47e44b6ece1b",
+        "bytes": 12777,
+        "wire_bytes": 13392,
+        "wire_frames": 17,
+        "frames": 16,
+        "duration_ms": 3840,
+        "avg_delay_ms": 240.0,
+        "black_pct": 26.8,
+        "avg_colors": 24.0,
+        "motion_pct": 0.4,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "b63fc71609e6",
+        "bytes": 10401,
+        "wire_bytes": 10905,
+        "wire_frames": 14,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 85.4,
+        "avg_colors": 4.0,
+        "motion_pct": 5.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "file": "51_on_air_neon.gif",
+      "title": "On Air (Neon)",
+      "collection": "Essential",
+      "catalog_category": "work",
+      "is_new": false,
+      "track02_same_as_orig": false,
+      "winner": "track02",
+      "winner_label": "Track 02 (HEAD)",
+      "rationale": "Crisp unobstructed ON AIR studio sign (cand bars overlap ON text).",
+      "selected_bytes": 11257,
+      "selected_wire_bytes": 11798,
+      "selected_wire_frames": 15,
+      "selected_frames": 16,
+      "orig": {
+        "sha256": "f432cb93c47c",
+        "bytes": 10915,
+        "wire_bytes": 11456,
+        "wire_frames": 15,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 56.0,
+        "motion_pct": 2.3,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "7801d5439275",
+        "bytes": 11257,
+        "wire_bytes": 11798,
+        "wire_frames": 15,
+        "frames": 16,
+        "duration_ms": 3840,
+        "avg_delay_ms": 240.0,
+        "black_pct": 37.7,
+        "avg_colors": 23.2,
+        "motion_pct": 4.2,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "1cc57af04922",
+        "bytes": 10734,
+        "wire_bytes": 11274,
+        "wire_frames": 15,
+        "frames": 24,
+        "duration_ms": 2880,
+        "avg_delay_ms": 120.0,
+        "black_pct": 83.0,
+        "avg_colors": 5.0,
+        "motion_pct": 7.8,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "file": "52_alien_wave.gif",
+      "title": "Alien Wave",
+      "collection": "Play",
+      "catalog_category": "fun",
+      "is_new": false,
+      "track02_same_as_orig": true,
+      "winner": "orig",
+      "winner_label": "Original (Retained)",
+      "rationale": "Better Space Invaders spacing & laser cannon proportions, smaller payload (13.4 KB).",
+      "selected_bytes": 13674,
+      "selected_wire_bytes": 14325,
+      "selected_wire_frames": 18,
+      "selected_frames": 32,
+      "orig": {
+        "sha256": "1e302837e087",
+        "bytes": 13674,
+        "wire_bytes": 14325,
+        "wire_frames": 18,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 19.5,
+        "motion_pct": 5.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "track02": {
+        "sha256": "1e302837e087",
+        "bytes": 13674,
+        "wire_bytes": 14325,
+        "wire_frames": 18,
+        "frames": 32,
+        "duration_ms": 3840,
+        "avg_delay_ms": 120.0,
+        "black_pct": 0.0,
+        "avg_colors": 19.5,
+        "motion_pct": 5.8,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "cand": {
+        "sha256": "f79460032ca7",
+        "bytes": 17239,
+        "wire_bytes": 18002,
+        "wire_frames": 21,
+        "frames": 32,
+        "duration_ms": 3200,
+        "avg_delay_ms": 100.0,
+        "black_pct": 74.8,
+        "avg_colors": 9.0,
+        "motion_pct": 3.0,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "file": "53_zen_garden.gif",
+      "title": "Zen Garden",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": true,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "New (Pack 58)",
+      "rationale": "New asset #53: serene bonsai Zen Garden (32f, 34.6 KB).",
+      "selected_bytes": 35481,
+      "selected_wire_bytes": 36947,
+      "selected_wire_frames": 40,
+      "selected_frames": 32,
+      "orig": null,
+      "track02": null,
+      "cand": {
+        "sha256": "8f4b9cd5161f",
+        "bytes": 35481,
+        "wire_bytes": 36947,
+        "wire_frames": 40,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 60.0,
+        "motion_pct": 0.2,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "file": "54_deep_ocean.gif",
+      "title": "Deep Ocean",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": true,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "New (Pack 58)",
+      "rationale": "New asset #54: Deep Ocean submarine exploration (32f, 45.7 KB).",
+      "selected_bytes": 46764,
+      "selected_wire_bytes": 48674,
+      "selected_wire_frames": 52,
+      "selected_frames": 32,
+      "orig": null,
+      "track02": null,
+      "cand": {
+        "sha256": "7d94ed573c0d",
+        "bytes": 46764,
+        "wire_bytes": 48674,
+        "wire_frames": 52,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 63.0,
+        "motion_pct": 4.8,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "file": "55_midnight_city.gif",
+      "title": "Midnight City",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": true,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "New (Pack 58)",
+      "rationale": "New asset #55: cozy rainy Midnight City cafe (32f, 40.7 KB).",
+      "selected_bytes": 41678,
+      "selected_wire_bytes": 43403,
+      "selected_wire_frames": 47,
+      "selected_frames": 32,
+      "orig": null,
+      "track02": null,
+      "cand": {
+        "sha256": "bd66a6c7d1a7",
+        "bytes": 41678,
+        "wire_bytes": 43403,
+        "wire_frames": 47,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 51.0,
+        "motion_pct": 7.2,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "file": "56_planet_orbit.gif",
+      "title": "Planet Orbit",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": true,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "New (Pack 58)",
+      "rationale": "New asset #56: ringed Planet Orbit in starfield (32f, 34.6 KB).",
+      "selected_bytes": 35394,
+      "selected_wire_bytes": 36860,
+      "selected_wire_frames": 40,
+      "selected_frames": 32,
+      "orig": null,
+      "track02": null,
+      "cand": {
+        "sha256": "219fd43cc273",
+        "bytes": 35394,
+        "wire_bytes": 36860,
+        "wire_frames": 40,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 51.0,
+        "motion_pct": 0.9,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "file": "57_koi_pond.gif",
+      "title": "Koi Pond",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": true,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "New (Pack 58)",
+      "rationale": "New asset #57: swimming Koi Pond with lily pads (32f, 35.4 KB).",
+      "selected_bytes": 36209,
+      "selected_wire_bytes": 37712,
+      "selected_wire_frames": 41,
+      "selected_frames": 32,
+      "orig": null,
+      "track02": null,
+      "cand": {
+        "sha256": "5ae6494905f9",
+        "bytes": 36209,
+        "wire_bytes": 37712,
+        "wire_frames": 41,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.1,
+        "avg_colors": 45.0,
+        "motion_pct": 11.2,
+        "size": [
+          64,
+          64
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "file": "58_flow.gif",
+      "title": "Flow",
+      "collection": "Atmosphere",
+      "catalog_category": "chill",
+      "is_new": true,
+      "track02_same_as_orig": false,
+      "winner": "cand",
+      "winner_label": "New (Pack 58)",
+      "rationale": "New asset #58: calming teal Flow ribbons (32f, 34.2 KB).",
+      "selected_bytes": 35061,
+      "selected_wire_bytes": 36527,
+      "selected_wire_frames": 40,
+      "selected_frames": 32,
+      "orig": null,
+      "track02": null,
+      "cand": {
+        "sha256": "a3c04585bce8",
+        "bytes": 35061,
+        "wire_bytes": 36527,
+        "wire_frames": 40,
+        "frames": 32,
+        "duration_ms": 4800,
+        "avg_delay_ms": 150.0,
+        "black_pct": 0.0,
+        "avg_colors": 50.0,
+        "motion_pct": 8.6,
+        "size": [
+          64,
+          64
+        ]
+      }
+    }
+  ]
+}

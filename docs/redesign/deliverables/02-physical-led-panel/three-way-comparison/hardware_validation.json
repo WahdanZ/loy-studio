@@ -1,0 +1,334 @@
+{
+  "device_name": "YS6232270488L",
+  "device_version": "EXYC-A#CXB3BRI7BTVOICE3_V2.8.7#V13",
+  "brightness": 14,
+  "tested": 18,
+  "passed": 18,
+  "failed": 0,
+  "results": [
+    {
+      "file": "53_zen_garden.gif",
+      "bytes": 35481,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 10.94,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 39,
+        "last_ack": {
+          "sno": 72,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070048008182004f04",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "54_deep_ocean.gif",
+      "bytes": 46764,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 14.14,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 51,
+        "last_ack": {
+          "sno": 125,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff07007d008182008404",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "55_midnight_city.gif",
+      "bytes": 41678,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 13.12,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 46,
+        "last_ack": {
+          "sno": 173,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff0700ad00818200b404",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "56_planet_orbit.gif",
+      "bytes": 35394,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 11.36,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 39,
+        "last_ack": {
+          "sno": 214,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff0700d600818200dd04",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "57_koi_pond.gif",
+      "bytes": 36209,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 10.93,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 40,
+        "last_ack": {
+          "sno": 256,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070000018182000804",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "58_flow.gif",
+      "bytes": 35061,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 10.74,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 39,
+        "last_ack": {
+          "sno": 297,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070029018182003104",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "01_cyber_eyes.gif",
+      "bytes": 4318,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 2.62,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 7,
+        "last_ack": {
+          "sno": 306,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070032018182003a04",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "02_pulsing_heart.gif",
+      "bytes": 3274,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 2.25,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 6,
+        "last_ack": {
+          "sno": 314,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff07003a018182004204",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "04_retro_fire.gif",
+      "bytes": 9513,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 4.0,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 12,
+        "last_ack": {
+          "sno": 328,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070048018182005004",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "08_starfield_warp.gif",
+      "bytes": 4298,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 2.77,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 7,
+        "last_ack": {
+          "sno": 337,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070051018182005904",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "09_mode_deep_focus.gif",
+      "bytes": 9137,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 4.03,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 12,
+        "last_ack": {
+          "sno": 351,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff07005f018182006704",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "13_mode_coffee_break.gif",
+      "bytes": 2601,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 2.19,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 5,
+        "last_ack": {
+          "sno": 358,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070066018182006e04",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "18_mode_done_offline.gif",
+      "bytes": 3009,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 2.41,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 6,
+        "last_ack": {
+          "sno": 366,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff07006e018182007604",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "21_mode_reading.gif",
+      "bytes": 4365,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 2.67,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 7,
+        "last_ack": {
+          "sno": 375,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070077018182007f04",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "25_mode_out_of_office.gif",
+      "bytes": 3355,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 4.36,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 6,
+        "last_ack": {
+          "sno": 393,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff070089018182009104",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "48_deep_focus_zen.gif",
+      "bytes": 10349,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 4.14,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 13,
+        "last_ack": {
+          "sno": 408,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff07009801818200a004",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "50_build_successful.gif",
+      "bytes": 12777,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 5.01,
+      "response": {
+        "ok": true,
+        "slot": 2,
+        "wire_frames": 16,
+        "last_ack": {
+          "sno": 426,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff0700aa01818200b204",
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "file": "10_mode_coding.gif",
+      "bytes": 6529,
+      "http_status": 200,
+      "ok": true,
+      "elapsed_s": 3.13,
+      "response": {
+        "ok": true,
+        "slot": 1,
+        "wire_frames": 9,
+        "last_ack": {
+          "sno": 437,
+          "cmd_type": 130,
+          "raw_hex": "aa55ffff0700b501818200bd04",
+          "status": "ok"
+        }
+      }
+    }
+  ]
+}

@@ -84,6 +84,13 @@ GIF_CATALOG: Dict[str, GifMeta] = {
     "50_build_successful.gif": {"label": "Build Successful", "emoji": "✅", "category": "work", "blurb": "Green build passing celebration"},
     "51_on_air_neon.gif": {"label": "On Air (Neon)", "emoji": "🎙️", "category": "work", "blurb": "Glowing red On Air studio sign"},
     "52_alien_wave.gif": {"label": "Alien Wave", "emoji": "👾", "category": "fun", "blurb": "Retro pixel aliens and a laser cannon"},
+    # ---- pixel pack vol 2: 6 atmosphere loops (assets 53–58) ----
+    "53_zen_garden.gif": {"label": "Zen Garden", "emoji": "🪴", "category": "chill", "blurb": "Serene bonsai tree over raked zen sand"},
+    "54_deep_ocean.gif": {"label": "Deep Ocean", "emoji": "🫧", "category": "chill", "blurb": "Submarine exploring the deep sea floor"},
+    "55_midnight_city.gif": {"label": "Midnight City", "emoji": "🌃", "category": "chill", "blurb": "Cozy midnight cafe in a rainy skyline"},
+    "56_planet_orbit.gif": {"label": "Planet Orbit", "emoji": "🪐", "category": "chill", "blurb": "Ringed planet with an orbiting moon"},
+    "57_koi_pond.gif": {"label": "Koi Pond", "emoji": "🎏", "category": "chill", "blurb": "Koi fish gliding past floating lily pads"},
+    "58_flow.gif": {"label": "Flow", "emoji": "🌊", "category": "chill", "blurb": "Calming flowing ocean-teal ribbons"},
 }
 
 

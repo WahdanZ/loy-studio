@@ -24,28 +24,28 @@
    "category": "fun",
    "emoji": "👀",
    "label": "Cyber Eyes",
-   "size": 4318
+   "size": 8593
   },
   "02_pulsing_heart.gif": {
    "blurb": "A beating pixel heart",
    "category": "fun",
    "emoji": "❤️",
    "label": "Pulsing Heart",
-   "size": 3274
+   "size": 9346
   },
   "03_matrix_rain.gif": {
    "blurb": "Falling green code",
    "category": "chill",
    "emoji": "🟩",
    "label": "Matrix Rain",
-   "size": 47361
+   "size": 11257
   },
   "04_retro_fire.gif": {
    "blurb": "Cozy pixel flames",
    "category": "chill",
    "emoji": "🔥",
    "label": "Retro Fire",
-   "size": 53814
+   "size": 18363
   },
   "05_rainbow_wave.gif": {
    "blurb": "Smooth colour waves",
@@ -73,147 +73,147 @@
    "category": "chill",
    "emoji": "✨",
    "label": "Starfield Warp",
-   "size": 4298
+   "size": 15248
   },
   "09_mode_deep_focus.gif": {
    "blurb": "Heads-down, please don't interrupt",
    "category": "work",
    "emoji": "🎯",
    "label": "Deep Focus",
-   "size": 6961
+   "size": 10394
   },
   "10_mode_coding.gif": {
    "blurb": "Terminal with live typing",
    "category": "work",
    "emoji": "👨‍💻",
    "label": "Coding",
-   "size": 7790
+   "size": 6529
   },
   "11_mode_on_air_meeting.gif": {
    "blurb": "In a call or recording",
    "category": "work",
    "emoji": "🔴",
    "label": "On Air",
-   "size": 8125
+   "size": 4228
   },
   "12_mode_do_not_disturb.gif": {
    "blurb": "Busy right now",
    "category": "work",
    "emoji": "⛔",
    "label": "Do Not Disturb",
-   "size": 4939
+   "size": 3849
   },
   "13_mode_coffee_break.gif": {
    "blurb": "Steaming cup, back soon",
    "category": "work",
    "emoji": "☕",
    "label": "Coffee Break",
-   "size": 8078
+   "size": 10245
   },
   "14_mode_pomodoro.gif": {
    "blurb": "Focus sprint in progress",
    "category": "work",
    "emoji": "🍅",
    "label": "Pomodoro",
-   "size": 6992
+   "size": 10352
   },
   "15_mode_gaming_chill.gif": {
    "blurb": "Game time",
    "category": "fun",
    "emoji": "🎮",
    "label": "Gaming",
-   "size": 5349
+   "size": 3854
   },
   "16_mode_music_vibe.gif": {
    "blurb": "Music and good vibes",
    "category": "chill",
    "emoji": "🎧",
    "label": "Lo-Fi Vibe",
-   "size": 6977
+   "size": 11757
   },
   "17_mode_away_brb.gif": {
    "blurb": "Stepped away",
    "category": "work",
    "emoji": "⏳",
    "label": "Be Right Back",
-   "size": 4829
+   "size": 2588
   },
   "18_mode_done_offline.gif": {
    "blurb": "Offline, see you tomorrow",
    "category": "work",
    "emoji": "🌙",
    "label": "Done for Today",
-   "size": 5186
+   "size": 906
   },
   "19_mode_lunch.gif": {
    "blurb": "Out for lunch",
    "category": "work",
    "emoji": "🍽️",
    "label": "Lunch",
-   "size": 7811
+   "size": 3128
   },
   "20_mode_workout.gif": {
    "blurb": "Training, back after",
    "category": "work",
    "emoji": "🏋️",
    "label": "Workout",
-   "size": 4909
+   "size": 2872
   },
   "21_mode_reading.gif": {
    "blurb": "Quiet reading time",
    "category": "work",
    "emoji": "📖",
    "label": "Reading",
-   "size": 7003
+   "size": 5051
   },
   "22_mode_sleep.gif": {
    "blurb": "Moon and floating Zzz",
    "category": "chill",
    "emoji": "😴",
    "label": "Sleep",
-   "size": 5573
+   "size": 3466
   },
   "23_mode_meeting_soon.gif": {
    "blurb": "A meeting is about to start",
    "category": "work",
    "emoji": "📅",
    "label": "Meeting Soon",
-   "size": 5982
+   "size": 12523
   },
   "24_mode_recording.gif": {
    "blurb": "Camera rolling, keep quiet",
    "category": "work",
    "emoji": "⏺️",
    "label": "Recording",
-   "size": 2121
+   "size": 3957
   },
   "25_mode_out_of_office.gif": {
    "blurb": "On holiday",
    "category": "work",
    "emoji": "🌴",
    "label": "Out of Office",
-   "size": 3185
+   "size": 8391
   },
   "26_mode_on_my_way.gif": {
    "blurb": "Commuting",
    "category": "work",
    "emoji": "🚗",
    "label": "On My Way",
-   "size": 5825
+   "size": 2980
   },
   "27_mode_ship_it.gif": {
    "blurb": "Release went out",
    "category": "work",
    "emoji": "🚀",
    "label": "Ship It",
-   "size": 4982
+   "size": 8405
   },
   "28_mode_build_failed.gif": {
    "blurb": "Something broke",
    "category": "work",
    "emoji": "❌",
    "label": "Build Failed",
-   "size": 6993
+   "size": 10857
   },
   "29_aquarium.gif": {
    "blurb": "Fish, bubbles and seaweed",
@@ -283,7 +283,7 @@
    "category": "seasonal",
    "emoji": "🎂",
    "label": "Birthday",
-   "size": 5805
+   "size": 5323
   },
   "39_winter.gif": {
    "blurb": "Snowman in falling snow",
@@ -353,28 +353,28 @@
    "category": "work",
    "emoji": "🧘",
    "label": "Deep Focus (Zen)",
-   "size": 13068
+   "size": 15718
   },
   "49_coffee_break_cozy.gif": {
    "blurb": "Warm coffee steam on a short break",
    "category": "work",
    "emoji": "☕",
    "label": "Coffee Break (Cozy)",
-   "size": 8859
+   "size": 10229
   },
   "50_build_successful.gif": {
    "blurb": "Green build passing celebration",
    "category": "work",
    "emoji": "✅",
    "label": "Build Successful",
-   "size": 10727
+   "size": 10401
   },
   "51_on_air_neon.gif": {
    "blurb": "Glowing red On Air studio sign",
    "category": "work",
    "emoji": "🎙️",
    "label": "On Air (Neon)",
-   "size": 10915
+   "size": 11257
   },
   "52_alien_wave.gif": {
    "blurb": "Retro pixel aliens and a laser cannon",
@@ -382,6 +382,48 @@
    "emoji": "👾",
    "label": "Alien Wave",
    "size": 13674
+  },
+  "53_zen_garden.gif": {
+   "blurb": "Serene bonsai tree over raked zen sand",
+   "category": "chill",
+   "emoji": "🪴",
+   "label": "Zen Garden",
+   "size": 35481
+  },
+  "54_deep_ocean.gif": {
+   "blurb": "Submarine exploring the deep sea floor",
+   "category": "chill",
+   "emoji": "🫧",
+   "label": "Deep Ocean",
+   "size": 46764
+  },
+  "55_midnight_city.gif": {
+   "blurb": "Cozy midnight cafe in a rainy skyline",
+   "category": "chill",
+   "emoji": "🌃",
+   "label": "Midnight City",
+   "size": 41678
+  },
+  "56_planet_orbit.gif": {
+   "blurb": "Ringed planet with an orbiting moon",
+   "category": "chill",
+   "emoji": "🪐",
+   "label": "Planet Orbit",
+   "size": 35394
+  },
+  "57_koi_pond.gif": {
+   "blurb": "Koi fish gliding past floating lily pads",
+   "category": "chill",
+   "emoji": "🎏",
+   "label": "Koi Pond",
+   "size": 36209
+  },
+  "58_flow.gif": {
+   "blurb": "Calming flowing ocean-teal ribbons",
+   "category": "chill",
+   "emoji": "🌊",
+   "label": "Flow",
+   "size": 35061
   }
  }
 }
