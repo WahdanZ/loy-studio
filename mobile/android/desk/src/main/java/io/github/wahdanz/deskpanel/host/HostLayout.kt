@@ -97,7 +97,8 @@ object HostLayout {
             if (!seen.add(card)) throw IllegalArgumentException("${def.label} is already on the screen.")
             val w = parseIntField(obj, "w", def.w).coerceIn(1, GRID_COLS)
             val h = parseIntField(obj, "h", def.h).coerceIn(1, MAX_ROWS_PER_CARD)
-            out.add(LayoutItem(card, w, h))
+            val page = parseIntField(obj, "page", 0).coerceIn(0, DeskGrid.MAX_PAGES - 1)
+            out.add(LayoutItem(card, w, h, page))
         }
         return out
     }
@@ -118,7 +119,9 @@ object HostLayout {
     fun itemsToJson(items: List<LayoutItem>): JSONArray {
         val arr = JSONArray()
         for (it in items) {
-            arr.put(JSONObject().put("card", it.card).put("w", it.w).put("h", it.h))
+            val o = JSONObject().put("card", it.card).put("w", it.w).put("h", it.h)
+            if (it.page > 0) o.put("page", it.page) // left out on the first page, like the Mac hub
+            arr.put(o)
         }
         return arr
     }

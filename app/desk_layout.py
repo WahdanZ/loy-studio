@@ -5,6 +5,10 @@ A layout is an ordered list of cards on a 4-column grid. Each card has a width (
 a height (1-3 rows). Displays place the cards in order, each in the first free spot that fits
 (the same "dense" packing as CSS `grid-auto-flow: dense`), so a phone, a tablet and a TV all show
 the same arrangement without anyone placing x/y coordinates.
+
+A card can also sit on a later page (`page`, 0-3; left out = the first page). Displays swipe
+between pages, and a display that can't fit a page's rows moves the cards that don't fit onto an
+extra page of its own (`pages()`), so nothing is squeezed too small to read.
 """
 from __future__ import annotations
 
@@ -13,6 +17,9 @@ from typing import Any, Dict, List, Optional
 GRID_COLS = 4
 MAX_ROWS_PER_CARD = 3
 MAX_CARDS = 16
+MAX_PAGES = 4
+# Auto-advance choices for a display's pages, in seconds (0 = off: swipe only).
+SLIDESHOW_CHOICES = (0, 10, 20, 30, 60)
 
 # Every card: label, which displays can show it, and its default size (w, h).
 CARDS: Dict[str, Dict[str, Any]] = {
@@ -35,17 +42,23 @@ CARDS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def _i(card: str, w: int, h: int) -> Dict[str, Any]:
-    return {"card": card, "w": w, "h": h}
+def _i(card: str, w: int, h: int, page: int = 0) -> Dict[str, Any]:
+    return {"card": card, "w": w, "h": h, **({"page": page} if page else {})}
 
 
+# Each page holds at most 3 rows, so it fits a phone on its side without shrinking.
 DEFAULTS: Dict[str, List[Dict[str, Any]]] = {
-    "coding": [_i("clock", 2, 2), _i("mac_sessions", 2, 2), _i("mode", 2, 1), _i("mac_stats", 2, 1), _i("controls", 4, 1)],
-    "meeting": [_i("clock", 2, 2), _i("meeting", 2, 1), _i("deck", 2, 1), _i("mode", 2, 1), _i("meeting_notes", 2, 1), _i("controls", 4, 1)],
-    "focus": [_i("pomodoro", 2, 2), _i("notes", 2, 2), _i("mode", 2, 1), _i("music", 2, 1), _i("controls", 4, 1)],
-    "break": [_i("clock", 2, 2), _i("mac_music", 2, 2), _i("weather", 2, 1), _i("mode", 2, 1), _i("controls", 4, 1)],
-    "away": [_i("clock", 4, 2), _i("weather", 2, 1), _i("meeting", 2, 1), _i("controls", 4, 1)],
-    "night": [_i("clock", 4, 3), _i("controls", 4, 1)],
+    "coding": [_i("clock", 2, 2), _i("mac_sessions", 2, 2), _i("controls", 4, 1),
+               _i("mac_stats", 4, 2, 1), _i("mode", 4, 1, 1)],
+    "meeting": [_i("clock", 2, 2), _i("meeting", 2, 1), _i("deck", 2, 1), _i("controls", 4, 1),
+                _i("meeting_notes", 4, 2, 1), _i("mode", 4, 1, 1)],
+    "focus": [_i("pomodoro", 2, 2), _i("notes", 2, 2), _i("controls", 4, 1),
+              _i("music", 4, 2, 1), _i("mode", 4, 1, 1)],
+    "break": [_i("clock", 2, 2), _i("mac_music", 2, 2), _i("controls", 4, 1),
+              _i("weather", 4, 2, 1), _i("mode", 4, 1, 1)],
+    "away": [_i("clock", 4, 2), _i("controls", 4, 1),
+             _i("meeting", 4, 2, 1), _i("weather", 4, 1, 1)],
+    "night": [_i("clock", 4, 2), _i("controls", 4, 1)],
 }
 
 
@@ -82,9 +95,10 @@ def clean_items(items: Any, kind: str) -> List[Dict[str, Any]]:
         try:
             w = max(1, min(GRID_COLS, int(x.get("w", CARDS[card]["size"][0]))))
             h = max(1, min(MAX_ROWS_PER_CARD, int(x.get("h", CARDS[card]["size"][1]))))
+            page = max(0, min(MAX_PAGES - 1, int(x.get("page") or 0)))
         except (TypeError, ValueError):
             raise ValueError("Card sizes are whole numbers.") from None
-        out.append({"card": card, "w": w, "h": h})
+        out.append(_i(card, w, h, page))
     return out
 
 
@@ -111,6 +125,24 @@ def place(items: List[Dict[str, Any]], cols: int = GRID_COLS) -> List[Dict[str, 
                 out.append({"x": spot, "y": y, "w": w, "h": h})
                 break
             y += 1
+    return out
+
+
+def pages(items: List[Dict[str, Any]], rows_fit: int, cols: int = GRID_COLS) -> List[List[Dict[str, Any]]]:
+    """Split a layout into the pages a display shows: by `page`, then cards that don't fit in
+    `rows_fit` rows move to an extra page after it. A card taller than the screen gets a page alone.
+
+    Displays use the same rule (Kotlin `DeskGrid.pages`, `pages()` in display.js).
+    """
+    rows_fit = max(1, rows_fit)
+    out: List[List[Dict[str, Any]]] = []
+    for n in sorted({int(it.get("page") or 0) for it in items}):
+        rest = [it for it in items if int(it.get("page") or 0) == n]
+        while rest:
+            spots = place(rest, cols)
+            fit = [it for it, p in zip(rest, spots) if p["y"] + p["h"] <= rows_fit] or rest[:1]
+            out.append(fit)
+            rest = [it for it in rest if not any(it is f for f in fit)]
     return out
 
 

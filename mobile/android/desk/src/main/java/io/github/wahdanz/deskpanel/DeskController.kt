@@ -127,6 +127,10 @@ class DeskController(private val app: Context) {
     private val _hubItems = MutableStateFlow<List<LayoutItem>?>(null)
     val hubItems: StateFlow<List<LayoutItem>?> = _hubItems
 
+    /** Seconds between pages, set per display on the Mac (Screens); 0 = only by swiping. */
+    private val _slideshow = MutableStateFlow(0)
+    val slideshow: StateFlow<Int> = _slideshow
+
     /** LOY Studio hubs announced on this Wi-Fi (phase 4: join without typing). */
     val hostAnnouncer = HostAnnouncer(app)
     val finder = HubFinder(app) { hostAnnouncer.registeredName }
@@ -517,6 +521,7 @@ class DeskController(private val app: Context) {
         val cards = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.filter { it in Cards.IDS }.toSet()
         onLayout(cards, MacFeedJson.parseDeck(j.optJSONArray("deck")))
         _hubItems.value = if (j.has("items")) DeskGrid.parse(j.optJSONArray("items")) else null
+        _slideshow.value = j.optInt("slideshow", 0).coerceIn(0, 600)
         val scene = if (j.isNull("scene")) null else j.optString("scene")
         if (scene != lastHubScene) {
             lastHubScene = scene
