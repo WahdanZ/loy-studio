@@ -220,6 +220,16 @@ class ControllerState {
         device_mode: false,
         device_schedule_active: false,
       },
+      capabilities: {
+        mac_context: false,
+        calendar_eventkit: false,
+        device_schedule: false,
+        pillow: false,
+        ffmpeg: false,
+        lan: false,
+        updater: false,
+        matter: false,
+      },
     };
   }
 }

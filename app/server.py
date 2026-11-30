@@ -591,7 +591,26 @@ class ControllerState:
             "recent_sent": list(self.recent_sent),
             "auto_cycle_enabled": bool(cfg.get("auto_cycle_enabled", False)),
             "schedule_summary": _build_schedule_summary(),
+            "capabilities": _server_capabilities(self.lan_enabled),
         }
+
+
+_HAS_FFMPEG = shutil.which("ffmpeg") is not None
+_HAS_MATTER = (PROJECT_ROOT / "matter" / "bridge.mjs").exists() and shutil.which("node") is not None
+
+
+def _server_capabilities(lan_enabled: bool) -> Dict[str, bool]:
+    is_mac = sys.platform == "darwin"
+    return {
+        "mac_context": is_mac,
+        "calendar_eventkit": is_mac,
+        "device_schedule": bool(DEVICE_SCHEDULE_ENABLED),
+        "pillow": True,
+        "ffmpeg": _HAS_FFMPEG,
+        "lan": bool(lan_enabled),
+        "updater": sys.platform in ("darwin", "win32"),
+        "matter": _HAS_MATTER,
+    }
 
 
 def _detect_req_source(req: Optional[web.Request]) -> str:
@@ -1447,7 +1466,7 @@ async def handle_upload_frames(req: web.Request) -> web.Response:
         build_image_program_frames, ystp, width, height,
         speed=speed, time_stay=0 if len(frames_rgb) > 1 else 3,
     )
-    return await _present_or_error(
+    resp = await _present_or_error(
         builder,
         {"ystp_bytes": len(ystp)},
         label=f"Canvas ({len(frames_rgb)}f)",
@@ -1456,6 +1475,9 @@ async def handle_upload_frames(req: web.Request) -> web.Response:
             subtitle=f"64×64 Canvas · via {src}", preview_url=prev_uri, source=src,
         ),
     )
+    if resp.status == 200:
+        await _record_led_override(req, "canvas", f"Custom Pixel Art ({len(frames_rgb)}f)")
+    return resp
 
 
 async def handle_upload_media(req: web.Request) -> web.Response:
@@ -1495,11 +1517,14 @@ async def handle_send_text(req: web.Request) -> web.Response:
         scroll=body.get("scroll", "left"), speed=int(body.get("speed", 9)),
     )
     src = _detect_req_source(req)
-    return await _present_or_error(
+    resp = await _present_or_error(
         builder,
         label="Text",
         now_playing=dict(kind="text", title=msg[:40], subtitle=f"Scrolling text · via {src}", source=src),
     )
+    if resp.status == 200:
+        await _record_led_override(req, "text", msg[:40])
+    return resp
 
 
 _library_lock = asyncio.Lock()
@@ -1811,7 +1836,7 @@ async def handle_export_gif(req: web.Request) -> web.Response:
 
     if send_to_display:
         src = _detect_req_source(req)
-        return await _present_or_error(
+        resp = await _present_or_error(
             functools.partial(build_gif_program_frames, gif_bytes, width, height),
             resp_payload,
             label=f"Animation ({len(frames_rgb)}f)",
@@ -1821,6 +1846,9 @@ async def handle_export_gif(req: web.Request) -> web.Response:
                 preview_url="data:image/gif;base64," + resp_payload["gif_b64"], source=src,
             ),
         )
+        if resp.status == 200:
+            await _record_led_override(req, "animation", f"Custom Animation ({len(frames_rgb)}f)")
+        return resp
     return web.json_response(resp_payload)
 
 
@@ -1886,7 +1914,12 @@ async def handle_gif_pack_send(req: web.Request) -> web.Response:
     raw_name = body.get("file") or body.get("filename") or ""
     if not raw_name:
         return web.json_response({"error": "Missing file/filename"}, status=400)
-    return await present_gif(raw_name, _detect_req_source(req))
+    resp = await present_gif(raw_name, _detect_req_source(req))
+    if resp.status == 200:
+        gif_path = _resolve_gif(raw_name)
+        fname = gif_path.name if gif_path else Path(str(raw_name)).name
+        await _record_led_override(req, fname, gif_meta(fname)["label"])
+    return resp
 
 
 async def present_gif(raw_name: str, src: str) -> web.Response:
@@ -2233,18 +2266,22 @@ async def handle_hw_text_clock(req: web.Request) -> web.Response:
     src = _detect_req_source(req)
     col_q = urllib.parse.quote(str(body.get("color", "#05d9e8")))
     acc_q = urllib.parse.quote(str(body.get("accent", "#ff2a6d")))
-    return await _present_or_error(
+    title = shape.replace("hw_", "").replace("_", " ").title() + " Clock"
+    resp = await _present_or_error(
         builder,
         {"shape": shape},
         label=f"Clock: {shape}",
         sync_time=bool(body.get("sync_first", True)),
         now_playing=dict(
-            kind="clock", title=shape.replace("hw_", "").replace("_", " ").title() + " Clock",
-            subtitle=f"Hardware RTC · via {src}",
+            kind="clock", title=title,
+            subtitle=f"Panel Clock · via {src}",
             preview_url=f"/api/hw_clock_preview/{urllib.parse.quote(shape)}?color={col_q}&accent={acc_q}",
             source=src,
         ),
     )
+    if resp.status == 200:
+        await _record_led_override(req, shape, title)
+    return resp
 
 
 async def handle_qrcode(req: web.Request) -> web.Response:
@@ -2919,33 +2956,55 @@ async def _auto_reconnect_loop() -> None:
                     state.transport = None
 
 
+def _desk_rule_active() -> bool:
+    """True while a Desk OS rule (meeting, call, away, night, coding) drives the desk scene."""
+    desk = _DESK_REF.get("desk")
+    return bool(desk and desk.rules_settings.get("enabled") and desk.rule_now)
+
+
+async def _work_scheduler_tick(failed_rule_id: Optional[str] = None) -> Optional[str]:
+    """One pass of the 24h schedule. Returns the id of a rule that failed (logged once), else None."""
+    sched = _load_work_schedule()
+    if not sched.get("enabled", True) or sched.get("device_mode"):
+        return failed_rule_id  # disabled, or the on-device Flash schedule is in charge
+    if not state.transport or not state.transport.is_connected:
+        return failed_rule_id
+    if state.context_override or _load_smart_config().get("auto_cycle_enabled"):
+        return failed_rule_id  # an explicit mode the user turned on takes precedence
+    if _desk_rule_active():
+        return failed_rule_id  # desk rules outrank time rules; a rule that starts meanwhile applies after
+    matched = _match_schedule_rule(sched.get("rules", []), datetime.datetime.now())
+    if not matched:
+        return failed_rule_id
+    rule_id = matched.get("id")
+    if not rule_id or rule_id == state.last_applied_rule_id:
+        return failed_rule_id
+    try:
+        await _apply_schedule_rule(matched, source="Schedule", persist=AUTO_REFRESH_PERSIST)
+    except DisplayNotConnected:
+        return failed_rule_id
+    except Exception:
+        if failed_rule_id != rule_id:  # log once per rule, retry silently every tick
+            log.exception("Applying schedule rule '%s' failed; will retry", matched.get("name"))
+        return rule_id
+    desk = _DESK_REF.get("desk")
+    if desk is not None:
+        # Time rules change only the LED panel, so the desk shows it as an LED-only override.
+        name = str(matched.get("name") or matched.get("target") or "Schedule")
+        try:
+            await desk.set_led_override(str(matched.get("target") or matched.get("kind")), f"Schedule: {name}", by="Schedule")
+        except Exception:
+            log.exception("Failed to record schedule LED override")
+    return None
+
+
 async def _work_scheduler_loop() -> None:
     """Periodically evaluate the time & day work-mode schedule and auto-switch the display."""
     failed_rule_id: Optional[str] = None
     while True:
         await asyncio.sleep(20.0)
         try:
-            sched = _load_work_schedule()
-            if not sched.get("enabled", True) or sched.get("device_mode"):
-                continue  # disabled, or the on-device Flash schedule is in charge
-            if not state.transport or not state.transport.is_connected:
-                continue
-            if state.context_override or _load_smart_config().get("auto_cycle_enabled"):
-                continue  # an explicit mode the user turned on takes precedence
-            matched = _match_schedule_rule(sched.get("rules", []), datetime.datetime.now())
-            if not matched:
-                continue
-            rule_id = matched.get("id")
-            if rule_id and rule_id != state.last_applied_rule_id:
-                try:
-                    await _apply_schedule_rule(matched, source="Schedule", persist=AUTO_REFRESH_PERSIST)
-                    failed_rule_id = None
-                except DisplayNotConnected:
-                    pass
-                except Exception:
-                    if failed_rule_id != rule_id:  # log once per rule, retry silently every tick
-                        log.exception("Applying schedule rule '%s' failed; will retry", matched.get("name"))
-                        failed_rule_id = rule_id
+            failed_rule_id = await _work_scheduler_tick(failed_rule_id)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -3655,7 +3714,9 @@ async def handle_transit_clock(req: web.Request) -> web.Response:
     if changed:
         _save_smart_config(cfg)
     try:
-        return web.json_response(await _upload_transit_clock(source=_detect_req_source(req)))
+        res = await _upload_transit_clock(source=_detect_req_source(req))
+        await _record_led_override(req, "transit_clock", "Transit Clock")
+        return web.json_response(res)
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     except Exception as exc:
@@ -3712,6 +3773,7 @@ async def handle_calendar_clock(req: web.Request) -> web.Response:
         _save_smart_config(cfg)
     try:
         res = await _upload_calendar_clock(ics_url, cal_name, source=_detect_req_source(req))
+        await _record_led_override(req, "calendar_clock", "Workday Calendar Clock")
         return web.json_response(res)
     except Exception as exc:
         return web.json_response({"error": str(exc)}, status=500)
@@ -4108,6 +4170,7 @@ async def handle_weather_clock(req: web.Request) -> web.Response:
         _save_smart_config(cfg)
     try:
         res = await _upload_weather_clock(city, source=_detect_req_source(req))
+        await _record_led_override(req, "weather_clock", f"Weather ({city})")
         return web.json_response(res)
     except Exception as exc:
         return web.json_response({"error": str(exc)}, status=500)
@@ -4445,8 +4508,10 @@ async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
         return
     if prev == "night":
         await _desk_led_power(True)
+    desk_ref = _DESK_REF.get("desk")
+    custom_gif = desk_ref.scene_led_map.get(scene or "") if desk_ref else None
     mode = next((s["mode"] for s in SCENES if s["id"] == scene), None)
-    gif = DESK_MODE_GIFS.get(mode or scene or "")
+    gif = custom_gif or DESK_MODE_GIFS.get(mode or scene or "")
     if gif:
         await present_gif(gif, "Desk")
 
@@ -4704,11 +4769,76 @@ async def handle_desk_admin_remove(req: web.Request) -> web.Response:
     return web.json_response(_desk(req).public())
 
 
+async def _record_led_override(req: web.Request, content: str, label: str) -> None:
+    """Record an explicit LED-only override on the Desk OS hub after a successful upload (SM-1)."""
+    desk = req.app.get(DESK_KEY)
+    if desk is None:
+        return
+    try:
+        await desk.set_led_override(content, label, by=_detect_req_source(req))
+    except Exception:
+        log.exception("Failed to record LED override")
+
+
 async def handle_desk_admin_scene(req: web.Request) -> web.Response:
     body = await _desk_json(req)
     scene = body.get("scene")
+    until = body.get("until", "next")
     try:
-        await _desk(req).set_scene(None if scene in (None, "") else str(scene))
+        await _desk(req).set_scene(
+            None if scene in (None, "") else str(scene),
+            until=until,
+            by=_detect_req_source(req),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_resume(req: web.Request) -> web.Response:
+    await _desk(req).resume_auto(by=_detect_req_source(req))
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_led_override_clear(req: web.Request) -> web.Response:
+    await _desk(req).clear_led_override(restore_scene=True, by=_detect_req_source(req))
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_scene_create(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        created = await _desk(req).add_custom_scene(
+            body.get("label", ""),
+            body.get("color", "#3B82F6"),
+            body.get("ledGif"),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({**_desk(req).public(), "created": created})
+
+
+async def handle_desk_admin_scene_delete(req: web.Request) -> web.Response:
+    try:
+        await _desk(req).delete_custom_scene(req.match_info["id"])
+    except KeyError:
+        return web.json_response({"error": "No such scene"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
+async def handle_desk_admin_scene_led(req: web.Request) -> web.Response:
+    """Pick the GIF a scene shows on the LED panel; `ledGif: null` goes back to the built-in one."""
+    body = await _desk_json(req)
+    led_gif = body.get("ledGif") or None
+    if led_gif is not None:
+        path = _resolve_gif(str(led_gif))
+        if path is None:  # refuse it now rather than leave the panel unchanged at the next scene switch
+            return web.json_response({"error": f"GIF not found: {Path(str(led_gif)).name}"}, status=400)
+        led_gif = path.name
+    try:
+        await _desk(req).set_scene_led(req.match_info["id"], led_gif)
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     return web.json_response(_desk(req).public())
@@ -4844,6 +4974,11 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/join/{id}", handle_desk_admin_join)
     app.router.add_delete("/api/desk/admin/displays/{id}", handle_desk_admin_remove)
     app.router.add_post("/api/desk/admin/scene", handle_desk_admin_scene)
+    app.router.add_post("/api/desk/admin/scenes", handle_desk_admin_scene_create)
+    app.router.add_delete("/api/desk/admin/scenes/{id}", handle_desk_admin_scene_delete)
+    app.router.add_post("/api/desk/admin/scenes/{id}/led", handle_desk_admin_scene_led)
+    app.router.add_post("/api/desk/admin/resume", handle_desk_admin_resume)
+    app.router.add_post("/api/desk/admin/led/override/clear", handle_desk_admin_led_override_clear)
     app.router.add_post("/api/desk/admin/timer", handle_desk_admin_timer)
     app.router.add_post("/api/desk/admin/deck", handle_desk_admin_deck)
     app.router.add_post("/api/desk/admin/rules", handle_desk_admin_rules)

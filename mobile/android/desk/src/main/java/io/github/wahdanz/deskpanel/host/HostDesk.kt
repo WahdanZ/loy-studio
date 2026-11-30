@@ -793,7 +793,7 @@ class HostDesk(
             SceneDef("focus", "Focus", "focus", "#A855F7"),
             SceneDef("break", "Break", "break", "#F59E0B"),
             SceneDef("away", "Away", null, "#64748B"),
-            SceneDef("night", "Night", null, "#334155"),
+            SceneDef("night", "Night", null, "#6366F1"),
         )
         val SCENE_IDS: Set<String> = SCENES.map { it.id }.toSet()
         val MODE_TO_SCENE: Map<String, String> = mapOf(

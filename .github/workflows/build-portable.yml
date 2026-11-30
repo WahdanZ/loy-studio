@@ -7,6 +7,11 @@ on:
       - main
     tags:
       - "v*"
+  # PRs into main run the tests and the Android build; the portable builds and the release
+  # stay on tags (see the `if:` on those jobs), so a PR can never publish anything.
+  pull_request:
+    branches:
+      - main
 
 # Least privilege by default; only the release job may write.
 permissions:
@@ -35,9 +40,9 @@ jobs:
       - name: Run tests & checks
         run: |
           pytest -q tests/
-          node --check app/static/app.js
+          for f in app/static/*.js; do node --check "$f"; done
           node --check matter/bridge.mjs
-          python -m py_compile app/server.py app/smart_features.py app/security.py app/storage.py app/update_signing.py desktop_app.py build_portable.py tools/sign_release.py
+          python -m py_compile app/server.py app/desk_os.py app/desk_rules.py app/smart_features.py app/security.py app/storage.py app/update_signing.py desktop_app.py build_portable.py tools/sign_release.py
       - name: JS protocol port matches Python byte for byte
         run: |
           python tools/gen_js_fixtures.py --check

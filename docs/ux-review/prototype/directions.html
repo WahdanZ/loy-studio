@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LOY Studio — Three visual directions</title>
+<link rel="stylesheet" href="tokens.css" />
+<style>
+  body { margin: 0; background: #050608; font-family: var(--font-sans); color: #eef1f6; padding: 24px; }
+  h1 { font-size: 17px; margin: 0 0 4px; } .lead { color: #8b93a7; font-size: 13px; margin: 0 0 20px; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .dir h2 { font-size: 13px; margin: 0 0 8px; color: #b4bac8; font-weight: 600; }
+  .frame { border-radius: 10px; overflow: hidden; height: 520px; display: grid; grid-template-columns: 132px 1fr; font-size: 12px; }
+  .side { padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .side .it { padding: 6px 8px; border-radius: 6px; }
+  .mainp { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .lbl { font-size: 11px; } .scene { font-size: 26px; font-weight: 700; line-height: 30px; }
+  .strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .sb { padding: 8px; border-radius: 8px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  .sb i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { padding: 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .tile img { width: 72px; height: 72px; image-rendering: pixelated; border-radius: 4px; background: #000; align-self: center; }
+  .btn { align-self: flex-start; padding: 6px 12px; border-radius: 6px; font-weight: 600; }
+  /* A — Native macOS productivity */
+  .A .frame { background: #1e1e20; } .A .side { background: rgba(40,40,44,.85); backdrop-filter: blur(20px); border-right: 1px solid #000; }
+  .A .side .it.on { background: rgba(255,255,255,.1); } .A .side .it { color: #d0d0d4; } .A .lbl { color: #98989d; }
+  .A .sb { background: #2c2c2e; border-radius: 6px; font-weight: 500; } .A .sb.on { background: #0a84ff; color: #fff; }
+  .A .tile { background: #2c2c2e; border-radius: 6px; } .A .btn { background: #0a84ff; border-radius: 5px; font-weight: 500; } .A .scene { font-weight: 600; font-size: 22px; }
+  /* B — Premium smart desk control center (recommended) */
+  .B .frame { background: var(--n-0); } .B .side { background: #0e1116; border-right: 1px solid var(--border-subtle); }
+  .B .side .it.on { background: var(--bg-selected); } .B .side .it { color: var(--text-secondary); } .B .lbl { color: var(--text-tertiary); }
+  .B .sb { background: var(--n-1); border: 1px solid var(--border-subtle); color: #eef1f6; } .B .sb.on { background: var(--n-2); box-shadow: inset 0 -2px 0 var(--scene-coding), inset 0 0 0 1px var(--border-strong); }
+  .B .tile { background: var(--n-1); border: 1px solid var(--border-subtle); } .B .btn { background: var(--accent-fill); }
+  /* C — Creative pixel workspace */
+  .C .frame { background: #000; } .C .side { background: #07070a; border-right: 1px dashed #2a2a33; }
+  .C .side .it { color: #9aa0ad; font-family: var(--font-mono); text-transform: uppercase; font-size: 11px; letter-spacing: .06em; } .C .side .it.on { color: #4ade80; background: #0d1a10; }
+  .C .lbl { color: #4ade80; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+  .C .scene { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .06em; color: #93c5fd; text-shadow: 0 0 12px rgba(59,130,246,.35); }
+  .C .sb { background: #0b0b10; border: 1px solid #23232c; border-radius: 2px; font-family: var(--font-mono); text-transform: uppercase; font-size: 11px; } .C .sb.on { border-color: #3b82f6; color: #93c5fd; }
+  .C .tile { background: #0b0b10; border: 1px solid #23232c; border-radius: 2px; } .C .btn { background: #000; border: 1px solid #4ade80; color: #4ade80; border-radius: 2px; font-family: var(--font-mono); text-transform: uppercase; font-size: 11px; }
+  .notes { font-size: 12px; color: #8b93a7; margin-top: 8px; line-height: 17px; }
+</style>
+</head>
+<body>
+<h1>Three visual directions · same Home content</h1>
+<p class="lead">B is recommended for the whole app; C's pixel accents are allowed inside Studio and on always-on displays (Pixel look) only.</p>
+<div class="row3" id="dirs"></div>
+<script src="assets.js"></script>
+<script>
+const A = window.LOY_ASSETS;
+const dirs = [
+  ["A", "A · Native macOS productivity", "System grey materials, translucent sidebar, system blue, SF metrics. Most ‘at home’ on macOS; weakest on Windows, Android and /display; scene colours fight system blue."],
+  ["B", "B · Premium smart-desk control center (recommended)", "Neutral near-black surfaces, one accent, scene colour only as dots and stripes, dense lists + inspector. Works on every surface and keeps LED previews the most vivid element."],
+  ["C", "C · Creative pixel workspace", "Monospace uppercase, dashed rules, phosphor accents. Distinctive, on-brand for the panel; tiring for settings and long lists, lower legibility, harder accessibility."],
+];
+document.getElementById("dirs").innerHTML = dirs.map(([k, t, n]) => `
+  <div class="dir ${k}"><h2>${t}</h2>
+    <div class="frame">
+      <div class="side"><div class="it on">Home</div><div class="it">Screens</div><div class="it">Automations</div><div class="it">Library</div><div class="it">Studio</div><div class="it">Settings</div></div>
+      <div class="mainp">
+        <div><div class="lbl">Your desk is in</div><div class="scene">Coding</div><div class="lbl">Automatic · Xcode in front</div></div>
+        <div class="strip"><div class="sb on"><i style="background:#3b82f6"></i>Coding</div><div class="sb"><i style="background:#ef4444"></i>Meeting</div><div class="sb"><i style="background:#a855f7"></i>Focus</div></div>
+        <div class="tiles">
+          <div class="tile"><img src="${A['10_mode_coding']}" alt=""><b>Desk Panel</b><span class="lbl">Coding · from scene</span></div>
+          <div class="tile"><img src="${A['hw_synthwave_sun']}" alt=""><b>Synthwave Sun</b><span class="lbl">Library · clock</span></div>
+        </div>
+        <span class="btn">Start focus</span>
+      </div>
+    </div>
+    <p class="notes">${n}</p>
+  </div>`).join("");
+</script>
+</body>
+</html>

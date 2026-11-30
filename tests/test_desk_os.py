@@ -221,3 +221,130 @@ def test_desk_led_status_drops_oversized_data_uri(server_mod, monkeypatch):
 
     monkeypatch.setattr(S.state, "now_playing", {"title": "BRB", "preview_url": "/gifs/17_mode_away_brb.gif"})
     assert S.desk_led_status()["preview"] == "/gifs/17_mode_away_brb.gif"
+
+
+# --- review fixes: LED override restore and scene holds ---------------------------------------------
+
+def test_same_scene_or_resume_repaints_led_after_an_led_only_override(tmp_path):
+    """Clearing an override must also put the scene back on the panel, or the two disagree (UX-01)."""
+    async def body():
+        desk, led = make(tmp_path)
+        await desk.set_scene("coding")
+        assert led == [("coding", None)]
+
+        await desk.set_led_override("27_mode_ship_it.gif", "Ship It")
+        await desk.set_scene("coding")  # same scene again
+        assert desk.led_override is None
+        assert led[-1] == ("coding", None) and len(led) == 2
+
+        await desk.set_scene("coding")  # no override this time: nothing to repaint
+        assert len(led) == 2
+
+        await desk.set_led_override("27_mode_ship_it.gif", "Ship It")
+        await desk.resume_auto()  # no rule active, so the scene stays and the panel is repainted
+        assert desk.scene == "coding" and desk.led_override is None
+        assert led[-1] == ("coding", None) and len(led) == 3
+    asyncio.run(body())
+
+
+def _rules_on(desk):
+    desk.rules_settings["enabled"] = True
+    desk.rules_settings["rules"].update({"meeting": True, "away": True, "night": False, "coding": False})
+
+
+MEETING = {"macMeeting": {"title": "Standup", "endsIn": 30}, "minuteOfDay": 600}
+IDLE = {"idleSeconds": 3600, "minuteOfDay": 600}
+QUIET = {"minuteOfDay": 600}
+
+
+@pytest.mark.parametrize("until", ["keep", "hour", "tomorrow"])
+def test_a_held_scene_keeps_lower_rules_out_but_not_a_meeting(tmp_path, until):
+    now = [1_700_000_000.0]
+
+    async def body():
+        desk, _ = make(tmp_path, clock=lambda: now[0])
+        _rules_on(desk)
+        await desk.set_scene("focus", until=until)
+
+        await desk.evaluate(IDLE)  # away is a lower rule: held off
+        assert desk.scene == "focus" and desk.manual
+
+        await desk.evaluate({**IDLE, **MEETING})  # a meeting breaks through
+        assert desk.scene == "meeting" and not desk.manual
+
+        now[0] += 60
+        await desk.evaluate(IDLE)  # meeting over, hold not run out: back to the held scene, still held
+        assert desk.scene == "focus" and desk.manual
+        await desk.evaluate(IDLE)
+        assert desk.scene == "focus"
+    asyncio.run(body())
+
+
+def test_until_next_lets_the_next_rule_take_over(tmp_path):
+    async def body():
+        desk, _ = make(tmp_path)
+        _rules_on(desk)
+        await desk.set_scene("focus", until="next")
+        await desk.evaluate(IDLE)
+        assert desk.scene == "away" and not desk.manual
+    asyncio.run(body())
+
+
+def test_default_scene_pick_is_until_next(tmp_path):
+    """Phone taps and API calls without "until" keep the old behaviour: the next rule wins."""
+    async def body():
+        desk, _ = make(tmp_path)
+        _rules_on(desk)
+        await desk.set_scene("focus")
+        assert desk.manual_until_mode == "next"
+        await desk.evaluate(IDLE)
+        assert desk.scene == "away"
+    asyncio.run(body())
+
+
+def test_a_hold_that_ran_out_during_a_meeting_is_not_restored(tmp_path):
+    now = [1_700_000_000.0]
+
+    async def body():
+        desk, _ = make(tmp_path, clock=lambda: now[0])
+        _rules_on(desk)
+        await desk.set_scene("focus", until="hour")
+        await desk.evaluate(MEETING)
+        assert desk.scene == "meeting"
+        now[0] += 2 * 3600
+        await desk.evaluate(IDLE)
+        assert desk.scene == "away" and not desk.manual
+    asyncio.run(body())
+
+
+def test_custom_scene_phone_tap_color_validation_and_layout_cleanup(tmp_path):
+    async def body():
+        desk, _ = make(tmp_path)
+        req = desk.request_join("Pixel 4a", "android")
+        d = desk.answer_join(req["id"], True)
+        assert d is not None
+
+        # Invalid hex color falls back to #3B82F6 on add
+        bad = await desk.add_custom_scene("Writing", color="not-a-color")
+        assert bad["color"] == "#3B82F6"
+        good = await desk.add_custom_scene("Reading", color="#10b981")
+        assert good["color"] == "#10b981"
+
+        # Phone tap can select a custom scene
+        await desk.handle_tap(d, {"kind": "scene", "scene": good["id"]})
+        assert desk.scene == good["id"]
+
+        # Store a custom layout for the custom scene, then delete the scene -> layout is cleaned up
+        await desk.set_layout(d["id"], good["id"], [{"card": "clock", "w": 2, "h": 2}])
+        assert good["id"] in d.get("layouts", {})
+        await desk.delete_custom_scene(good["id"])
+        assert good["id"] not in d.get("layouts", {})
+        assert desk.scene is None
+
+        # Corrupt color in stored JSON falls back to #3B82F6 on reload
+        raw = json.loads(desk.store_path.read_text("utf-8"))
+        raw["customScenes"][0]["color"] = "#GGGGGG"
+        desk.store_path.write_text(json.dumps(raw), "utf-8")
+        reloaded, _ = make(tmp_path)
+        assert reloaded.custom_scenes[0]["color"] == "#3B82F6"
+    asyncio.run(body())

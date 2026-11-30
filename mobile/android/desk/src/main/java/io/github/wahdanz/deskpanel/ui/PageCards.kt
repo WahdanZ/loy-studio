@@ -124,7 +124,7 @@ fun PhoneMusicCard(s: DashState, a: DashActions) {
 
 /** null when the feed is fresh, else a short line on why there is no Mac data. */
 private fun macProblem(feed: MacFeed?, now: Long): String? = when {
-    feed == null -> "Waiting for the Mac. In LOY Studio on the Mac, add this phone under Displays."
+    feed == null -> "Waiting for the Mac. In LOY Studio on the Mac, allow this phone under Home or Screens."
     now - feed.receivedAt > 60_000 -> "The Mac is offline. Last seen ${(now - feed.receivedAt) / 60_000} min ago."
     else -> null
 }
@@ -253,7 +253,7 @@ fun SessionsCard(s: DashState) {
 @Composable
 fun DeckCard(s: DashState, a: DashActions) {
     if (s.deck.isEmpty()) {
-        Text("No buttons yet. Set them in LOY Studio on the Mac, under Displays.", color = Desk.muted, fontSize = if (s.inGrid) 13.sp else 15.sp)
+        Text("No buttons yet. Set them in LOY Studio on the Mac, under Screens.", color = Desk.muted, fontSize = if (s.inGrid) 13.sp else 15.sp)
         return
     }
     if (!s.hubListening) Text("The Mac is not connected.", color = Desk.dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))

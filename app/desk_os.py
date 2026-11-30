@@ -13,14 +13,17 @@ the app in front; Claude Code sessions that need you raise an alert.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import hashlib
 import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -48,9 +51,17 @@ SCENES: List[Dict[str, Any]] = [
     {"id": "focus", "label": "Focus", "mode": "focus", "color": "#A855F7"},
     {"id": "break", "label": "Break", "mode": "break", "color": "#F59E0B"},
     {"id": "away", "label": "Away", "mode": None, "color": "#64748B"},
-    {"id": "night", "label": "Night", "mode": None, "color": "#334155"},
+    {"id": "night", "label": "Night", "mode": None, "color": "#6366F1"},
 ]
 SCENE_IDS = [s["id"] for s in SCENES]
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _clean_color(color: Any) -> str:
+    col = str(color or "").strip()
+    return col if _HEX_COLOR_RE.match(col) else "#3B82F6"
+HOLD_MODES = ("keep", "hour", "tomorrow", "ts")  # manual "until" choices that hold the lower rules off
+BREAKTHROUGH_RULES = ("meeting", "call")  # rules that still win over a held scene or the focus timer
 MODE_TO_SCENE = {"coding": "coding", "on_air": "meeting", "focus": "focus", "break": "break"}
 
 # The page an offline phone jumps to when a scene starts (with the hub, the layout decides).
@@ -140,9 +151,16 @@ class DeskOS:
 
         self.displays: List[Dict[str, Any]] = []
         self.deck: List[Dict[str, str]] = [dict(b) for b in DEFAULT_DECK]
+        self.custom_scenes: List[Dict[str, Any]] = []
+        self.scene_led_map: Dict[str, str] = {}
         self.scene: Optional[str] = None
         self.scene_since: float = clock()
         self.manual = True
+        self.manual_until: Optional[int] = None
+        self.manual_until_mode: str = "next"
+        self._held_before: Optional[tuple] = None
+        self.led_override: Optional[Dict[str, Any]] = None
+        self.activity: deque = deque(maxlen=200)
         self.timer: Dict[str, Any] = {"phase": "idle", "endsAt": 0, "focusMin": 25, "breakMin": 5}
         self._before_timer: Optional[str] = None
         self.last_action = ""
@@ -168,7 +186,16 @@ class DeskOS:
             self.deck = clean_deck(data.get("deck", DEFAULT_DECK))
         except ValueError:
             pass
-        if data.get("scene") in SCENE_IDS:
+        if isinstance(data.get("customScenes"), list):
+            self.custom_scenes = [
+                {"id": str(s["id"]), "label": str(s["label"])[:24], "mode": None,
+                 "color": _clean_color(s.get("color")), "ledGif": s.get("ledGif") or None, "builtin": False}
+                for s in data["customScenes"]
+                if isinstance(s, dict) and s.get("id") and s.get("id") not in SCENE_IDS and s.get("label")
+            ][:12]
+        if isinstance(data.get("sceneLedMap"), dict):
+            self.scene_led_map = {str(k): str(v) for k, v in data["sceneLedMap"].items() if k and v}
+        if data.get("scene") in self.all_scene_ids():
             self.scene = data["scene"]
         if "rules" in data:
             self.rules_settings = clean_settings(data["rules"])
@@ -182,6 +209,8 @@ class DeskOS:
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.store_path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"displays": self.displays, "deck": self.deck, "scene": self.scene,
+                                   **({"customScenes": self.custom_scenes} if self.custom_scenes else {}),
+                                   **({"sceneLedMap": self.scene_led_map} if self.scene_led_map else {}),
                                    **({"rules": self.rules_settings} if self._rules_saved else {})}, indent=1), "utf-8")
         os.chmod(tmp, 0o600)
         tmp.replace(self.store_path)
@@ -244,6 +273,7 @@ class DeskOS:
             raise KeyError(jid)
         if not allow:
             j["status"] = "denied"
+            self.log_activity(f"Denied {j['name']}", "Join request denied", by="you")
             return None
         token = secrets.token_hex(32)
         d = {"id": uuid.uuid4().hex[:12], "name": j["name"], "kind": j["kind"], "role": "display",
@@ -257,6 +287,7 @@ class DeskOS:
         j["status"] = "allowed"
         j["token"] = token
         j["displayId"] = d["id"]
+        self.log_activity(f"{d['name']} joined", f"Allowed as {d['kind']}", by="you")
         return d
 
     def join_status(self, jid: str) -> Dict[str, Any]:
@@ -300,7 +331,9 @@ class DeskOS:
                 await old.close()
             except Exception:
                 pass
-        display["seen"] = int(self.clock())
+        now_s = self.clock()
+        display["seen"] = int(now_s)
+        display["lastSeen"] = int(now_s * 1000)
         await self._send(display["id"], self.state_msg(display))
         await self._send(display["id"], self.layout_msg(display))
         try:
@@ -313,6 +346,11 @@ class DeskOS:
     async def disconnect(self, display_id: str, ws: Any) -> None:
         if self.conns.get(display_id) is ws:
             del self.conns[display_id]
+            d = next((x for x in self.displays if x["id"] == display_id), None)
+            if d is not None:
+                now_s = self.clock()
+                d["seen"] = int(now_s)
+                d["lastSeen"] = int(now_s * 1000)
             await self.broadcast_state()
 
     async def _send(self, display_id: str, msg: Dict[str, Any]) -> None:
@@ -344,8 +382,76 @@ class DeskOS:
                              return_exceptions=True)
 
     # --- messages ------------------------------------------------------------------------------
+    def all_scenes(self) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for s in SCENES:
+            entry = {**s, "builtin": True}
+            if s["id"] in self.scene_led_map:
+                entry["ledGif"] = self.scene_led_map[s["id"]]
+            out.append(entry)
+        for s in self.custom_scenes:
+            entry = {**s, "builtin": False}
+            if s["id"] in self.scene_led_map:
+                entry["ledGif"] = self.scene_led_map[s["id"]]
+            out.append(entry)
+        return out
+
+    def all_scene_ids(self) -> List[str]:
+        return [s["id"] for s in self.all_scenes()]
+
     def scene_info(self, sid: Optional[str]) -> Optional[Dict[str, Any]]:
-        return next((dict(s) for s in SCENES if s["id"] == sid), None)
+        return next((dict(s) for s in self.all_scenes() if s["id"] == sid), None)
+
+    async def add_custom_scene(self, label: str, color: str = "#3B82F6", led_gif: Optional[str] = None) -> Dict[str, Any]:
+        clean_label = str(label or "").strip()[:24]
+        if not clean_label:
+            raise ValueError("Scene name is required")
+        if len(self.custom_scenes) >= 12:
+            raise ValueError("Maximum 12 custom scenes reached")
+        slug = "".join(ch if ch.isalnum() else "_" for ch in clean_label.lower()).strip("_")[:20] or "scene"
+        sid = slug
+        n = 2
+        existing = set(self.all_scene_ids())
+        while sid in existing:
+            sid = f"{slug}_{n}"
+            n += 1
+        col = _clean_color(color)
+        entry = {"id": sid, "label": clean_label, "mode": None, "color": col, "ledGif": str(led_gif) if led_gif else None, "builtin": False}
+        self.custom_scenes.append(entry)
+        if led_gif:
+            self.scene_led_map[sid] = str(led_gif)
+        self.log_activity(f"Scene created: {clean_label}", "Custom scene added", by="you", scene=sid)
+        self.save()
+        await self.broadcast_state()
+        return entry
+
+    async def delete_custom_scene(self, scene_id: str) -> None:
+        if scene_id in SCENE_IDS:
+            raise ValueError("Built-in scenes cannot be deleted")
+        before = len(self.custom_scenes)
+        self.custom_scenes = [s for s in self.custom_scenes if s["id"] != scene_id]
+        if len(self.custom_scenes) == before:
+            raise KeyError(scene_id)
+        self.scene_led_map.pop(scene_id, None)
+        for d in self.displays:
+            if isinstance(d.get("layouts"), dict):
+                d["layouts"].pop(scene_id, None)
+        if self.scene == scene_id:
+            self.scene = None
+        self.log_activity(f"Scene deleted: {scene_id}", "Custom scene removed", by="you")
+        self.save()
+        await self.broadcast_state()
+
+    async def set_scene_led(self, scene_id: str, led_gif: Optional[str]) -> None:
+        if scene_id not in self.all_scene_ids():
+            raise ValueError("Unknown scene")
+        if led_gif:
+            self.scene_led_map[scene_id] = str(led_gif)
+            self.log_activity(f"Scene LED updated", f"{scene_id} → {led_gif}", by="you", scene=scene_id)
+        else:
+            self.scene_led_map.pop(scene_id, None)
+        self.save()
+        await self.broadcast_state()
 
     def role_of(self, display: Optional[Dict[str, Any]]) -> str:
         if display is None:
@@ -367,8 +473,10 @@ class DeskOS:
             "scene": self.scene,
             "mode": (self.scene_info(self.scene) or {}).get("mode"),
             "manual": self.manual,
+            "manualUntil": self.manual_until,
+            "manualUntilMode": self.manual_until_mode,
             "since": int(self.scene_since * 1000),
-            "scenes": [{k: s[k] for k in ("id", "label", "mode", "color")} for s in SCENES],
+            "scenes": [{k: s.get(k) for k in ("id", "label", "mode", "color", "builtin", "ledGif")} for s in self.all_scenes()],
             "timer": {k: self.timer[k] for k in ("phase", "endsAt", "focusMin", "breakMin")},
             "auto": {"rule": self.rule_now, "reason": self.reason} if (self.rule_now and not self.manual) else None,
             "meeting": self.meeting,
@@ -381,11 +489,16 @@ class DeskOS:
         }
         if display is not None:
             msg["you"] = {"id": display["id"], "name": display["name"], "role": self.role_of(display)}
+        led_obj: Dict[str, Any] = {}
         if self.led_status_fn is not None:
             try:
-                msg["led"] = self.led_status_fn()
+                led_res = self.led_status_fn()
+                if isinstance(led_res, dict):
+                    led_obj = dict(led_res)
             except Exception:
                 pass
+        led_obj["override"] = dict(self.led_override) if self.led_override else None
+        msg["led"] = led_obj
         if self.weather_fn is not None:
             try:
                 wx = self.weather_fn()
@@ -408,7 +521,7 @@ class DeskOS:
 
     async def set_layout(self, display_id: str, scene: str, items: Any) -> None:
         """Save a layout from the editor (items=None goes back to the built-in one) and show it now."""
-        if scene not in SCENE_IDS:
+        if scene not in self.all_scene_ids():
             raise ValueError("Unknown scene")
         d = next((x for x in self.displays if x["id"] == display_id), None)
         if d is None:
@@ -431,8 +544,9 @@ class DeskOS:
             "displayList": [
                 {"id": d["id"], "name": d["name"], "kind": d["kind"], "role": self.role_of(d),
                  "online": d["id"] in self.conns, "seen": d.get("seen"),
+                 "lastSeen": d.get("lastSeen") or (d.get("seen") * 1000 if d.get("seen") else None),
                  "alerts": self.gets_alerts(d),
-                 "layouts": {sid: self.items_for(d, sid) for sid in SCENE_IDS},
+                 "layouts": {sid: self.items_for(d, sid) for sid in self.all_scene_ids()},
                  "custom": sorted((d.get("layouts") or {}).keys())}
                 for d in self.displays
             ],
@@ -446,6 +560,7 @@ class DeskOS:
             "ruleNow": self.rule_now,
             "reason": self.reason,
             "lastAction": self.last_action,
+            "activity": list(self.activity),
         }
 
     def admin_state_msg(self) -> Dict[str, Any]:
@@ -456,16 +571,120 @@ class DeskOS:
         pub["deck"] = [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]
         return {"type": "admin_state", **pub}
 
+    # --- activity & LED overrides (SM-1..SM-3) -------------------------------------------------
+    def log_activity(self, what: str, why: str = "", *, by: str = "system", scene: Optional[str] = None) -> None:
+        now_s = self.clock()
+        self.activity.appendleft({
+            "t": time.strftime("%H:%M", time.localtime(now_s)),
+            "ts": int(now_s * 1000),
+            "what": str(what),
+            "why": str(why),
+            "by": str(by),
+            "scene": scene,
+        })
+
+    async def set_led_override(self, content: str, label: str, *, by: str = "you", until: str = "scene") -> None:
+        self.led_override = {
+            "content": str(content),
+            "label": str(label),
+            "until": str(until),
+            "by": str(by),
+            "ts": int(self.clock() * 1000),
+        }
+        self.log_activity(f"LED: {label}", f"By {by} · Desk Panel only · until scene changes", by=by)
+        await self.broadcast_state()
+
+    async def clear_led_override(self, *, restore_scene: bool = False, by: str = "you") -> None:
+        had = self.led_override is not None
+        self.led_override = None
+        if had:
+            self.log_activity("LED override cleared", f"By {by} · back to scene", by=by, scene=self.scene)
+        if restore_scene and self.scene is not None and self.led:
+            try:
+                await self.led(self.scene, None)
+            except Exception:
+                log.exception("LED restore after override clear failed")
+        await self.broadcast_state()
+
+    def _resolve_until(self, until: Any) -> tuple[Optional[int], str]:
+        if until == "keep":
+            return None, "keep"
+        if until is None or until == "" or until == "next":
+            return None, "next"
+        now_s = self.clock()
+        if until == "hour":
+            return int((now_s + 3600) * 1000), "hour"
+        if until == "tomorrow":
+            t = dt.datetime.fromtimestamp(now_s)
+            nxt = (t + dt.timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+            return int(nxt.timestamp() * 1000), "tomorrow"
+        if isinstance(until, (int, float)) and not isinstance(until, bool) and until > 0:
+            return int(until), "ts"
+        return None, "next"
+
+    async def resume_auto(self, *, by: str = "you") -> None:
+        had_override = self.led_override is not None
+        scene_before = self.scene
+        self.manual = False
+        self.manual_until = None
+        self.manual_until_mode = "next"
+        self.led_override = None
+        self.rule_now = None
+        self.log_activity("Automatic resumed", f"By {by} · rules back in control", by=by)
+        await self.evaluate()
+        if had_override and self.scene == scene_before:
+            # No rule changed the scene, so nothing repainted the panel: put the scene back on it.
+            await self._show_scene_on_led(self.scene)
+        await self.broadcast_state()
+
+    async def _show_scene_on_led(self, scene: Optional[str]) -> None:
+        if scene is None or not self.led:
+            return
+        try:
+            await self.led(scene, None)
+        except Exception:
+            log.exception("LED restore failed")
+            self.log_activity("LED update failed", "Could not restore the scene on the LED panel", by="system", scene=scene)
+
     # --- desk state ----------------------------------------------------------------------------
-    async def set_scene(self, scene: Optional[str], *, manual: bool = True, from_timer: bool = False) -> None:
-        if scene is not None and scene not in SCENE_IDS:
+    async def set_scene(
+        self,
+        scene: Optional[str],
+        *,
+        manual: bool = True,
+        from_timer: bool = False,
+        until: Any = "next",
+        by: str = "you",
+    ) -> None:
+        if scene is not None and scene not in self.all_scene_ids():
             raise ValueError("Unknown scene")
         if manual and not from_timer and self.timer["phase"] != "idle":
             self._cancel_timer()  # a scene picked by hand ends the focus timer
         prev = self.scene
         self.scene = scene
         self.manual = manual
+        if manual and not from_timer:
+            self.manual_until, self.manual_until_mode = self._resolve_until(until)
+        else:
+            self.manual_until, self.manual_until_mode = None, "next"
+        had_override = self.led_override is not None
+        self.led_override = None
         self.scene_since = self.clock()
+        sc_label = (self.scene_info(scene) or {}).get("label") if scene else "No scene"
+        if from_timer:
+            why = f"Focus timer · {self.timer['focusMin']}m" if scene == "focus" else "Focus timer"
+            self.log_activity(sc_label or "Scene cleared", why, by="timer", scene=scene)
+        elif not manual:
+            self.log_activity(sc_label or "Scene cleared", self.reason or "Automatic rule", by="rule", scene=scene)
+        else:
+            until_desc = {
+                "next": "until next automatic change",
+                "hour": "for 1 hour",
+                "tomorrow": "until tomorrow morning",
+                "ts": "until scheduled time",
+                "keep": "until changed",
+            }.get(self.manual_until_mode, "until changed")
+            self.log_activity(sc_label or "Scene cleared", f"By {by} · all screens · {until_desc}", by=by, scene=scene)
         self.save()
         await self.broadcast_state()
         if prev != scene:
@@ -475,6 +694,10 @@ class DeskOS:
                     await self.led(scene, prev)
                 except Exception:
                     log.exception("LED scene change failed")
+                    self.log_activity("LED update failed", f"Could not show {sc_label} on LED panel", by="system", scene=scene)
+        elif had_override:
+            # Same scene again, but the panel was showing LED-only content: repaint the scene on it.
+            await self._show_scene_on_led(scene)
 
     async def start_timer(self, focus_min: Optional[int] = None, break_min: Optional[int] = None) -> None:
         self._cancel_timer()
@@ -642,6 +865,42 @@ class DeskOS:
                 asyncio.create_task(self._flash(a))
 
         timer_on = self.timer["phase"] != "idle"
+        # A manual scene with a hold ("for 1 hour", "until tomorrow", "until I change it") keeps the lower
+        # rules out until it ends. Meeting and call still break through, as they do for the focus timer,
+        # and the held scene comes back after them if the hold has not run out.
+        held = self.manual and self.manual_until_mode in HOLD_MODES
+        if held and self.manual_until is not None and now_ms >= self.manual_until:
+            self.manual = False
+            self.manual_until = None
+            self.manual_until_mode = "next"
+            self.log_activity("Manual scene expired", "Reverting to automatic rules", by="system")
+            if top and not timer_on:
+                self.rule_now = rid
+                self.reason = top[1]
+                await self.set_scene(top[0]["scene"], manual=False)
+                await self.broadcast_state()
+                return
+            self.rule_now = None
+            await self.broadcast_state()
+            return
+        if held and rid not in BREAKTHROUGH_RULES:
+            if top:
+                self.reason = top[1]
+            if (self.reason, self.meeting, self.alerts, self.agenda) != before:
+                await self.broadcast_state()
+            return
+        if held and rid != self.rule_now:
+            self._held_before = (self.scene, self.manual_until_mode, self.manual_until)
+        if self._held_before is not None and rid not in BREAKTHROUGH_RULES and rid != self.rule_now:
+            scene, mode, until = self._held_before
+            self._held_before = None
+            if until is None or now_ms < until:
+                self.rule_now = rid
+                self.reason = top[1] if top else None
+                self.before_rule = None
+                await self.set_scene(scene, manual=True, until=until if until is not None else mode, by="hold")
+                await self.broadcast_state()
+                return
         if timer_on and rid not in ("meeting", "call"):
             pass  # the focus timer outranks the lower rules; their start is seen after the timer
         elif rid != self.rule_now:
@@ -682,7 +941,7 @@ class DeskOS:
         who = display.get("name", "Display")
         if kind == "scene":
             sid = msg.get("scene")
-            if sid is None or sid in SCENE_IDS:
+            if sid is None or sid in self.all_scene_ids():
                 await self.set_scene(sid)
         elif kind == "mode":  # mode buttons on a phone map to scenes
             mode = msg.get("mode")

@@ -94,7 +94,7 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                     DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
                 }
                 is io.github.wahdanz.deskpanel.hub.HubClient.Link.Joining -> {
-                    Text("In LOY Studio on the Mac, open Device and tap Allow. Check the code:", color = Desk.muted)
+                    Text("In LOY Studio on the Mac, open Home or Screens and tap Allow. Check the code:", color = Desk.muted)
                     Text("${l.code.take(3)} ${l.code.drop(3)}", color = Desk.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     DeskButton("Cancel", small = true, onClick = { ctl.hubClient.cancelJoin() })
                 }

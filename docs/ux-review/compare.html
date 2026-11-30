@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LOY Studio — Before / After</title>
+<link rel="stylesheet" href="prototype/tokens.css" />
+<style>
+  body { margin: 0; background: var(--bg-app); color: var(--text-primary); font: 13px/18px var(--font-sans); }
+  header { position: sticky; top: 0; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-subtle); padding: 12px 24px; display: flex; gap: 16px; align-items: center; z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; } header a { color: var(--text-link); }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav button { background: none; border: 1px solid var(--border-subtle); color: var(--text-secondary); border-radius: 6px; height: 26px; padding: 0 10px; cursor: pointer; }
+  nav button[aria-pressed="true"] { background: var(--bg-selected); color: var(--text-primary); border-color: var(--border-strong); }
+  main { padding: 24px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .pair figure { margin: 0; } .pair img { width: 100%; border-radius: 8px; border: 1px solid var(--border-default); display: block; }
+  figcaption { color: var(--text-secondary); margin: 0 0 8px; font-weight: 600; }
+  .notes { margin: 16px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; color: var(--text-secondary); }
+  .notes ul { margin: 0; padding-left: 18px; line-height: 20px; }
+  .tag { font-size: 11px; color: var(--text-tertiary); font-weight: 400; margin-left: 6px; }
+  @media (max-width: 900px) { .pair, .notes { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>LOY Studio · Before / After</h1><nav id="nav"></nav><span style="margin-left:auto" class="tag"><a href="README.md">Index</a> · <a href="prototype/index.html">Prototype</a></span></header>
+<main id="main"></main>
+<script>
+const C = "screenshots/current/", P = "screenshots/proposed/";
+const pairs = [
+  { k: "Home", b: C + "d1440_wsHome.png", a: P + "d1440_home.png",
+    before: ["LED-only: no scenes, no other screens, no automation state (UX-07)", "Shows ‘Now: Coding’ while the desk is in Night (UX-01)", "Two power controls, 5 mixed utility buttons", "One action logged twice in Recently Sent (UX-28)"],
+    after: ["Scene, source (Automatic/Manual/Focus) and reason up top", "Scene strip with an ‘until’ menu, plus Resume automatic", "Every screen live, with override chip and LED power/brightness", "Pinned content, Focus, Up next, Activity"] },
+  { k: "Screens", b: C + "d1440_wsDesk.png", a: P + "d1440_screen_led.png",
+    before: ["13 toggle chips per phone; layout edited in two places (UX-10)", "‘Coding’ appears 4× with different meanings", "Hidden client-only ‘Displays linked’ mode (UX-12)", "Device settings in a separate workspace (UX-17)"],
+    after: ["List → detail; controls filtered by capability", "LED: power, brightness, what's showing (scene vs override)", "Content per scene; Troubleshoot with a real destructive dialog", "Advanced collapsed (rotation, mirror, panel schedule)"] },
+  { k: "Phone screen", b: C + "d1440_wsDesk.png", a: P + "d1440_screen_phone.png",
+    before: ["Offline shows only the word ‘Offline’ (UX-24)", "Remote via checkbox + native confirm()", "Remove inline next to layout chips"],
+    after: ["Layout thumbnails for all six scenes → Layout Builder", "Alerts, role (with rights listed), remove, all separated", "Offline: last seen, ‘edits apply on reconnect’, checklist"] },
+  { k: "Layout Builder", b: C + "d1440_wsDesk_layouts.png", a: P + "d1440_builder_dirty.png",
+    before: ["Every ◀ ▶ ↔ ↕ click saves live to the phone (UX-11)", "No undo, cancel or preview of fit", "20px glyph buttons labelled by tooltip only"],
+    after: ["Device-shaped frame, drag to move, handle to resize", "Draft with ● Unsaved, Undo/Redo, Cancel/Save", "Catalog filtered to the device; overflow warning; keyboard parity"] },
+  { k: "Automations", b: C + "d1440_wsSchedule.png", a: P + "d1440_automations.png",
+    before: ["Hidden workspace; 2,800px of rule cards (UX-32)", "Third automation engine alongside Rules and Mac Context (UX-02)", "Primary button for a feature that's disabled server-side (UX-04)"],
+    after: ["One prioritized list: When → Then → Until", "Today timeline with now-line; inline conflict notes", "Last ran per rule; Pause ▾ with duration; Activity tab"] },
+  { k: "Rules (old)", b: C + "d1440_wsDesk_rules.png", a: P + "d1440_automations_edit.png",
+    before: ["Night badge 1.79:1 contrast (UX-05)", "Night 22:00–07:00 here vs 22:30–08:00 in Schedule", "Away 10 min here vs BRB 5 min in Auto Routines"],
+    after: ["Inspector editor with trigger, condition, action, target, until", "‘Going back restores the scene from before…’ explained inline", "One threshold per signal"] },
+  { k: "Library", b: C + "d1440_wsExplore.png", a: P + "d1440_library_clock.png",
+    before: ["15 identical Send buttons + detached settings (UX-30)", "‘TLV 0x33’, ‘MCU’ in primary UI (UX-19)", "Arrow/Esc keys send game commands on this screen (UX-03)"],
+    after: ["Select → inspector: preview, colors, layer", "‘Show on’ = override until the scene changes; ‘Use in scene’ = permanent", "Pin to Home"] },
+  { k: "Studio", b: C + "d1440_wsCreate.png", a: P + "d1440_studio.png",
+    before: ["Text tool buttons, two palettes, two send buttons (UX-31)", "Six pill tabs mixing modes and tools"],
+    after: ["Tool rail with shortcuts, canvas, inspector", "Modes: Draw, Animate, Import, Text & QR, Generate", "One ‘Show on Desk Panel’"] },
+  { k: "Settings", b: C + "d1440_wsDevice.png", a: P + "d1440_settings.png",
+    before: ["BLE, panel, repair, LAN, updates and diagnostics mixed in ‘Device & Phone QR’"],
+    after: ["General, Phone & Wi-Fi access, Integrations, Updates, Advanced", "Panel-specific items moved to Screens › Desk Panel"] },
+  { k: "Mobile", b: C + "m_portrait_wsDesk.png", a: P + "m_portrait_home.png",
+    before: ["Create as centre FAB; Device and Displays share an icon (UX-14)", "Desktop cards squeezed to phone width"],
+    after: ["Tab bar: Home, Screens, Auto, Library, Settings", "Scene strip 3×2, 44px targets, screens 2-up"] },
+  { k: "States", b: C + "d1440_wsHome.png", a: P + "d1440_state_hostdown.png",
+    before: ["Host down: thin red banner, controls stay clickable and fail (UX-26)"],
+    after: ["Last-known snapshot dimmed, checklist, retry countdown", "Also: first run (?state=firstrun), LED disconnected (?state=leddown)"] },
+];
+const nav = document.getElementById("nav"), main = document.getElementById("main");
+function show(i) {
+  const p = pairs[i];
+  [...nav.children].forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+  main.innerHTML = `<div class="pair"><figure><figcaption>Before <span class="tag">v4.4.11 · ${p.b.split("/").pop()}</span></figcaption><img src="${p.b}" alt="Current ${p.k}"></figure>
+    <figure><figcaption>After <span class="tag">prototype · ${p.a.split("/").pop()}</span></figcaption><img src="${p.a}" alt="Proposed ${p.k}"></figure></div>
+    <div class="notes"><ul>${p.before.map((x) => `<li>${x}</li>`).join("")}</ul><ul>${p.after.map((x) => `<li>${x}</li>`).join("")}</ul></div>`;
+  history.replaceState(null, "", `#${i}`);
+}
+pairs.forEach((p, i) => { const b = document.createElement("button"); b.textContent = p.k; b.onclick = () => show(i); nav.append(b); });
+show(+(location.hash.slice(1)) || 0);
+</script>
+</body>
+</html>

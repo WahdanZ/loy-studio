@@ -113,25 +113,278 @@
     $("homeRecent").innerHTML = recentSent.map((s) => `<div style="padding:4px 0;border-bottom:1px solid var(--border);">${esc(s)}</div>`).join("");
   }
 
-  // ---------------- Navigation ----------------
-  const wsTitles = { wsHome: "Now Playing", wsDesk: "Displays", wsCreate: "Create Studio", wsExplore: "Gallery", wsLive: "Auto Routines", wsSchedule: "24h Schedule", wsDevice: "Device & Phone QR" };
-  function switchWorkspace(wsId) {
-    if (wsId === "wsLibrary") {
-      wsId = "wsExplore";
-      document.querySelector('[data-exp="expLibrary"]')?.click();
+  // ---------------- Navigation & Hash Router (P2-02) ----------------
+  const LEGACY_WS_TO_ROUTE = {
+    wsHome: "home",
+    wsDesk: "screens",
+    wsExplore: "library",
+    wsLibrary: "library/saved",
+    wsCreate: "studio",
+    wsLive: "automations",
+    wsSchedule: "automations/schedule",
+    wsDevice: "settings",
+  };
+  const ROUTE_META = {
+    home: { ws: "wsHome", title: "Home" },
+    screens: { ws: "wsDesk", title: "Screens" },
+    automations: { ws: "wsLive", title: "Automations" },
+    library: { ws: "wsExplore", title: "Library" },
+    studio: { ws: "wsCreate", title: "Studio" },
+    settings: { ws: "wsDevice", title: "Settings" },
+  };
+  let currentRoute = "home";
+
+  function parseRoute(raw) {
+    const clean = String(raw || "").replace(/^#\/?/, "").trim();
+    if (!clean) return { base: "home", sub: "" };
+    if (LEGACY_WS_TO_ROUTE[clean]) return parseRoute(LEGACY_WS_TO_ROUTE[clean]);
+    const [baseRaw, ...rest] = clean.split("/");
+    const base = ROUTE_META[baseRaw] ? baseRaw : "home";
+    return { base, sub: rest.join("/") };
+  }
+
+  function activateSubPane(selector, attr, targetId) {
+    const btn = document.querySelector(`${selector}[${attr}="${targetId}"]`);
+    if (btn) btn.click();
+  }
+
+  async function navigate(routeInput, { pushHash = true } = {}) {
+    const { base, sub } = parseRoute(routeInput);
+    if (window.LOYBuilder && window.LOYBuilder.isOpen() && base !== "screens") {
+      const ok = await window.LOYBuilder.requestClose(false);
+      if (!ok) return;
     }
+    const fullRoute = sub ? `${base}/${sub}` : base;
+    currentRoute = fullRoute;
+    const meta = ROUTE_META[base] || ROUTE_META.home;
+    const wsId = meta.ws;
+
+    if (window.LOYUI) window.LOYUI.closeInspector();
     document.querySelectorAll(".workspace").forEach((el) => el.classList.toggle("active", el.id === wsId));
-    document.querySelectorAll("[data-ws]").forEach((el) => el.classList.toggle("active", el.dataset.ws === wsId));
-    $("wsTitle").textContent = wsTitles[wsId] || "LOY Studio";
-    if (wsId === "wsExplore") { loadExploreGifs(); loadLibrary(); }
-    if (wsId === "wsLive") refreshSystemStats();
-    if (wsId === "wsSchedule") loadWorkSchedule();
-    if (wsId === "wsDevice") { refreshDiagnostics(); loadPhoneConnect(); }
-    if (wsId === "wsHome") { renderHomePreview(); loadLibrary(); }
+    document.querySelectorAll("[data-route]").forEach((el) => {
+      const isCurrent = el.dataset.route === base;
+      el.classList.toggle("active", isCurrent);
+      if (isCurrent) el.setAttribute("aria-current", "page");
+      else el.removeAttribute("aria-current");
+    });
+
+    $("wsTitle").textContent = meta.title;
+
+    if (base === "screens") {
+      if (sub && window.LOYScreens) window.LOYScreens.selectScreen(sub);
+      window.LOYDesk?.refresh();
+    } else if (base === "library") {
+      if (sub === "clocks") activateSubPane(".seg-btn", "data-exp", "expClocks");
+      else if (sub === "gifs") activateSubPane(".seg-btn", "data-exp", "expGifs");
+      else if (sub === "saved") activateSubPane(".seg-btn", "data-exp", "expLibrary");
+      loadExploreGifs();
+      loadLibrary();
+    } else if (base === "automations") {
+      if (sub === "tools") activateSubPane(".seg-btn", "data-live", "liveTools");
+      else if (sub === "activity") activateSubPane(".seg-btn", "data-live", "liveActivity");
+      else activateSubPane(".seg-btn", "data-live", "liveRoutines");
+      loadWorkSchedule();
+      refreshSystemStats();
+      window.LOYDesk?.refresh();
+      if (sub === "schedule") {
+        setTimeout(() => window.LOYAutomations?.openSection("schedule_24h"), 60);
+      }
+    } else if (base === "settings") {
+      refreshDiagnostics();
+      loadPhoneConnect();
+    } else if (base === "home") {
+      renderHomePreview();
+      loadLibrary();
+      window.LOYDesk?.refresh();
+    }
+
+    if (pushHash) {
+      const targetHash = `#${fullRoute}`;
+      if (window.location.hash !== targetHash) {
+        try { window.history.pushState(null, "", targetHash); } catch (_) { window.location.hash = targetHash; }
+      }
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  document.querySelectorAll("[data-ws]").forEach((b) => (b.onclick = () => switchWorkspace(b.dataset.ws)));
+
+  function switchWorkspace(wsId) {
+    navigate(LEGACY_WS_TO_ROUTE[wsId] || wsId || "home");
+  }
+  window.LOYRouter = { go: navigate, current: () => currentRoute };
+
+  document.querySelectorAll("[data-route]").forEach((b) => (b.onclick = () => navigate(b.dataset.route)));
+  document.querySelectorAll("[data-ws]").forEach((b) => {
+    if (!b.dataset.route) b.onclick = () => switchWorkspace(b.dataset.ws);
+  });
   document.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => switchWorkspace(b.dataset.jump)));
+  window.addEventListener("hashchange", () => navigate(window.location.hash, { pushHash: false }));
+  if (window.location.hash) queueMicrotask(() => navigate(window.location.hash, { pushHash: false }));
+
+  // ---------------- "What moved" Sheet (P2-03) ----------------
+  const WHATS_MOVED_KEY = "loy_ux_whats_moved_v5";
+  function openWhatsMovedSheet() {
+    if (!window.LOYUI) return;
+    const { h } = window.LOYUI;
+    const markSeen = () => {
+      try { localStorage.setItem(WHATS_MOVED_KEY, "1"); } catch (_) { /* ignore */ }
+    };
+    const rows = [
+      ["Now Playing", "Home"],
+      ["Displays", "Screens"],
+      ["Auto Routines & 24h Schedule", "Automations"],
+      ["Gallery & My Library", "Library"],
+      ["Create Studio", "Studio"],
+      ["Device & Phone QR", "Settings"],
+    ];
+    let close = null;
+    const content = h("div", {},
+      h("p", { class: "ui-dialog-body" }, "LOY Studio's navigation is now organized around your desk and your creative tools. Every feature is still here:"),
+      h("ul", { class: "ui-moved-list" },
+        ...rows.map(([from, to]) => h("li", {},
+          h("span", { class: "muted" }, from),
+          h("span", { "aria-hidden": "true" }, "→"),
+          h("strong", {}, to),
+        )),
+      ),
+      h("div", { class: "ui-dialog-actions" },
+        h("button", { type: "button", class: "btn primary", onclick: () => { markSeen(); if (close) close(); } }, "Got it"),
+      ),
+    );
+    close = window.LOYUI.sheet({ title: "What moved in LOY Studio", content, onClose: markSeen });
+  }
+  try {
+    if (localStorage.getItem(WHATS_MOVED_KEY) !== "1") {
+      setTimeout(openWhatsMovedSheet, 350);
+    }
+  } catch (_) { /* restricted storage */ }
+
+  // ---------------- Theme (Dark / Light) ----------------
+  function syncThemeButtons(t) {
+    if ($("btnThemeDark")) $("btnThemeDark").setAttribute("aria-selected", t === "dark" ? "true" : "false");
+    if ($("btnThemeLight")) $("btnThemeLight").setAttribute("aria-selected", t === "light" ? "true" : "false");
+  }
+  function applyTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    syncThemeButtons(t);
+    try { localStorage.setItem("loy_theme", t); } catch (_) { /* ignore */ }
+  }
+  function toggleTheme() {
+    applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    toast(`Appearance: ${document.documentElement.dataset.theme === "light" ? "Light" : "Dark"}`);
+  }
+  if ($("btnThemeDark")) $("btnThemeDark").onclick = () => applyTheme("dark");
+  if ($("btnThemeLight")) $("btnThemeLight").onclick = () => applyTheme("light");
+  try {
+    const savedTheme = localStorage.getItem("loy_theme");
+    applyTheme(savedTheme === "light" ? "light" : "dark");
+  } catch (_) { syncThemeButtons("dark"); }
+
+  // ---------------- Command Palette ⌘K (P2-04) ----------------
+  function openPalette() {
+    if (!window.LOYUI) return;
+    const { h } = window.LOYUI;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const commands = [
+      { label: "Go to Home", cat: "Navigate", fn: () => navigate("home") },
+      { label: "Go to Screens", cat: "Navigate", fn: () => navigate("screens") },
+      { label: "Go to Automations", cat: "Navigate", fn: () => navigate("automations") },
+      { label: "Go to 24h Schedule", cat: "Navigate", fn: () => navigate("automations/schedule") },
+      { label: "Go to Library", cat: "Navigate", fn: () => navigate("library") },
+      { label: "Go to Studio", cat: "Navigate", fn: () => navigate("studio") },
+      { label: "Go to Settings", cat: "Navigate", fn: () => navigate("settings") },
+      ...["coding", "meeting", "focus", "break", "away", "night"].map((id) => ({
+        label: `Switch scene: ${id[0].toUpperCase() + id.slice(1)}`,
+        cat: "Scene",
+        fn: () => api("/api/desk/admin/scene", { method: "POST", body: JSON.stringify({ scene: id }) })
+          .then(() => toast(`Scene: ${id[0].toUpperCase() + id.slice(1)}`))
+          .catch((e) => toast(e.message)),
+      })),
+      {
+        label: "Start Focus Timer (25m)",
+        cat: "Focus",
+        fn: () => api("/api/desk/admin/timer", { method: "POST", body: JSON.stringify({ action: "start", focusMin: 25 }) })
+          .then(() => toast("Focus started (25m) on all screens"))
+          .catch((e) => toast(e.message)),
+      },
+      {
+        label: "Stop Focus Timer",
+        cat: "Focus",
+        fn: () => api("/api/desk/admin/timer", { method: "POST", body: JSON.stringify({ action: "stop" }) })
+          .then(() => toast("Focus timer stopped"))
+          .catch((e) => toast(e.message)),
+      },
+      { label: "Connect Simulator Display", cat: "Device", fn: () => $("btnQuickMock")?.click() },
+      { label: "Toggle Light / Dark appearance", cat: "Appearance", fn: () => toggleTheme() },
+      { label: "Show What Moved guide", cat: "Help", fn: () => openWhatsMovedSheet() },
+    ];
+
+    let query = "";
+    let sel = 0;
+    const listEl = h("ul", { role: "listbox", "aria-label": "Commands" });
+    const inputEl = h("input", { type: "text", placeholder: "Type a command, scene, or workspace…", "aria-label": "Search commands" });
+
+    let back = null;
+    const cleanup = () => document.removeEventListener("keydown", onKey, true);
+    const close = () => {
+      window.LOYUI.closeOverlay();
+      if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) trigger.focus();
+    };
+
+    const filtered = () => {
+      const q = query.trim().toLowerCase();
+      return q ? commands.filter((c) => c.label.toLowerCase().includes(q) || c.cat.toLowerCase().includes(q)) : commands;
+    };
+
+    const renderList = () => {
+      const items = filtered();
+      if (sel >= items.length) sel = Math.max(0, items.length - 1);
+      listEl.replaceChildren(...items.map((item, idx) => h("li", {},
+        h("button", {
+          type: "button",
+          role: "option",
+          "aria-selected": idx === sel ? "true" : "false",
+          onclick: () => { close(); item.fn(); },
+        }, h("span", {}, item.label), h("span", { class: "pal-cat" }, item.cat)),
+      )));
+    };
+
+    const onKey = (e) => {
+      const items = filtered();
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); sel = (sel + 1) % items.length; renderList(); }
+      else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); sel = (sel - 1 + items.length) % items.length; renderList(); }
+      else if (e.key === "Enter" && items[sel]) { e.preventDefault(); const fn = items[sel].fn; close(); fn(); }
+    };
+
+    inputEl.addEventListener("input", () => { query = inputEl.value; sel = 0; renderList(); });
+    document.addEventListener("keydown", onKey, true);
+
+    const closeBtn = h("button", { type: "button", class: "btn sm ghost", "aria-label": "Close search", style: "margin-right:8px;", onclick: close }, window.LOYUI.icon("i-x", "sm"));
+    const headerRow = h("div", { style: "display:flex;align-items:center;border-bottom:1px solid var(--border-subtle);" }, inputEl, closeBtn);
+    inputEl.style.borderBottom = "0";
+    back = h("div", { class: "ui-palette-back", onclick: (e) => { if (e.target === back) close(); } },
+      h("div", { class: "ui-palette", role: "dialog", "aria-modal": "true", "aria-label": "Command palette" }, headerRow, listEl),
+    );
+    window.LOYUI.openOverlay(back, cleanup);
+    renderList();
+    inputEl.focus();
+  }
+  if ($("btnOpenPalette")) $("btnOpenPalette").onclick = openPalette;
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openPalette();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      const routeByNum = { "1": "home", "2": "screens", "3": "automations", "4": "library", "5": "studio", "6": "settings" };
+      if (routeByNum[e.key]) {
+        e.preventDefault();
+        navigate(routeByNum[e.key]);
+      }
+    }
+  });
 
   // Explore 3-way segmented tabs (Live Clocks | GIFs | My Library)
   document.querySelectorAll(".seg-btn[data-exp]").forEach((btn) => {
@@ -215,6 +468,7 @@
       document.querySelectorAll(".pill[data-sub]").forEach((x) => x.classList.remove("active"));
       document.querySelectorAll(".sub-pane").forEach((x) => x.classList.remove("active"));
       p.classList.add("active");
+      if ($("frameStrip")) $("frameStrip").classList.toggle("hidden", p.dataset.sub !== "subAnim");
       const target = $(p.dataset.sub);
       if (target) {
         target.classList.add("active");
@@ -959,17 +1213,72 @@
     frames[activeFrame] = dst; renderCanvas(); renderFrameStrip();
   };
 
-  // Keyboard shortcuts (Undo/Redo + Game Arrows)
+  // Keyboard shortcuts: Undo/Redo scoped to Create Studio; game keys scoped to controller overlay
+  let gameControllerOpen = false;
+  function openGameController() {
+    if (gameControllerOpen) return;
+    gameControllerOpen = true;
+    const { h, icon } = window.LOYUI;
+    // Runs however the controller closes, also when another overlay (⌘K, a dialog) replaces it,
+    // so arrow keys and Esc never keep driving the panel once the controller is gone.
+    const cleanup = () => {
+      gameControllerOpen = false;
+      document.removeEventListener("keydown", onGameKey, true);
+    };
+    const close = () => {
+      if (!gameControllerOpen) return;
+      window.LOYUI.closeOverlay();
+    };
+    const sendOpt = (opt) => {
+      sendCtrl({ action: "game_opt", opt });
+      if (opt === "exit") close();
+    };
+    const onGameKey = (e) => {
+      const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "start", Escape: "exit" };
+      if (!map[e.key]) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendOpt(map[e.key]);
+    };
+    document.addEventListener("keydown", onGameKey, true);
+    const back = h("div", { class: "ui-dialog-back", onclick: (e) => { if (e.target === back) close(); } },
+      h("div", { class: "ui-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Arcade game controller" },
+        h("h2", {}, "Game Controller"),
+        h("p", { class: "ui-dialog-body", style: "margin-bottom:14px;" }, "Arrow keys move · Enter starts · Esc exits and closes controller."),
+        h("div", { class: "dpad", style: "margin-bottom:12px;" },
+          h("div"), h("button", { type: "button", class: "btn", "aria-label": "Up", onclick: () => sendOpt("up") }, icon("i-up")), h("div"),
+          h("button", { type: "button", class: "btn", "aria-label": "Left", onclick: () => sendOpt("left") }, icon("i-left")),
+          h("button", { type: "button", class: "btn primary", onclick: () => sendOpt("start") }, "OK"),
+          h("button", { type: "button", class: "btn", "aria-label": "Right", onclick: () => sendOpt("right") }, icon("i-right")),
+          h("div"), h("button", { type: "button", class: "btn", "aria-label": "Down", onclick: () => sendOpt("down") }, icon("i-down")), h("div"),
+        ),
+        h("div", { class: "ui-dialog-actions" },
+          h("button", { type: "button", class: "btn", onclick: () => sendOpt("pause") }, "Pause"),
+          h("button", { type: "button", class: "btn danger", onclick: () => sendOpt("exit") }, "Exit Game"),
+          h("button", { type: "button", class: "btn primary", onclick: close }, "Close"),
+        ),
+      ),
+    );
+    window.LOYUI.openOverlay(back, cleanup);
+    const okBtn = back.querySelector(".dpad .btn.primary");
+    if (okBtn) okBtn.focus();
+  }
+
   window.addEventListener("keydown", (e) => {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (!$("wsCreate")?.classList.contains("active")) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       e.shiftKey ? $("btnRedo").click() : $("btnUndo").click();
       return;
     }
-    if ($("wsExplore").classList.contains("active")) {
-      const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "start", Escape: "exit" };
-      if (map[e.key]) { e.preventDefault(); sendCtrl({ action: "game_opt", opt: map[e.key] }); }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+      const toolKeys = { p: "pen", e: "eraser", l: "line", r: "rect", c: "circle", g: "fill", i: "picker" };
+      const t = toolKeys[e.key.toLowerCase()];
+      if (t) {
+        const btn = document.querySelector(`[data-tool="${t}"]`);
+        if (btn) { e.preventDefault(); btn.click(); }
+      }
     }
   });
 
@@ -1338,7 +1647,6 @@
     } catch (err) { toast(err.message); } finally { stopTransferPoll(); }
   }
   $("btnSendGif").onclick = () => sendCanvasToDisplay(true);
-  $("btnTopSend").onclick = () => sendCanvasToDisplay(frames.length > 1);
   if ($("btnMobCanvasSend")) $("btnMobCanvasSend").onclick = () => sendCanvasToDisplay(frames.length > 1);
 
   // ---------------- Transfer Progress ----------------
@@ -1363,6 +1671,14 @@
 
   // ---------------- Connection & Device ----------------
   function applyStatus(st) {
+    if (st.capabilities && window.LOYUI) {
+      window.LOYUI.setCapabilities(st.capabilities);
+      const can = window.LOYUI.can;
+      if ($("schedFlashCard")) $("schedFlashCard").classList.toggle("hidden", !can("device_schedule"));
+      if ($("btnCheckUpdate")) $("btnCheckUpdate").closest(".card")?.classList.toggle("hidden", !can("updater"));
+      if ($("btnSendSysWidget")) $("btnSendSysWidget").closest(".card")?.classList.toggle("hidden", !can("mac_context"));
+      if ($("btnVidImport")) $("btnVidImport").closest(".card")?.classList.toggle("hidden", !(can("pillow") && can("ffmpeg")));
+    }
     if (st.app_version && $("brandVersion")) $("brandVersion").textContent = `v${st.app_version}`;
     connected = st.connected;
     const shortName = st.connected ? (st.device_name || st.address || "Connected") : "Connect";
@@ -1475,7 +1791,7 @@
   $("btnHomePowerOff").onclick = () => sendCtrl({ action: "power", on: false }, "Power Off");
   $("homeBriSlider").oninput = (e) => ($("homeBriVal").textContent = e.target.value);
   $("homeBriSlider").onchange = (e) => sendCtrl({ action: "brightness", level: Number(e.target.value) }, `Brightness ${e.target.value}/15`);
-  $("btnHomeSyncTime").onclick = () => sendCtrl({ action: "sync_time" }, "RTC Synced");
+  $("btnHomeSyncTime").onclick = () => sendCtrl({ action: "sync_time" }, "Panel clock synced");
   $("btnHomeExitMode").onclick = () => sendCtrl({ action: "game_opt", opt: "exit" }, "Exited Clock / Game mode");
   $("devRotate").onchange = (e) => sendCtrl({ action: "rotate", degrees: Number(e.target.value) }, `Rotated ${e.target.value}°`);
   $("devMirror").onchange = (e) => sendCtrl({ action: "mirror", enabled: e.target.checked }, `Mirror ${e.target.checked ? "On" : "Off"}`);
@@ -1491,10 +1807,14 @@
     } catch (err) { $("benchResult").textContent = err.message; }
   };
   if ($("btnRepairDisplay")) $("btnRepairDisplay").onclick = async () => {
-    const ok = confirm(
-      "Repair Display?\n\nThis runs the panel's own Format Flash. It fixes switches that show for a moment and then jump back.\n\n" +
-      "It erases every image, GIF and clock stored on the panel. The panel may show its startup logo until you send something new."
-    );
+    const ok = await window.LOYUI.dialog({
+      title: "Repair display?",
+      body:
+        "This runs the panel's own Format Flash. It fixes switches that show for a moment and then jump back.\n\n" +
+        "It erases every image, GIF, and clock stored on the panel. The panel may show its startup logo until you send something new.",
+      confirm: "Repair display",
+      danger: true,
+    });
     if (!ok) return;
     const btn = $("btnRepairDisplay");
     btn.disabled = true;
@@ -1544,7 +1864,7 @@
       const label = labels[g] || g.replace(/^\d+_/, "").replace(/^mode_/i, "").replace(/\.gif$/i, "").replace(/_/g, " ");
       opts.push(`<option value="${esc(v)}" ${v === curVal ? "selected" : ""}>GIF · ${esc(label)}</option>`);
     });
-    opts.push(`</optgroup><optgroup label="Live Hardware Clocks (RTC)">`);
+    opts.push(`</optgroup><optgroup label="Panel Clocks">`);
     [
       ["hw_clock:hw_synthwave_sun", "Live Clock · Synthwave Sunset"],
       ["hw_clock:hw_neon_ring", "Live Clock · Neon Ring"],
@@ -1638,11 +1958,14 @@
     const list = $("schedRulesList");
     if (!list) return;
     $("schedEnabled").checked = Boolean(workSchedule.enabled);
-    const matchedId = workSchedule.matched_rule ? workSchedule.matched_rule.id : null;
-    const activeLabel = workSchedule.matched_rule
-      ? `${workSchedule.matched_rule.name} (${workSchedule.now || ""})`
-      : `No match (${workSchedule.now || ""})`;
-    $("schedActiveBadge").textContent = workSchedule.matched_rule ? `Active: ${activeLabel}` : activeLabel;
+    // A rule only counts as live while the schedule runs; when paused, say what would run instead.
+    const running = Boolean(workSchedule.enabled);
+    const matched = workSchedule.matched_rule;
+    const matchedId = running && matched ? matched.id : null;
+    const at = workSchedule.now ? ` (${workSchedule.now})` : "";
+    $("schedActiveBadge").textContent = running
+      ? (matched ? `Active: ${matched.name}${at}` : `No rule right now${at}`)
+      : (matched ? `Paused · "${matched.name}" would run now${at}` : `Paused${at}`);
     if ($("topSchedText")) {
       $("topSchedText").textContent = workSchedule.enabled && workSchedule.matched_rule
         ? workSchedule.matched_rule.name
@@ -2005,13 +2328,17 @@
           sync_first: true,
         }),
       });
-      recordSent(`HW Clock: ${res.shape}`); toast(`Uploaded live RTC clock (${res.wire_frames} frames)`);
+      recordSent(`Clock: ${res.shape}`); toast(`Sent panel clock (${res.wire_frames} frames)`);
     } catch (err) { toast(err.message); }
   }
   $("btnHwClkSend").onclick = () => sendHwClock();
   $("btnFwClkApply").onclick = () => sendCtrl({ action: "clock", sync_first: true, style: Number($("fwClkFmt").value) || 0, clock_style: 0, date_style: 0, color: $("fwClkCol").value }, "Firmware clock applied");
 
-  $("btnGameLaunch").onclick = () => sendCtrl({ action: "game_launch", game_id: Number($("selGameId").value) }, "Game launched");
+  $("btnGameLaunch").onclick = () => {
+    sendCtrl({ action: "game_launch", game_id: Number($("selGameId").value) }, "Game launched");
+    openGameController();
+  };
+  if ($("btnGameController")) $("btnGameController").onclick = openGameController;
   document.querySelectorAll(".game-opt").forEach((b) => (b.onclick = () => sendCtrl({ action: "game_opt", opt: b.dataset.opt })));
 
   let exploreGifsData = [];
@@ -2061,7 +2388,48 @@
       const blurbHtml = g.blurb ? `<div class="art-tile-blurb">${esc(g.blurb)}</div>` : "";
       tile.innerHTML = `<img src="${safeUrl(g.url)}" alt="${esc(label)}" /><div class="art-tile-name">${esc(g.emoji ? `${g.emoji} ${label}` : label)}</div>${blurbHtml}`;
       const b = document.createElement("button");
-      b.className = "btn sm primary full"; b.textContent = "Send";
+      b.className = "btn sm primary full"; b.textContent = "Show";
+      tile.querySelector("img")?.addEventListener("click", () => {
+        if (!window.LOYUI) return;
+        const { h, icon } = window.LOYUI;
+        window.LOYUI.openInspector(h("div", { class: "stack" },
+          h("div", { class: "row" },
+            h("h2", { style: "margin:0;font-size:16px;" }, label),
+            h("button", { type: "button", class: "btn sm ghost", "aria-label": "Close inspector", onclick: () => window.LOYUI.closeInspector() }, icon("i-x", "sm")),
+          ),
+          h("div", { class: "led", style: "width:160px;margin:0 auto;" },
+            h("img", { src: safeUrl(g.url), alt: label }),
+            h("div", { class: "led-grid" }),
+          ),
+          g.blurb ? h("p", { class: "muted", style: "font-size:12.5px;margin:0;" }, g.blurb) : null,
+          h("button", {
+            type: "button",
+            class: "btn primary full",
+            onclick: () => b.click(),
+          }, "Show on Desk Panel (LED only)"),
+          h("button", {
+            type: "button",
+            class: "btn full",
+            onclick: (ev) => {
+              const desk = window.LOYDesk?.getState()?.desk;
+              const scenes = (desk && desk.scenes) || [];
+              if (!scenes.length) return toast("Desk scenes unavailable");
+              window.LOYUI.menu(ev.currentTarget, [
+                { label: `Use "${label}" in scene…` },
+                ...scenes.map((sc) => ({
+                  text: sc.label,
+                  check: sc.ledGif === g.file,
+                  fn: () => window.LOYDesk.post(
+                    `/api/desk/admin/scenes/${encodeURIComponent(sc.id)}/led`,
+                    { ledGif: g.file },
+                    `${sc.label} will show ${label} on Desk Panel`,
+                  ),
+                })),
+              ]);
+            },
+          }, "Use in scene ▾"),
+        ));
+      });
       b.onclick = () => withTileProgress(tile, async () => {
         try {
           const res = await api("/api/gif_pack/send", { method: "POST", body: JSON.stringify({ file: g.file }) });
@@ -2296,6 +2664,13 @@
     $("schedFlashStart").value = new Date().toISOString().slice(0, 10);
   }
   if ($("btnSchedFlashDevice")) $("btnSchedFlashDevice").onclick = async () => {
+    const ok = await window.LOYUI.dialog({
+      title: "Flash schedule to display memory?",
+      body: "This experimental feature writes schedules directly to the panel's internal flash (Slots 4–8). On some EXYC-A firmware versions it can show the startup logo or disturb normal slot switching.",
+      confirm: "Flash anyway",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const start_date = $("schedFlashStart")?.value || new Date().toISOString().slice(0, 10);
       const end_date = $("schedFlashEnd")?.value || "2099-12-31";
@@ -2304,7 +2679,7 @@
         method: "POST",
         body: JSON.stringify({ start_date, end_date }),
       });
-      toast(`💾 Flashed ${res.flashed.length} slots (${start_date} → ${end_date}) — runs offline!`);
+      toast(`Flashed ${res.flashed.length} slots (${start_date} → ${end_date})`);
     } catch (err) { toast(err.message); }
   };
 
@@ -2450,42 +2825,41 @@
   $("btnSendNpWidget").onclick = () => api("/api/widget_frame", { method: "POST", body: JSON.stringify({ kind: "now_playing", send: connected }) }).then((r) => { frames = [base64ToBytes(r.frame_b64)]; activeFrame = 0; renderCanvas(); toast("Now Playing widget rendered"); }).catch((e) => toast(e.message));
   $("btnSendCard").onclick = () => api("/api/widget_frame", { method: "POST", body: JSON.stringify({ kind: "focus", title: $("cardTitle").value, subtitle: $("cardSub").value, accent: $("cardColor").value, send: connected }) }).then((r) => { frames = [base64ToBytes(r.frame_b64)]; activeFrame = 0; renderCanvas(); toast("Status card sent"); }).catch((e) => toast(e.message));
 
-  let pomoRem = 1500, pomoTot = 1500;
-  $("btnPomoStart").onclick = () => {
+  let focusEndsAt = 0;
+  function updateFocusReadout() {
+    if (!focusEndsAt) return;
+    const rem = Math.max(0, Math.round((focusEndsAt - Date.now()) / 1000));
+    const mm = String(Math.floor(rem / 60)).padStart(2, "0");
+    const ss = String(rem % 60).padStart(2, "0");
+    if ($("pomoReadout")) $("pomoReadout").textContent = `${mm}:${ss}`;
+    if (rem <= 0) {
+      clearInterval(pomoTimer);
+      focusEndsAt = 0;
+    }
+  }
+  $("btnPomoStart").onclick = async () => {
     clearInterval(pomoTimer);
     const totalMin = Math.max(1, Math.min(90, Number($("pomoMin").value) || 25));
-    pomoTot = totalMin * 60;
-    pomoRem = pomoTot;
-    // Start the panel's built-in live hardware countdown (ticks every second natively on MCU!)
-    if (connected) {
-      const hours = Math.floor(totalMin / 60);
-      const minutes = totalMin % 60;
-      sendCtrl({ action: "countdown", hours, minutes, seconds: 0 }, `Pomodoro ${totalMin}m started (live countdown)`);
-    } else {
-      toast(`Pomodoro ${totalMin}m started`);
-    }
-    const tick = () => {
-      const mm = String(Math.floor(pomoRem / 60)).padStart(2, "0"), ss = String(pomoRem % 60).padStart(2, "0");
-      $("pomoReadout").textContent = `${mm}:${ss}`;
-      if (pomoRem > 0) {
-        pomoRem--;
-      } else {
-        clearInterval(pomoTimer);
-        if (connected) {
-          api("/api/notify", { method: "POST", body: JSON.stringify({ title: "FOCUS DONE", subtitle: "TAKE A BREAK", style: "success", duration_s: 10 }) }).catch(() => {});
-        }
-      }
-    };
-    tick();
-    pomoTimer = setInterval(tick, 1000);
+    try {
+      const res = await api("/api/desk/admin/timer", {
+        method: "POST",
+        body: JSON.stringify({ action: "start", focusMin: totalMin }),
+      });
+      focusEndsAt = (res && res.timer && res.timer.endsAt) || (Date.now() + totalMin * 60000);
+      updateFocusReadout();
+      pomoTimer = setInterval(updateFocusReadout, 1000);
+      toast(`Focus started (${totalMin}m) on all screens`);
+    } catch (err) { toast(err.message); }
   };
-  $("btnPomoStop").onclick = () => {
+  $("btnPomoStop").onclick = async () => {
     clearInterval(pomoTimer);
-    if (connected) {
-      sendCtrl({ action: "game_opt", opt: "exit" }, "Pomodoro stopped");
-    } else {
-      toast("Pomodoro stopped");
-    }
+    focusEndsAt = 0;
+    const mins = Math.max(1, Math.min(90, Number($("pomoMin").value) || 25));
+    if ($("pomoReadout")) $("pomoReadout").textContent = `${String(mins).padStart(2, "0")}:00`;
+    try {
+      await api("/api/desk/admin/timer", { method: "POST", body: JSON.stringify({ action: "stop" }) });
+      toast("Focus timer stopped");
+    } catch (err) { toast(err.message); }
   };
 
   $("btnMicEnable").onclick = () => sendCtrl({ action: "music_spectrum", style: Number($("micStyle").value) || 0, use_device_mic: true }, "Mic rhythm enabled");
@@ -2510,8 +2884,14 @@
     const a = document.createElement("a"); a.href = url; a.download = "loy_studio_diagnostics.json"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  $("btnClearFlash").onclick = () => {
-    if (confirm("Clear ALL stored programs from the display's internal flash?")) {
+  $("btnClearFlash").onclick = async () => {
+    const ok = await window.LOYUI.dialog({
+      title: "Clear display flash?",
+      body: "Erase all stored programs from the display's internal flash memory?",
+      confirm: "Clear flash",
+      danger: true,
+    });
+    if (ok) {
       sendCtrl({ action: "delete_all" }, "Cleared device flash");
     }
   };
