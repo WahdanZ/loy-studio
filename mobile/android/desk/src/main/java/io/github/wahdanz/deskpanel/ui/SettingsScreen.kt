@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
+import io.github.wahdanz.deskpanel.hub.HubClient
+import io.github.wahdanz.deskpanel.hub.MacList
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import kotlinx.coroutines.launch
 
@@ -87,28 +90,37 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
         }
 
         Section("LOY Studio on the Mac") {
+            // Look for Macs on the Wi-Fi while this section is on screen, also when already joined.
+            DisposableEffect(Unit) {
+                ctl.setMacListOpen(true)
+                onDispose { ctl.setMacListOpen(false) }
+            }
             val link by ctl.hubClient.link.collectAsState()
+            val paired = ctl.prefs.hubToken != null
             when (val l = link) {
-                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Connected -> {
+                is HubClient.Link.Connected -> {
                     Text("Connected to ${l.hub}. The Mac runs the desk: scenes, the focus timer and what this phone shows.", color = Desk.muted)
+                    MacPicker(ctl, connectedName = l.hub)
                     DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
                 }
-                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Joining -> {
+                is HubClient.Link.Joining -> {
                     Text("In LOY Studio on the Mac, open Home or Screens and tap Allow. Check the code:", color = Desk.muted)
                     Text("${l.code.take(3)} ${l.code.drop(3)}", color = Desk.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    if (paired) Hint("This phone stays on its current Mac until the new one allows it.")
                     DeskButton("Cancel", small = true, onClick = { ctl.hubClient.cancelJoin() })
                 }
-                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Connecting -> Text("Connecting…", color = Desk.muted)
-                is io.github.wahdanz.deskpanel.hub.HubClient.Link.Offline -> {
-                    if (ctl.prefs.hubToken != null) {
+                is HubClient.Link.Connecting -> Text("Connecting…", color = Desk.muted)
+                is HubClient.Link.Offline -> {
+                    if (paired) {
                         Text("${l.reason}. Trying again by itself.", color = Desk.muted)
+                        MacPicker(ctl, connectedName = null)
                         DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
                     } else {
                         Text("${l.reason}. Try again.", color = Desk.muted)
                         JoinForm(ctl)
                     }
                 }
-                io.github.wahdanz.deskpanel.hub.HubClient.Link.NotPaired -> JoinForm(ctl)
+                HubClient.Link.NotPaired -> JoinForm(ctl)
             }
         }
 
@@ -238,6 +250,36 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
     }
 }
 
+/**
+ * Every Mac running LOY Studio on this Wi-Fi, plus the one this phone is paired with. The paired one
+ * is marked; the others get Switch (stays on the current Mac until the new one taps Allow).
+ */
+@Composable
+private fun MacPicker(ctl: DeskController, connectedName: String?) {
+    val scope = rememberCoroutineScope()
+    var msg by remember { mutableStateOf<String?>(null) }
+    val found by ctl.finder.found.collectAsState()
+    val rows = MacList.rows(found, ctl.prefs.hubUrl, connectedName)
+    Text(if (rows.size > 1) "Macs on this Wi-Fi:" else "Looking for other Macs on this Wi-Fi…", color = Desk.dim, fontSize = 13.sp)
+    for (row in rows) MacRow(row, if (row.current) null else "Switch") {
+        msg = null
+        scope.launch { msg = ctl.hubClient.join(row.address, ctl.settings.value.deviceName) }
+    }
+    msg?.let { Text(it, color = Desk.now) }
+}
+
+@Composable
+private fun MacRow(row: MacList.Row, action: String?, onAction: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("💻 ${row.name}", color = Desk.text)
+            Text(row.address, color = Desk.dim, fontSize = 13.sp)
+        }
+        if (action != null) DeskButton(action, small = true, onClick = onAction)
+        else Text("✓ Connected", color = Desk.ok, fontSize = 14.sp)
+    }
+}
+
 @Composable
 private fun JoinForm(ctl: DeskController) {
     val scope = rememberCoroutineScope()
@@ -245,16 +287,12 @@ private fun JoinForm(ctl: DeskController) {
     var msg by remember { mutableStateOf<String?>(null) }
     Text("Join the desk: the Mac decides the scene and what this phone shows, and every screen stays in sync.", color = Desk.muted)
     val found by ctl.finder.found.collectAsState()
-    if (found.isNotEmpty()) {
-        Text("Found on this Wi-Fi:", color = Desk.text)
-        for (hub in found) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("💻 ${hub.name}", color = Desk.text, modifier = Modifier.weight(1f))
-                DeskButton("Connect", onClick = {
-                    msg = null
-                    scope.launch { msg = ctl.hubClient.join(hub.address, ctl.settings.value.deviceName) }
-                })
-            }
+    val rows = MacList.rows(found, pairedUrl = null, pairedName = null)
+    if (rows.isNotEmpty()) {
+        Text("Macs on this Wi-Fi:", color = Desk.text)
+        for (row in rows) MacRow(row, "Connect") {
+            msg = null
+            scope.launch { msg = ctl.hubClient.join(row.address, ctl.settings.value.deviceName) }
         }
         Text("Or type the address:", color = Desk.dim, fontSize = 13.sp)
     } else {
@@ -268,7 +306,7 @@ private fun JoinForm(ctl: DeskController) {
             scope.launch { msg = ctl.hubClient.join(address, ctl.settings.value.deviceName) }
         })
     }
-    Text("LOY Studio on the Mac shows its address under Device › Desk.", color = Desk.dim, fontSize = 13.sp)
+    Text("LOY Studio on the Mac shows its address under Screens › Add.", color = Desk.dim, fontSize = 13.sp)
     msg?.let { Text(it, color = Desk.now) }
 }
 

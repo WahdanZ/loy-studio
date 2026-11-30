@@ -118,6 +118,7 @@ class DeskController(private val app: Context) {
                 _adminState.value = null
                 hub.led.setHubLed(null, null, null)
                 if (hubClient.link.value is HubClient.Link.NotPaired) resetLayout()
+                syncFinder() // after "Leave the desk", start looking for Macs right away
             }
         })
     }
@@ -482,7 +483,7 @@ class DeskController(private val app: Context) {
         _hubDesk.value = d
         if (d.you?.role != "remote") _adminState.value = null
         if (first) {
-            finder.stop()
+            syncFinder()
             sentMeeting = null
             sentNext = null
             sendMeetingSignal(_meeting.value, settings.value.autoOnAir)
@@ -544,9 +545,28 @@ class DeskController(private val app: Context) {
         }
     }
 
-    /** Look for LOY Studio on the Wi-Fi while this phone has not joined a desk. */
+    private var dashboardInFront = false
+    private var macListOpen = false
+
+    /** The app came to the front (true) or went away (false). */
     fun updateFinder(inFront: Boolean) {
-        if (inFront && prefs.hubToken == null && !isHosting) finder.start() else finder.stop()
+        dashboardInFront = inFront
+        syncFinder()
+    }
+
+    /** Settings shows the list of Macs: keep looking for them, also while this phone has joined one. */
+    fun setMacListOpen(open: Boolean) {
+        macListOpen = open
+        syncFinder()
+    }
+
+    /**
+     * Look for LOY Studio on the Wi-Fi while the app is in front and either this phone has not joined
+     * a desk or Settings lists the Macs to switch to. Never while this phone hosts the desk itself.
+     */
+    private fun syncFinder() {
+        val want = dashboardInFront && !isHosting && (macListOpen || prefs.hubToken == null)
+        if (want) finder.start() else finder.stop()
     }
 
     /** A mode button: through the host/hub when active (sets every display), else on this phone. */
