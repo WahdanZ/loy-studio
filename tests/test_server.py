@@ -827,6 +827,19 @@ def test_custom_scenes_and_scene_led_binding():
         s2 = next(s for s in (await r2.json())["scenes"] if s["id"] == cid)
         assert s2["ledGif"] == "10_mode_coding.gif"
 
+        # A GIF that doesn't exist is refused (the binding stays as it was); a path is cut to its name
+        bad = await c.post(f"/api/desk/admin/scenes/{cid}/led", json={"ledGif": "no_such.gif"})
+        assert bad.status == 400 and "not found" in (await bad.json())["error"]
+        sneaky = await c.post(f"/api/desk/admin/scenes/coding/led", json={"ledGif": "../../gifs/27_mode_ship_it.gif"})
+        assert sneaky.status == 200
+        assert next(s for s in (await sneaky.json())["scenes"] if s["id"] == "coding")["ledGif"] == "27_mode_ship_it.gif"
+
+        # null goes back to the built-in animation
+        reset = await c.post("/api/desk/admin/scenes/coding/led", json={"ledGif": None})
+        assert next(s for s in (await reset.json())["scenes"] if s["id"] == "coding").get("ledGif") is None
+        st = next(s for s in (await (await c.get("/api/desk/admin/state")).json())["scenes"] if s["id"] == cid)
+        assert st["ledGif"] == "10_mode_coding.gif"
+
         # Built-in scenes cannot be deleted
         r3 = await c.delete("/api/desk/admin/scenes/coding")
         assert r3.status == 400

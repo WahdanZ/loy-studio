@@ -54,9 +54,9 @@ Desk rules, desk alerts, the 24h schedule, Mac Context and live sources each fol
 
 ### Library and Studio
 
-| Library: 15 panel clocks, 40 GIFs & games, your saved art | Studio: pixel editor, animation, photo/video, text & QR |
+| Library: 15 panel clocks, 52 GIFs & games, your saved art | Studio: pixel editor, animation, photo/video, text & QR |
 | :---: | :---: |
-| ![Library with the 15 panel clocks](docs/screenshots/desktop_library.png) | ![Studio pixel editor](docs/screenshots/desktop_studio.png) |
+| ![Library: the 52 GIFs & games tab](docs/screenshots/desktop_library.png) | ![Studio pixel editor](docs/screenshots/desktop_studio.png) |
 
 | Command palette (⌘K): scenes, focus, navigation |
 | :---: |
@@ -98,7 +98,7 @@ LOY Studio on the Mac runs the desk. Old phones (the LOY Desk Android app) and a
   - Six scenes (`Coding`, `Meeting`, `Focus`, `Break`, `Away`, `Night`) switch the LED panel and every joined screen together.
   - Pick a scene **until** the next automatic change, **for 1 hour**, **until tomorrow morning**, or **until you change it**. A held scene keeps lower rules out; a meeting or call still breaks through, and the held scene comes back afterwards. **Resume automatic** hands control back.
   - Anything sent only to the panel (a GIF, clock, text or canvas) shows as an **LED override** ("LED only: Ship It") that clears on the next scene change, so the app never contradicts itself.
-  - Choose the panel content for each scene from the Library ("Use in scene").
+  - Choose what the panel shows in each scene under **Screens › LED panel › Content per scene** (or "Use in scene" on any Library GIF), and switch back to the built-in animation anytime.
 - **Screens**:
   - The LED panel and every phone or browser display in one list, with online / last-seen state.
   - **Layout Builder** per display and scene: drag to move, resize handles, steppers, keyboard moves, undo / redo, and nothing reaches the screen until **Save**.
@@ -111,7 +111,7 @@ LOY Studio on the Mac runs the desk. Old phones (the LOY Desk Android app) and a
   - Live sources: **Workday Calendar · 24h day bar**, keyless Open-Meteo **Pixel Weather**, **Transit** departures (BVG), the `POST /api/notify` **alert webhook**, and hydration reminders.
 - **Library**:
   - **15 panel clocks**: Synthwave Sunset, Neon Ring, Sci-Fi HUD, Hacker Terminal, Retro Handheld, Starlight Night, Arcade Board, Heartbeat EKG, Gradient Pill, Flip Cards, Cyber Frame, Giant Stacked, HH:MM + Sec, Date + Time and Minimal Big, each combinable with an animated GIF behind or inside the digits.
-  - Built-in work-mode and pixel-art GIFs, arcade games (with an on-screen controller; the keyboard only drives the panel while it is open), and your saved creations.
+  - **52 built-in GIFs**: work modes, pixel art and the new **Pixel Pack Vol 1** (northern lights, deep-sea jellyfish, rainy window, synthwave highway, build-passed and more), plus arcade games (with an on-screen controller; the keyboard only drives the panel while it is open), and your saved creations.
 - **Studio** (multi-touch pixel editor):
   - `64×64` canvas with pen, line, shapes, fill and picker (keyboard shortcuts `P E L R C G I`), **Full Draw** mode, palettes, symmetry and onion skinning.
   - Movable text and animated emojis, pixel-art templates, an animation storyboard with one-tap looping scenes, a neon-sign builder, GIF export, and **Photo / Video-to-LED**.

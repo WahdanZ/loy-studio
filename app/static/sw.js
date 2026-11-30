@@ -1,5 +1,5 @@
 /* LOY Studio 2.0 Service Worker — Caches static shell only, never API/WS */
-const CACHE_NAME = "loy-studio-shell-v39";
+const CACHE_NAME = "loy-studio-shell-v40";
 const SHELL_ASSETS = ["/", "/static/tokens.css", "/static/style.css", "/static/ui.js", "/static/app.js", "/static/desk.js", "/static/home.js", "/static/builder.js", "/static/screens.js", "/static/automations.js", "/static/manifest.json"];
 
 self.addEventListener("install", (event) => {

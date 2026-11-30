@@ -4829,9 +4829,16 @@ async def handle_desk_admin_scene_delete(req: web.Request) -> web.Response:
 
 
 async def handle_desk_admin_scene_led(req: web.Request) -> web.Response:
+    """Pick the GIF a scene shows on the LED panel; `ledGif: null` goes back to the built-in one."""
     body = await _desk_json(req)
+    led_gif = body.get("ledGif") or None
+    if led_gif is not None:
+        path = _resolve_gif(str(led_gif))
+        if path is None:  # refuse it now rather than leave the panel unchanged at the next scene switch
+            return web.json_response({"error": f"GIF not found: {Path(str(led_gif)).name}"}, status=400)
+        led_gif = path.name
     try:
-        await _desk(req).set_scene_led(req.match_info["id"], body.get("ledGif"))
+        await _desk(req).set_scene_led(req.match_info["id"], led_gif)
     except ValueError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     return web.json_response(_desk(req).public())

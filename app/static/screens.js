@@ -11,6 +11,62 @@
 
   const deckFields = (b) => ({ emoji: b.emoji || "", label: b.label || "", kind: b.kind || "app", value: b.value || "" });
 
+  // --- Panel content per scene ------------------------------------------------------------------
+  let gifList = null; // [{file, url, label, emoji}] from /api/gif_pack, loaded once
+  let gifListLoading = null;
+
+  function loadGifList() {
+    if (gifList || gifListLoading) return gifListLoading || Promise.resolve(gifList);
+    gifListLoading = window.LOYDesk.apiJson("/api/gif_pack")
+      .then((d) => { gifList = Array.isArray(d.gifs) ? d.gifs : []; return gifList; })
+      .catch(() => { gifList = null; return []; })
+      .finally(() => { gifListLoading = null; });
+    return gifListLoading;
+  }
+
+  /** "27_mode_ship_it.gif" -> "Ship It" (catalog label when loaded, else a tidy file name). */
+  function gifName(file) {
+    const hit = (gifList || []).find((g) => g.file === file);
+    if (hit) return hit.label;
+    return String(file).replace(/\.gif$/i, "").replace(/^\d+_/, "").replace(/^mode_/, "").replace(/_/g, " ");
+  }
+
+  /** What a scene shows on the panel when it has no GIF of its own. */
+  function builtInText(sc) {
+    if (sc.id === "night") return "Screen off";
+    return sc.mode ? `Built-in ${sc.label} animation` : "Keeps what's showing";
+  }
+
+  async function openScenePicker(sc) {
+    const { h } = window.LOYUI;
+    const gifs = await loadGifList();
+    const choose = async (file, close) => {
+      try {
+        await window.LOYDesk.post(`/api/desk/admin/scenes/${encodeURIComponent(sc.id)}/led`, { ledGif: file },
+          file ? `${sc.label} shows ${gifName(file)} on the Desk Panel` : `${sc.label} back to: ${builtInText(sc)}`);
+        close();
+      } catch (_) { /* the toast already says why */ }
+    };
+    let close = () => {};
+    const tile = (file, label, img) => h("button", {
+      type: "button",
+      class: "gif-pick",
+      "aria-pressed": (sc.ledGif || null) === file ? "true" : "false",
+      onclick: () => choose(file, close),
+    },
+      img ? h("img", { src: img, alt: "", loading: "lazy" }) : h("span", { class: "gif-pick-none", "aria-hidden": "true" }, "↺"),
+      h("span", {}, label),
+    );
+    const content = h("div", { class: "stack" },
+      h("p", { class: "ui-dialog-body" }, `What the Desk Panel shows while the desk is in ${sc.label}. Phones and browser screens follow their own layouts.`),
+      h("div", { class: "gif-pick-grid", role: "group", "aria-label": `GIFs for ${sc.label}` },
+        tile(null, builtInText(sc), null),
+        ...gifs.map((g) => tile(g.file, g.label, g.url)),
+      ),
+    );
+    close = window.LOYUI.sheet({ title: `Desk Panel in ${sc.label}`, content });
+  }
+
   function renderDeckDetail(s, rerender) {
     const { h } = window.LOYUI;
     const savedJson = JSON.stringify((s.deck || []).map(deckFields));
@@ -203,19 +259,27 @@
         : null,
 
       h("div", { class: "card" },
-        h("div", { class: "section-head", style: "margin-bottom:8px;" },
+        h("div", { class: "section-head scene-content-head" },
           h("h2", {}, "Content per scene"),
-          h("button", { type: "button", class: "btn sm ghost", style: "margin-left:auto;", onclick: () => window.LOYRouter?.go("library/gifs") }, "Choose in Library →"),
         ),
-        h("div", { class: "stack", style: "gap:2px;" },
-          ...(s.scenes || []).map((sc) => h("div", { class: "list-row", style: "cursor:default;padding:8px 4px;border-top:1px solid var(--border-subtle);" },
-            h("span", { style: `width:8px;height:8px;border-radius:50%;background:${sc.color};flex-shrink:0;` }),
-            h("strong", { style: "font-size:13px;min-width:90px;" }, sc.label),
-            h("span", { class: "muted", style: "font-size:12px;flex:1;" },
-              sc.ledGif ? sc.ledGif : (sc.id === "night" ? "Screen off" : (sc.mode ? `Built-in ${sc.mode} animation` : "Keep current")),
-            ),
-            h("button", { type: "button", class: "btn sm", onclick: () => window.LOYRouter?.go("library/gifs") }, "Change"),
-          )),
+        h("div", { class: "stack scene-content-list" },
+          ...(s.scenes || []).map((sc) => {
+            const dot = h("span", { class: "scene-content-dot", "aria-hidden": "true" });
+            dot.style.background = sc.color;
+            const isNight = sc.id === "night"; // Night turns the panel off, so it has nothing to choose
+            return h("div", { class: "list-row scene-content-row" },
+              dot,
+              h("strong", { class: "scene-content-name" }, sc.label),
+              h("span", { class: "muted scene-content-what" }, sc.ledGif ? gifName(sc.ledGif) : builtInText(sc)),
+              isNight ? null : h("button", {
+                type: "button",
+                class: "btn sm",
+                "data-focus-key": `scene-content:${sc.id}`,
+                "aria-label": `Change what the Desk Panel shows in ${sc.label}`,
+                onclick: () => openScenePicker(sc),
+              }, "Change"),
+            );
+          }),
         ),
       ),
 
@@ -409,6 +473,13 @@
       ),
     ];
 
+    if (selectedId === "led" && !gifList && !gifListLoading && (s.scenes || []).some((sc) => sc.ledGif)) {
+      // Names for the "Content per scene" list; draw again once they are in.
+      loadGifList().then(() => {
+        const st = window.LOYDesk.getState();
+        render(st.desk, st.led, st.available);
+      });
+    }
     const detail = selectedId === "led"
       ? renderLedDetail(s, led)
       : selectedId === "deck"
