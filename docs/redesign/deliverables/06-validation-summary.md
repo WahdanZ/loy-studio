@@ -52,3 +52,28 @@
 
 All changes are isolated on branch `feat/desk-pages` with zero schema-breaking migrations:
 - Revert code & assets cleanly with `git checkout -- app/ gifs/ mobile/ tests/` and remove untracked files `app/pixel_design.py`, `tools/generate_track02_modes.py`, `tests/test_pixel_design_and_moments.py`, and `mobile/android/desk/src/*/java/io/github/wahdanz/deskpanel/standby/`.
+
+---
+
+## 5. Live Physical Hardware Verification Results (Completed)
+
+### Physical 64×64 LED Panel (`YS6232270488L`, `EXYC-A V2.8.7`, brightness 9)
+- `10_mode_coding.gif` (6.5 KB): **3.20 s** (`ok=True`)
+- `11_mode_on_air_meeting.gif` (4.2 KB): **2.69 s** (`ok=True`)
+- `09_mode_deep_focus.gif` (9.1 KB): **3.98 s** (`ok=True`)
+- `13_mode_coffee_break.gif` (2.6 KB): **2.01 s** (`ok=True`)
+- `14_mode_pomodoro.gif` (6.6 KB): **3.15 s** (`ok=True`)
+- `24_mode_recording.gif` (3.9 KB): **2.71 s** (`ok=True`)
+- `27_mode_ship_it.gif` (4.0 KB): **2.63 s** (`ok=True`)
+- `POST /api/notify` (`TRACK 02 / PASSED`, Slot 3 RAM): **1.50 s** (`6 wire frames`, clean restoration)
+- `POST /api/weather_clock` (Berlin, bold 3× temp + centered city): **4.02 s** (`ok=True`)
+- `POST /api/calendar_clock` (`MON 30` day header + 24h Track 01 timeline): **7.12 s** (`ok=True`)
+
+### Physical Samsung SM-A175F (`R5GL54S95RT`)
+- Installed `app-debug.apk` cleanly; verified landscape + charging auto-StandBy entry and horizontal/vertical paging.
+- Live screenshots captured in `docs/redesign/deliverables/03-samsung-live/`:
+  - `01_standby_clock_v2.png` (`136 sp` Digital Clock)
+  - `01b_standby_pixel_clock.png` (`13 dp` 5×7 dot-matrix Pixel Clock)
+  - `02_standby_today_timeline.png` (`M T W T F S S` week strip + `08:00–20:00` Workday Timeline + red "now" needle)
+  - `03_standby_deck_v2.png` (Semantic Control Deck with `#57D7A1` active Coding tile, crescent moon Night glyph, zero raw emoji)
+- Automated regression suites: **124 Python pytest tests passed**, **Android `:desk:testDebugUnitTest` BUILD SUCCESSFUL**.

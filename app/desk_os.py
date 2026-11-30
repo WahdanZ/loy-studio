@@ -516,10 +516,32 @@ class DeskOS:
 
     def layout_msg(self, display: Dict[str, Any]) -> Dict[str, Any]:
         items = self.items_for(display, self.scene)
-        return {"type": "layout", "scene": self.scene, "page": SCENE_PAGE.get(self.scene or "", "home"),
-                "items": items, "cards": [x["card"] for x in items if x["card"] in CARD_IDS],
-                "slideshow": int(display.get("slideshow") or 0),
-                "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck]}
+        msg: Dict[str, Any] = {
+            "type": "layout", "scene": self.scene, "page": SCENE_PAGE.get(self.scene or "", "home"),
+            "items": items, "cards": [x["card"] for x in items if x["card"] in CARD_IDS],
+            "slideshow": int(display.get("slideshow") or 0),
+            "deck": [{"id": b["id"], "label": b["label"], "emoji": b["emoji"]} for b in self.deck],
+        }
+        if isinstance(display.get("standby"), dict):
+            msg["standby"] = dict(display["standby"])
+        return msg
+
+    async def set_standby(self, display_id: str, cfg: Optional[Dict[str, Any]]) -> None:
+        """Track 04/05: optional Mac-managed per-display StandBy config (additive, ignored by old clients)."""
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        if cfg is None:
+            d.pop("standby", None)
+        else:
+            valid_pages = {"clock", "today", "focus", "music", "pixel", "deck", "developer"}
+            valid_faces = {"digital", "pixel", "analog", "dual"}
+            pages = [p for p in (cfg.get("pages") or []) if p in valid_pages]
+            face = cfg.get("clockFace") if cfg.get("clockFace") in valid_faces else "digital"
+            d["standby"] = {"pages": pages or ["clock", "today", "deck"], "clockFace": face}
+        self.save()
+        await self._send(display_id, self.layout_msg(d))
+        await self.broadcast_admin()
 
     async def set_layout(self, display_id: str, scene: str, items: Any) -> None:
         """Save a layout from the editor (items=None goes back to the built-in one) and show it now."""

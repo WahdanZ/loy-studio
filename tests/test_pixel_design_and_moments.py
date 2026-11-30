@@ -93,3 +93,16 @@ def test_track04_alert_priority_ordering_and_dedup():
     assert [a["id"] for a in out] == ["mtg:now", "claude:loy"]
     assert out[0]["priority"] == 5
     assert out[1]["priority"] == 4
+
+
+def test_track04_additive_standby_layout_config(tmp_path):
+    import asyncio
+    from app.desk_os import DeskOS
+
+    os_hub = DeskOS(tmp_path / "desk.json", "Mac")
+    os_hub.displays = [{"id": "d1", "name": "Samsung", "kind": "android", "role": "display", "tokenHash": "x"}]
+    # Default layout_msg has no standby key (old clients unchanged)
+    assert "standby" not in os_hub.layout_msg(os_hub.displays[0])
+    asyncio.run(os_hub.set_standby("d1", {"pages": ["clock", "today", "invalid"], "clockFace": "pixel"}))
+    msg = os_hub.layout_msg(os_hub.displays[0])
+    assert msg["standby"] == {"pages": ["clock", "today"], "clockFace": "pixel"}
