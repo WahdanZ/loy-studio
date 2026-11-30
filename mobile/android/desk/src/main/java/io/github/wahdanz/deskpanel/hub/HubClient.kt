@@ -45,6 +45,9 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
 
     val connected: Boolean get() = _link.value is Link.Connected
 
+    /** Name of the Mac the socket is on, kept while a switch to another Mac waits for Allow. */
+    private var connectedHub: String? = null
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
@@ -90,7 +93,9 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
                     when (m.optString("type")) {
                         "state" -> {
                             retryMs = 1_000L
-                            _link.value = Link.Connected(m.optString("hub").ifBlank { "Mac" })
+                            connectedHub = m.optString("hub").ifBlank { "Mac" }
+                            // Switching Macs: stay on this one, but keep showing the new one's code.
+                            if (_link.value !is Link.Joining) _link.value = Link.Connected(connectedHub ?: "Mac")
                             listener.onHubState(m)
                         }
                         "layout" -> listener.onHubLayout(m)
@@ -181,7 +186,11 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
 
     fun cancelJoin() {
         joinJob?.cancel()
-        _link.value = if (prefs.hubToken == null) Link.NotPaired else Link.Offline("Not connected")
+        _link.value = when {
+            prefs.hubToken == null -> Link.NotPaired
+            ws != null -> Link.Connected(connectedHub ?: "Mac") // gave up switching: still on the old Mac
+            else -> Link.Offline("Not connected")
+        }
     }
 
     /** Leave the hub (or the hub removed us). */

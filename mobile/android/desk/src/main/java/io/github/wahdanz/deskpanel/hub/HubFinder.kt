@@ -14,7 +14,8 @@ data class FoundHub(val name: String, val address: String)
 
 /**
  * Finds LOY Studio on the Wi-Fi (Bonjour/mDNS `_loystudio._tcp`, announced by the Mac), so joining
- * the desk needs no typing. Runs only while the phone is not paired and the dashboard is in front.
+ * the desk needs no typing. Runs while the app is in front and the phone is not paired, or while
+ * Settings lists the Macs to switch to (see `DeskController.syncFinder`).
  */
 class HubFinder(context: Context, private val ignoreName: () -> String? = { null }) {
     private val nsd = context.getSystemService(NsdManager::class.java)
@@ -28,6 +29,7 @@ class HubFinder(context: Context, private val ignoreName: () -> String? = { null
 
     fun start() {
         if (listener != null || nsd == null) return
+        _found.value = emptyList() // a fresh look: don't keep a Mac that left while we weren't listening
         val l = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onDiscoveryStopped(serviceType: String) {}
