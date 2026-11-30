@@ -45,13 +45,14 @@ from app.desk_hub import (
 log = logging.getLogger("loy.desk")
 
 # Scenes: what the whole desk is doing. `mode` is the LED/phone mode it shows.
+# Canonical Track 01 semantic hues (aligned with physical 64x64 LED assets).
 SCENES: List[Dict[str, Any]] = [
-    {"id": "coding", "label": "Coding", "mode": "coding", "color": "#3B82F6"},
-    {"id": "meeting", "label": "Meeting", "mode": "on_air", "color": "#EF4444"},
-    {"id": "focus", "label": "Focus", "mode": "focus", "color": "#A855F7"},
-    {"id": "break", "label": "Break", "mode": "break", "color": "#F59E0B"},
-    {"id": "away", "label": "Away", "mode": None, "color": "#64748B"},
-    {"id": "night", "label": "Night", "mode": None, "color": "#6366F1"},
+    {"id": "coding", "label": "Coding", "mode": "coding", "color": "#57D7A1"},
+    {"id": "meeting", "label": "Meeting", "mode": "on_air", "color": "#FA574F"},
+    {"id": "focus", "label": "Focus", "mode": "focus", "color": "#66B9F1"},
+    {"id": "break", "label": "Break", "mode": "break", "color": "#EFB066"},
+    {"id": "away", "label": "Away", "mode": None, "color": "#60717E"},
+    {"id": "night", "label": "Night", "mode": None, "color": "#A52B20"},
 ]
 SCENE_IDS = [s["id"] for s in SCENES]
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")

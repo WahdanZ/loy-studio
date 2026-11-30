@@ -446,14 +446,47 @@
     );
 
     const agenda = Array.isArray(s.agenda) ? s.agenda.slice(0, 4) : [];
+    const nowDt = new Date();
+    const dowMon0 = (nowDt.getDay() + 6) % 7;
+    const nowMin = nowDt.getHours() * 60 + nowDt.getMinutes();
+    const dayStart = 8 * 60, dayEnd = 20 * 60, daySpan = dayEnd - dayStart;
+    const weekStrip = h("div", { class: "cal-week-strip", "aria-label": "Day of week" },
+      ...["M", "T", "W", "T", "F", "S", "S"].map((lbl, idx) =>
+        h("span", { class: `cal-day${idx === dowMon0 ? " today" : ""}` }, lbl),
+      ),
+    );
+    const tlTrack = h("div", { class: "cal-timeline" },
+      ...(Array.isArray(s.agenda) ? s.agenda : []).map((ev) => {
+        if (!ev.startsAt || !ev.endsAt) return null;
+        const st = new Date(ev.startsAt), en = new Date(ev.endsAt);
+        const sMin = Math.max(dayStart, Math.min(dayEnd, st.getHours() * 60 + st.getMinutes()));
+        const eMin = Math.max(dayStart, Math.min(dayEnd, en.getHours() * 60 + en.getMinutes()));
+        if (eMin <= sMin) return null;
+        const left = ((sMin - dayStart) / daySpan) * 100;
+        const width = Math.max(3, ((eMin - sMin) / daySpan) * 100);
+        const cls = (st.getTime() <= Date.now() && Date.now() < en.getTime()) ? " now" : (en.getTime() <= Date.now() ? " past" : "");
+        return h("span", { class: `cal-block${cls}`, style: `left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;`, title: ev.title || "Meeting" });
+      }),
+      h("span", {
+        class: "cal-needle",
+        style: `left:${(((Math.max(dayStart, Math.min(dayEnd, nowMin)) - dayStart) / daySpan) * 100).toFixed(1)}%;`,
+      }),
+    );
+    const tlAxis = h("div", { class: "cal-axis" }, h("span", {}, "08:00"), h("span", {}, "12:00"), h("span", {}, "16:00"), h("span", {}, "20:00"));
     const upNextCard = h("div", { class: "card side-card" },
-      h("h3", {}, "Up Next"),
+      h("div", { style: "display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;" },
+        h("h3", { style: "margin:0;" }, "Today & Timeline"),
+        h("span", { class: "muted", style: "font-size:11px;font-variant-numeric:tabular-nums;" }, nowDt.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })),
+      ),
+      weekStrip,
+      tlTrack,
+      tlAxis,
       agenda.length
-        ? h("ul", { class: "home-activity" }, ...agenda.map((ev) => {
+        ? h("ul", { class: "home-activity", style: "margin-top:10px;" }, ...agenda.map((ev) => {
             const tStr = ev.startsAt ? new Date(ev.startsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
             return h("li", {}, h("time", {}, tStr), h("div", {}, h("div", {}, ev.title || "Meeting")));
           }))
-        : h("p", { class: "muted", style: "font-size:12px;" }, "No upcoming meetings today."),
+        : h("p", { class: "muted", style: "font-size:12px;margin-top:8px;" }, "No upcoming meetings today."),
     );
 
     const act = Array.isArray(s.activity) ? s.activity.slice(0, 8) : [];

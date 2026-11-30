@@ -3,7 +3,21 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 body { overflow: hidden; user-select: none; -webkit-user-select: none; }
 #app { position: fixed; inset: 0; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); transition: transform 2s ease, opacity .6s ease; }
-#app.night { opacity: .35; }
+#app.night {
+  --bg: #070000;
+  --card: #1b0504;
+  --border: #37100d;
+  --text: #bd352e;
+  --clock: #bd352e;
+  --muted: #83251e;
+  --dim: #542018;
+  --accent: #c7372c;
+  background: var(--bg);
+  color: var(--text);
+}
+#app.night .led-img { filter: grayscale(1) brightness(0.55) sepia(1) saturate(6) hue-rotate(318deg); }
+#app.night .alert { color: #c7372c; background: rgba(165, 43, 32, 0.22); border-color: rgba(199, 55, 44, 0.55); }
+#app.night button.on { border-color: #c7372c; background: #2e100d; color: #bd352e; }
 .center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
 .center input { font: inherit; font-size: 20px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); width: min(360px, 90vw); }
 button { font: inherit; font-size: 16px; color: var(--clock); background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 11px 16px; cursor: pointer; }
@@ -57,3 +71,6 @@ button.on { border-color: var(--accent); background: #13254a; color: #fff; }
 .reconnect-box { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 26px; font-size: 18px; }
 .cell.panel .stats b { font-size: max(28px, min(22cqh, 9cqw)); }
 .cell.panel h3 { font-size: max(14px, min(7cqh, 3.2cqw)); }
+@media (prefers-reduced-motion: reduce) {
+  #app, button { transition: none !important; animation: none !important; }
+}
