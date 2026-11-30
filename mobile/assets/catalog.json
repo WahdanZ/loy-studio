@@ -298,6 +298,90 @@
    "emoji": "🎃",
    "label": "Halloween",
    "size": 5664
+  },
+  "41_underwater_diver.gif": {
+   "blurb": "Scuba diver drifting past bubbles",
+   "category": "chill",
+   "emoji": "🤿",
+   "label": "Underwater Diver",
+   "size": 17598
+  },
+  "42_synthwave_highway.gif": {
+   "blurb": "Neon grid highway into the sunset",
+   "category": "chill",
+   "emoji": "🌆",
+   "label": "Synthwave Highway",
+   "size": 11818
+  },
+  "43_midnight_campfire.gif": {
+   "blurb": "Crackling campfire under the night sky",
+   "category": "chill",
+   "emoji": "🏕️",
+   "label": "Midnight Campfire",
+   "size": 9020
+  },
+  "44_deep_sea_jellyfish.gif": {
+   "blurb": "Bioluminescent jellyfish pulsing in the deep",
+   "category": "chill",
+   "emoji": "🪼",
+   "label": "Deep Sea Jellyfish",
+   "size": 13714
+  },
+  "45_rainy_window_night.gif": {
+   "blurb": "Cozy midnight rain against the glass",
+   "category": "chill",
+   "emoji": "🌧️",
+   "label": "Rainy Window (Night)",
+   "size": 14754
+  },
+  "46_northern_lights.gif": {
+   "blurb": "Aurora borealis shimmering over pines",
+   "category": "chill",
+   "emoji": "🌌",
+   "label": "Northern Lights",
+   "size": 34680
+  },
+  "47_coding_terminal.gif": {
+   "blurb": "Animated code lines scrolling in terminal",
+   "category": "work",
+   "emoji": "💻",
+   "label": "Coding Terminal",
+   "size": 2875
+  },
+  "48_deep_focus_zen.gif": {
+   "blurb": "Calm deep-work focus animation",
+   "category": "work",
+   "emoji": "🧘",
+   "label": "Deep Focus (Zen)",
+   "size": 13068
+  },
+  "49_coffee_break_cozy.gif": {
+   "blurb": "Warm coffee steam on a short break",
+   "category": "work",
+   "emoji": "☕",
+   "label": "Coffee Break (Cozy)",
+   "size": 8859
+  },
+  "50_build_successful.gif": {
+   "blurb": "Green build passing celebration",
+   "category": "work",
+   "emoji": "✅",
+   "label": "Build Successful",
+   "size": 10727
+  },
+  "51_on_air_neon.gif": {
+   "blurb": "Glowing red On Air studio sign",
+   "category": "work",
+   "emoji": "🎙️",
+   "label": "On Air (Neon)",
+   "size": 10915
+  },
+  "52_space_invaders.gif": {
+   "blurb": "Classic retro arcade alien wave",
+   "category": "fun",
+   "emoji": "👾",
+   "label": "Space Invaders",
+   "size": 13674
   }
  }
 }

@@ -71,6 +71,19 @@ GIF_CATALOG: Dict[str, GifMeta] = {
     "38_birthday.gif": {"label": "Birthday", "emoji": "🎂", "category": "seasonal", "blurb": "Cake with flickering candles"},
     "39_winter.gif": {"label": "Winter", "emoji": "⛄", "category": "seasonal", "blurb": "Snowman in falling snow"},
     "40_halloween.gif": {"label": "Halloween", "emoji": "🎃", "category": "seasonal", "blurb": "Glowing pumpkin and bats"},
+    # ---- pixel pack vol 1 ----
+    "41_underwater_diver.gif": {"label": "Underwater Diver", "emoji": "🤿", "category": "chill", "blurb": "Scuba diver drifting past bubbles"},
+    "42_synthwave_highway.gif": {"label": "Synthwave Highway", "emoji": "🌆", "category": "chill", "blurb": "Neon grid highway into the sunset"},
+    "43_midnight_campfire.gif": {"label": "Midnight Campfire", "emoji": "🏕️", "category": "chill", "blurb": "Crackling campfire under the night sky"},
+    "44_deep_sea_jellyfish.gif": {"label": "Deep Sea Jellyfish", "emoji": "🪼", "category": "chill", "blurb": "Bioluminescent jellyfish pulsing in the deep"},
+    "45_rainy_window_night.gif": {"label": "Rainy Window (Night)", "emoji": "🌧️", "category": "chill", "blurb": "Cozy midnight rain against the glass"},
+    "46_northern_lights.gif": {"label": "Northern Lights", "emoji": "🌌", "category": "chill", "blurb": "Aurora borealis shimmering over pines"},
+    "47_coding_terminal.gif": {"label": "Coding Terminal", "emoji": "💻", "category": "work", "blurb": "Animated code lines scrolling in terminal"},
+    "48_deep_focus_zen.gif": {"label": "Deep Focus (Zen)", "emoji": "🧘", "category": "work", "blurb": "Calm deep-work focus animation"},
+    "49_coffee_break_cozy.gif": {"label": "Coffee Break (Cozy)", "emoji": "☕", "category": "work", "blurb": "Warm coffee steam on a short break"},
+    "50_build_successful.gif": {"label": "Build Successful", "emoji": "✅", "category": "work", "blurb": "Green build passing celebration"},
+    "51_on_air_neon.gif": {"label": "On Air (Neon)", "emoji": "🎙️", "category": "work", "blurb": "Glowing red On Air studio sign"},
+    "52_space_invaders.gif": {"label": "Space Invaders", "emoji": "👾", "category": "fun", "blurb": "Classic retro arcade alien wave"},
 }
 
 
