@@ -212,7 +212,7 @@ DEVICE_SCHEDULE_DISABLED_MSG = (
     "On-device schedules are turned off: on this display firmware they show the startup logo and "
     "disturb normal switching. Use the Mac schedule instead (it runs while LOY Studio is open)."
 )
-APP_VERSION = "4.4.11"
+APP_VERSION = "4.5.0"
 GITHUB_REPO = "WahdanZ/loy-studio"
 
 
