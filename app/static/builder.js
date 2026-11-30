@@ -7,7 +7,20 @@
 
   const clone = (x) => JSON.parse(JSON.stringify(x));
 
-  let active = null; // { screenId, screenName, kind, sceneId, items, undo, redo, dirty, sel, orient, onClose }
+  let active = null; // { screenId, screenName, kind, sceneId, items, undo, redo, dirty, sel, orient, page, pageCount, onClose }
+
+  const MAX_PAGES = 4;
+  const pageOf = (it) => it.page || 0;
+  const setPage = (it, n) => { if (n > 0) it.page = n; else delete it.page; };
+  /** Pages to show as tabs: every page a card is on, the one being edited, and pages added but still empty. */
+  function pageTotal() {
+    const used = active.items.reduce((m, it) => Math.max(m, pageOf(it) + 1), 1);
+    return Math.min(MAX_PAGES, Math.max(used, active.page + 1, active.pageCount || 1));
+  }
+  function firstOnPage(n) {
+    const i = active.items.findIndex((it) => pageOf(it) === n);
+    return i;
+  }
 
   function isOpen() {
     return active !== null;
@@ -146,7 +159,9 @@
       redo: [],
       dirty: false,
       sel: items.length ? 0 : -1,
-      orient: d.kind === "android" ? "portrait" : "landscape",
+      orient: "landscape", // desk phones and tablets stand on their side; Portrait previews an upright one
+      page: 0,
+      pageCount: 1,
       onClose,
     };
     document.addEventListener("keydown", onBuilderKey);
@@ -159,15 +174,19 @@
     const { desk } = window.LOYDesk.getState();
     const { h, icon } = window.LOYUI;
     const scenes = (desk && desk.scenes) || [];
-    const catalog = (desk && desk.catalog) || [];
+    // Only the cards this kind of display can show (a browser has no phone calendar, notes or music),
+    // so Save never fails with "can't show on this display".
+    const catalog = ((desk && desk.catalog) || []).filter((c) => !Array.isArray(c.kinds) || c.kinds.includes(active.kind));
     const labelMap = Object.fromEntries(catalog.map((c) => [c.id, c.label]));
     const scObj = scenes.find((x) => x.id === active.sceneId);
     const scColor = scObj ? scObj.color : "#3b82f6";
 
     const used = new Set(active.items.map((x) => x.card));
     const maxRows = active.orient === "portrait" ? 6 : 3;
-    const estRows = estimateRows(active.items);
+    const onPage = active.items.map((it, idx) => [it, idx]).filter(([it]) => pageOf(it) === active.page);
+    const estRows = estimateRows(onPage.map(([it]) => it));
     const overflow = estRows > maxRows;
+    const total = pageTotal();
 
     // Left: Card catalog
     const catalogPane = h("div", { class: "builder-catalog" },
@@ -180,7 +199,9 @@
           disabled: isUsed,
           onclick: () => {
             snapshot();
-            active.items.push({ card: c.id, w: c.w || 2, h: c.h || 1 });
+            const card = { card: c.id, w: c.w || 2, h: c.h || 1 };
+            setPage(card, active.page); // a new card goes on the page being edited
+            active.items.push(card);
             active.sel = active.items.length - 1;
             render();
           },
@@ -212,6 +233,8 @@
         active.redo = [];
         active.dirty = false;
         active.sel = active.items.length ? 0 : -1;
+        active.page = 0;
+        active.pageCount = 1;
         render();
       },
     }, ...scenes.map((sc) => h("option", { value: sc.id, selected: sc.id === active.sceneId }, sc.label)));
@@ -235,7 +258,7 @@
       h("button", { type: "button", class: "btn sm", disabled: !active.undo.length, title: "Undo (⌘Z)", onclick: doUndo }, icon("i-undo", "sm")),
       h("button", { type: "button", class: "btn sm", disabled: !active.redo.length, title: "Redo (⇧⌘Z)", onclick: doRedo }, icon("i-redo", "sm")),
       active.dirty ? h("span", { class: "inline", style: "gap:5px;font-size:12px;color:var(--status-warning);" }, h("span", { class: "dirty-dot" }), "Unsaved") : null,
-      overflow ? h("span", { class: "badge warning" }, `Overflows ${maxRows} rows`) : null,
+      overflow ? h("span", { class: "badge warning", title: "Cards that don't fit move to an extra page on that screen" }, `Over ${maxRows} rows: the rest moves to a new page`) : null,
       h("span", { style: "flex:1;" }),
       h("button", {
         type: "button",
@@ -271,7 +294,7 @@
     // Interactive 4-col build grid
     let dragFrom = -1;
     const gridEl = h("div", { class: "build-grid" },
-      ...active.items.map((it, idx) => {
+      ...onPage.map(([it, idx]) => {
         const isScene = it.card === "mode" || it.card === "scene";
         const tile = h("div", {
           class: `build-tile${isScene ? " scene" : ""}`,
@@ -347,8 +370,41 @@
       }),
     );
 
+    // Page tabs: each page is a screen the display swipes to (or flips to, with the slideshow on).
+    const pageTabs = h("div", { class: "builder-pages", role: "tablist", "aria-label": "Pages" },
+      ...Array.from({ length: total }, (_, n) => {
+        const count = active.items.filter((it) => pageOf(it) === n).length;
+        return h("button", {
+          type: "button",
+          role: "tab",
+          class: "builder-page-tab",
+          "aria-selected": n === active.page ? "true" : "false",
+          onclick: () => {
+            active.page = n;
+            const first = firstOnPage(n);
+            active.sel = first;
+            render();
+          },
+        }, `Page ${n + 1}`, h("span", { class: "muted" }, ` · ${count}`));
+      }),
+      total < MAX_PAGES
+        ? h("button", {
+            type: "button",
+            class: "btn sm ghost",
+            onclick: () => {
+              active.pageCount = total + 1;
+              active.page = total;
+              active.sel = -1;
+              render();
+            },
+          }, "+ Add page")
+        : null,
+      onPage.length === 0 ? h("span", { class: "muted builder-pages-hint" }, "Empty page: add cards from the list on the left. Empty pages are left out.") : null,
+    );
+
     const stage = h("div", { class: "builder-stage" },
       topBar,
+      pageTabs,
       h("div", { class: "builder-canvas" },
         h("div", { class: `device-frame${active.orient === "landscape" ? " landscape" : ""}` }, gridEl),
       ),
@@ -375,6 +431,32 @@
                 h("button", { type: "button", class: "btn sm", disabled: selItem.h <= 1, onclick: () => { snapshot(); selItem.h--; render(); } }, "−"),
                 h("strong", { style: "min-width:18px;text-align:center;" }, String(selItem.h)),
                 h("button", { type: "button", class: "btn sm", disabled: selItem.h >= 4, onclick: () => { snapshot(); selItem.h++; render(); } }, "+"),
+              ),
+            ),
+            h("div", { class: "row" },
+              h("span", { class: "muted" }, "Page"),
+              h("div", { class: "inline", style: "gap:6px;" },
+                h("button", {
+                  type: "button",
+                  class: "btn sm",
+                  "aria-label": "Move to the previous page",
+                  disabled: pageOf(selItem) <= 0,
+                  onclick: () => { snapshot(); setPage(selItem, pageOf(selItem) - 1); active.page = pageOf(selItem); render(); },
+                }, "←"),
+                h("strong", { style: "min-width:18px;text-align:center;" }, String(pageOf(selItem) + 1)),
+                h("button", {
+                  type: "button",
+                  class: "btn sm",
+                  "aria-label": "Move to the next page",
+                  disabled: pageOf(selItem) >= MAX_PAGES - 1,
+                  onclick: () => {
+                    snapshot();
+                    setPage(selItem, pageOf(selItem) + 1);
+                    active.page = pageOf(selItem);
+                    active.pageCount = Math.max(active.pageCount || 1, active.page + 1);
+                    render();
+                  },
+                }, "→"),
               ),
             ),
             h("div", { class: "row" },

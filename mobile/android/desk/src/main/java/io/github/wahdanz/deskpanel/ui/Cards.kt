@@ -84,6 +84,9 @@ data class DashState(
 ) {
     val inGrid: Boolean get() = cellHeight > 0f
     val compact: Boolean get() = cellHeight in 1f..150f
+
+    /** Text scale for tall grid cells (up to 1.6x), so a big card reads from across the desk. */
+    val glance: Float get() = if (cellHeight <= 0f) 1f else (cellHeight / 200f).coerceIn(1f, 1.6f)
 }
 
 /** What a card can do. */

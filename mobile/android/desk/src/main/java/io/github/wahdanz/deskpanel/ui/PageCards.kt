@@ -148,24 +148,29 @@ fun MacStatsCard(s: DashState) {
         )
         return
     }
-    Text(feed.hub, color = Desk.dim, fontSize = 13.sp)
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Stat("CPU", "${st.cpu}%", st.cpu)
-        Stat("Memory", "${st.ram}%", st.ram)
-        st.battery?.let { Stat(if (st.charging == true) "Battery ⚡" else "Battery", "$it%", 100 - it) }
-        st.diskFreeGb?.let { Stat("Disk free", "$it GB", null) }
+    val g = s.glance
+    Text(feed.hub, color = Desk.dim, fontSize = (13 * g).sp)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = if (g > 1f) Arrangement.SpaceEvenly else Arrangement.spacedBy(18.dp),
+    ) {
+        Stat("CPU", "${st.cpu}%", st.cpu, g)
+        Stat("Memory", "${st.ram}%", st.ram, g)
+        st.battery?.let { Stat(if (st.charging == true) "Battery ⚡" else "Battery", "$it%", 100 - it, g) }
+        st.diskFreeGb?.let { Stat("Disk free", "$it GB", null, g) }
     }
 }
 
 @Composable
-private fun Stat(label: String, value: String, load: Int?) {
+private fun Stat(label: String, value: String, load: Int?, scale: Float = 1f) {
+    val bar = 64 * scale
     Column {
-        Text(value, color = Desk.clock, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = Desk.muted, fontSize = 13.sp)
+        Text(value, color = Desk.clock, fontSize = (30 * scale).sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Desk.muted, fontSize = (13 * scale).sp)
         if (load != null) {
-            Box(Modifier.padding(top = 4.dp).width(64.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Desk.border)) {
+            Box(Modifier.padding(top = 4.dp).width(bar.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Desk.border)) {
                 Box(
-                    Modifier.width((64 * load.coerceIn(0, 100) / 100).dp).height(4.dp)
+                    Modifier.width((bar * load.coerceIn(0, 100) / 100).dp).height(4.dp)
                         .background(if (load > 85) Color(0xFFEF4444) else Desk.accent),
                 )
             }
@@ -233,7 +238,7 @@ fun SessionsCard(s: DashState) {
             Box(Modifier.size(9.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(x.project + (x.branch?.let { "  ·  $it" } ?: ""), color = Desk.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(x.project + (x.branch?.let { "  ·  $it" } ?: ""), color = Desk.text, fontSize = (16 * s.glance).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val state = when (x.status) {
                     "working" -> "Working" + (x.detail?.let { ": $it" } ?: "")
                     "needs_you" -> "Needs you" + (x.detail?.let { ": $it" } ?: "")
@@ -242,7 +247,7 @@ fun SessionsCard(s: DashState) {
                 }
                 Text(
                     state + if (x.minutesAgo > 0) " · ${x.minutesAgo} min ago" else "",
-                    color = Desk.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Desk.muted, fontSize = (13 * s.glance).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -1986,3 +1986,9 @@ details.advanced > summary { cursor: pointer; color: var(--text-secondary); font
   width: 64px; height: 64px; border-radius: 6px; background: #000; image-rendering: pixelated;
 }
 .gif-pick-none { display: grid; place-items: center; font-size: 22px; color: var(--text-tertiary); }
+
+/* Layout Builder › page tabs */
+.builder-pages { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.builder-page-tab { font: inherit; font-size: 12.5px; padding: 5px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.builder-page-tab[aria-selected="true"] { background: var(--bg-raised); border-color: var(--accent-fill); color: var(--text-primary); }
+.builder-pages-hint { font-size: 12px; margin-left: var(--space-2); }

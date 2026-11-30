@@ -4735,6 +4735,17 @@ async def handle_desk_admin_alerts(req: web.Request) -> web.Response:
     return web.json_response(_desk(req).public())
 
 
+async def handle_desk_admin_slideshow(req: web.Request) -> web.Response:
+    body = await _desk_json(req)
+    try:
+        await _desk(req).set_display_slideshow(req.match_info["id"], body.get("seconds", 0))
+    except KeyError:
+        return web.json_response({"error": "No such display"}, status=404)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(_desk(req).public())
+
+
 async def handle_desk_admin_role(req: web.Request) -> web.Response:
     body = await _desk_json(req)
     try:
@@ -4985,6 +4996,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/displays/{id}/layout", handle_desk_admin_layout)
     app.router.add_post("/api/desk/admin/displays/{id}/alerts", handle_desk_admin_alerts)
     app.router.add_post("/api/desk/admin/displays/{id}/role", handle_desk_admin_role)
+    app.router.add_post("/api/desk/admin/displays/{id}/slideshow", handle_desk_admin_slideshow)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
 

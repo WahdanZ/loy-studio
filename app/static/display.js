@@ -78,6 +78,8 @@
   let ws = null, retry = 1000, dropTimer = null;
   let st = null, layout = { cards: [], deck: [] }, feed = null;
   let wakeLock = null;
+  // Pages: the Mac's `page` per card, plus extra pages for cards that don't fit this screen.
+  let page = 0, pageScene = null, lastTouch = 0, lastFlip = Date.now(), pageCount = 1;
 
   function showReconnectOverlay(show) {
     let el = document.getElementById("reconnectOverlay");
@@ -144,22 +146,54 @@
   const pad = (n) => String(n).padStart(2, "0");
 
   // Same packing as the hub and the phone: each card in the first free spot that fits, in order.
-  function place(items, cols = 4) {
+  function spotsFor(items, cols = 4) {
     const taken = [];
     const fits = (x, y, w, h) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if ((taken[y + dy] || [])[x + dx]) return false; return true; };
-    let rows = 0;
-    for (const it of items) {
+    return items.map((it) => {
       const w = Math.min(it.w, cols), h = it.h;
       for (let y = 0; ; y++) {
         let spot = -1;
         for (let x = 0; x <= cols - w; x++) if (fits(x, y, w, h)) { spot = x; break; }
         if (spot < 0) continue;
         for (let dy = 0; dy < h; dy++) { taken[y + dy] = taken[y + dy] || []; for (let dx = 0; dx < w; dx++) taken[y + dy][spot + dx] = true; }
-        rows = Math.max(rows, y + h);
-        break;
+        return { x: spot, y, w, h };
+      }
+    });
+  }
+  function place(items, cols = 4) {
+    return spotsFor(items, cols).reduce((rows, p) => Math.max(rows, p.y + p.h), 0);
+  }
+
+  // Same rule as the hub (desk_layout.pages) and the phone (DeskGrid.pages): group by `page`, then
+  // cards that don't fit in rowsFit rows move to an extra page after it. A too-tall card gets its own page.
+  function pages(items, rowsFit, cols) {
+    const out = [];
+    const nums = [...new Set(items.map((it) => it.page || 0))].sort((a, b) => a - b);
+    for (const n of nums) {
+      let rest = items.filter((it) => (it.page || 0) === n);
+      while (rest.length) {
+        const spots = spotsFor(rest, cols);
+        let fit = rest.filter((_, i) => spots[i].y + spots[i].h <= rowsFit);
+        if (!fit.length) fit = rest.slice(0, 1);
+        out.push(fit);
+        rest = rest.filter((it) => !fit.includes(it));
       }
     }
-    return rows;
+    return out;
+  }
+
+  const MIN_ROW_PX = 130, GAP_PX = 14, CHROME_PX = 22;
+  function rowsThatFit() {
+    const cs = getComputedStyle(app);
+    const hpx = app.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - CHROME_PX;
+    return Math.max(1, Math.floor((hpx + GAP_PX) / (MIN_ROW_PX + GAP_PX)));
+  }
+
+  function goPage(n) {
+    if (pageCount < 2) return;
+    page = ((n % pageCount) + pageCount) % pageCount;
+    lastFlip = Date.now();
+    render();
   }
 
   function sessionLine(x) {
@@ -259,8 +293,15 @@
     const items = (layout.items || [])
       .filter((it) => it.card !== "weather" && it.card !== "notes" && it.card !== "music" && it.card !== "displays")
       .map((it) => ({ ...it, w: Math.min(it.w, cols) }));
-    const rows = Math.max(1, place(items, cols));
-    const cells = items.map((it) => {
+    // A phone's browser scrolls, so only the Mac's own pages split it; bigger screens also move what
+    // doesn't fit onto extra pages. A new scene starts on its first page.
+    const groups = pages(items, narrow ? Infinity : rowsThatFit(), cols);
+    if (st.scene !== pageScene) { pageScene = st.scene; page = 0; lastFlip = Date.now(); }
+    pageCount = Math.max(1, groups.length);
+    if (page >= pageCount) page = 0;
+    const shown = groups[page] || [];
+    const rows = Math.max(1, place(shown, cols));
+    const cells = shown.map((it) => {
       const view = cardView(it.card, now);
       if (!view) return null;
       const bare = it.card === "clock" || it.card === "mode" || it.card === "controls";
@@ -270,15 +311,46 @@
     app.classList.toggle("narrow", narrow);
     const alerts = (st.alerts || []).map((a) => h("div", { class: "alert" }, `⚠ ${a.text}`));
     const rowSize = narrow ? `minmax(${NARROW_ROW_PX}px,1fr)` : "minmax(0,1fr)";
+    const scene = (st.scenes || []).find((x) => x.id === st.scene);
+    const strip = h("div", { class: "scene-strip", style: scene ? `background:${scene.color}` : "display:none" });
+    const dots = pageCount > 1
+      ? h("div", { class: "pdots", role: "tablist", "aria-label": "Pages" }, ...groups.map((_, i) =>
+          h("button", { class: i === page ? "on" : "", "aria-label": `Page ${i + 1}`, "aria-selected": i === page ? "true" : "false", onclick: () => goPage(i) })))
+      : null;
+    const foot = h("div", { class: "desk-foot" },
+      scene ? h("span", { class: "foot-scene" }, h("span", { class: "dot", style: `background:${scene.color}` }), scene.label) : h("span"),
+      dots || h("span"),
+      h("span"));
     app.replaceChildren(...alerts.length ? [h("div", { class: "alerts" }, ...alerts)] : [],
-      h("div", { class: "desk", style: `grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},${rowSize})` }, ...cells));
+      h("div", { class: "desk", style: `grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},${rowSize})` }, ...cells),
+      foot);
+    document.querySelector(".scene-strip")?.remove();
+    document.body.append(strip);
   }
+
+  // Swipe or arrow keys move between pages; any touch pauses the slideshow for two minutes.
+  let downX = null;
+  app.addEventListener("pointerdown", (e) => { downX = e.clientX; lastTouch = Date.now(); });
+  app.addEventListener("pointerup", (e) => {
+    if (downX !== null && Math.abs(e.clientX - downX) > 60) goPage(page + (e.clientX < downX ? 1 : -1));
+    downX = null;
+  });
+  document.addEventListener("keydown", (e) => {
+    lastTouch = Date.now();
+    if (e.key === "ArrowRight" || e.key === "PageDown") goPage(page + 1);
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") goPage(page - 1);
+  });
+  setInterval(() => {
+    const every = (layout && layout.slideshow) || 0;
+    const now = Date.now();
+    if (every > 0 && pageCount > 1 && now - lastTouch > 120000 && now - lastFlip >= every * 1000) goPage(page + 1);
+  }, 1000);
   const NARROW_PX = 700;
   const NARROW_ROW_PX = 150;
   let lastNarrow = window.innerWidth < NARROW_PX;
   window.addEventListener("resize", () => {
-    const n = window.innerWidth < NARROW_PX;
-    if (n !== lastNarrow) { lastNarrow = n; render(); }
+    lastNarrow = window.innerWidth < NARROW_PX;
+    render(); // the rows that fit change with the window, so the pages can too
   });
 
   // Clock, countdown and burn-in drift.
