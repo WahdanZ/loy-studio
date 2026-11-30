@@ -215,12 +215,25 @@ def _install_macos_menubar(base_url: str, win, on_quit=None) -> None:
         global _MENU_FEEDBACK
         _MENU_FEEDBACK = show_feedback
 
+        join_count = [0]  # screens waiting to join, kept current by _sync_scene_checks
+
+        def _refresh_status_line() -> None:
+            """The one place that writes the status line, so the two pollers never disagree (no flicker)."""
+            if time.monotonic() < feedback_until[0]:
+                return  # an error message is showing for a few seconds
+            line = _status_line(base_url)
+            joins = join_count[0]
+            if joins > 0:
+                noun = "screen" if joins == 1 else "screens"
+                text = f"● {joins} {noun} waiting to join — Open Screens"
+            else:
+                text = line
+            AppHelper.callAfter(status_mi.setTitle_, text)
+            AppHelper.callAfter(item.button().setTitle_, "▣ LOY" if line.startswith("●") else "▣ LOY ○")
+
         def _poll_status() -> None:
             while True:
-                if time.monotonic() >= feedback_until[0]:
-                    line = _status_line(base_url)
-                    AppHelper.callAfter(status_mi.setTitle_, line)
-                    AppHelper.callAfter(item.button().setTitle_, "▣ LOY" if line.startswith("●") else "▣ LOY ○")
+                _refresh_status_line()
                 time.sleep(5.0)
 
         threading.Thread(target=_poll_status, daemon=True).start()
@@ -241,69 +254,100 @@ def _install_macos_menubar(base_url: str, win, on_quit=None) -> None:
             parent_menu.addItem_(mi)
             return sub
 
-        def show_window() -> None:
+        def go_to(route: str) -> None:
+            # Route inside the running page instead of reloading it, so an unsaved canvas, animation or
+            # layout draft survives (the router asks before leaving a layout draft). evaluate_js waits
+            # for the page, so it runs off the AppKit main thread to avoid blocking the menu.
+            js = f"window.LOYRouter ? window.LOYRouter.go({json.dumps(route)}) : (location.hash = {json.dumps(route)})"
+
+            def run() -> None:
+                try:
+                    win.evaluate_js(js)
+                except Exception:
+                    logging.getLogger("loy.menubar").debug("Menu bar navigation failed", exc_info=True)
+
+            threading.Thread(target=run, daemon=True).start()
+
+        def show_window(route: str = "") -> None:
             NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
             try:
                 win.show()
                 win.restore()
             except Exception:
                 pass
+            if route:
+                go_to(route)
 
-        add_action(menu, "Open LOY Studio Window", show_window)
+        add_action(menu, "Open LOY Studio", lambda: show_window())
+        open_sub = add_submenu(menu, "Open Section")
+        add_action(open_sub, "Home", lambda: show_window("home"))
+        add_action(open_sub, "Screens", lambda: show_window("screens"))
+        add_action(open_sub, "Automations", lambda: show_window("automations"))
+        add_action(open_sub, "Library", lambda: show_window("library"))
+        add_action(open_sub, "Settings", lambda: show_window("settings"))
         menu.addItem_(NSMenuItem.separatorItem())
 
-        # Clocks submenu (quick 1-click switch!)
-        clocks_menu = add_submenu(menu, "🕒 Clocks & Live Widgets")
-        add_action(clocks_menu, "📅 Workday Calendar + Clock", lambda: _post_local_async(base_url, "/api/calendar_clock", {}))
-        add_action(clocks_menu, "🌤️ Live Weather + Clock", lambda: _post_local_async(base_url, "/api/weather_clock", {}))
-        add_action(clocks_menu, "🌅 Synthwave Sun Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_synthwave_sun", "color": "#38bdf8", "accent": "#ec4899"}))
-        add_action(clocks_menu, "💻 Hacker Terminal Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_matrix_terminal", "color": "#10b981", "accent": "#34d399"}))
-        add_action(clocks_menu, "✨ Starlight Night Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_galaxy_stars", "color": "#fde047", "accent": "#38bdf8"}))
-
-        # Work Modes submenu
-        modes_menu = add_submenu(menu, "⚡ Work Modes & Pixel Art")
-        for label, fname in [
-            ("🎯 Deep Focus", "09_mode_deep_focus.gif"),
-            ("👨‍💻 Coding (</CODE>)", "10_mode_coding.gif"),
-            ("🔴 ON AIR (Meeting)", "11_mode_on_air_meeting.gif"),
-            ("⛔ Do Not Disturb", "12_mode_do_not_disturb.gif"),
-            ("☕ Coffee Break", "13_mode_coffee_break.gif"),
-            ("🍽️ Lunch", "19_mode_lunch.gif"),
-            ("🏋️ Workout", "20_mode_workout.gif"),
-            ("📖 Reading", "21_mode_reading.gif"),
-            ("📅 Meeting Soon", "23_mode_meeting_soon.gif"),
-            ("⏺️ Recording", "24_mode_recording.gif"),
-            ("🌴 Out of Office", "25_mode_out_of_office.gif"),
-            ("🚗 On My Way", "26_mode_on_my_way.gif"),
-            ("🚀 Ship It", "27_mode_ship_it.gif"),
-            ("❌ Build Failed", "28_mode_build_failed.gif"),
-            ("🎧 Lo-Fi Vibe", "16_mode_music_vibe.gif"),
-            ("🎮 Gaming", "15_mode_gaming_chill.gif"),
-            ("⏳ Away / BRB", "17_mode_away_brb.gif"),
-            ("😴 Sleep", "22_mode_sleep.gif"),
-            ("🌙 Done / Night", "18_mode_done_offline.gif"),
-            ("👾 Cyber Eyes", "01_cyber_eyes.gif"),
-            ("🟩 Matrix Rain", "03_matrix_rain.gif"),
-            ("🌈 Rainbow Wave", "05_rainbow_wave.gif"),
+        # Desk Scenes (P5-01: sets scene across LED + all joined screens, never LED-only)
+        scene_items: dict[str, tuple[object, str]] = {}
+        for sid, slabel in [
+            ("coding", "Coding"),
+            ("meeting", "Meeting"),
+            ("focus", "Focus"),
+            ("break", "Break"),
+            ("away", "Away"),
+            ("night", "Night"),
         ]:
-            add_action(modes_menu, label, lambda f=fname: _post_local_async(base_url, "/api/gif_pack/send", {"filename": f}))
+            t_id = tag_counter[0]
+            tag_counter[0] += 1
+            actions[t_id] = lambda s=sid: _post_local_async(base_url, "/api/desk/admin/scene", {"scene": s, "until": "next"})
+            mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(f"   {slabel}", "handleItem:", "")
+            mi.setTarget_(handler)
+            mi.setTag_(t_id)
+            menu.addItem_(mi)
+            scene_items[sid] = (mi, slabel)
 
-        # Top-level favorites for instant 1-click switching!
+        add_action(menu, "Resume Automatic", lambda: _post_local_async(base_url, "/api/desk/admin/resume", {}))
+        add_action(menu, "Start Focus (25m)", lambda: _post_local_async(base_url, "/api/desk/admin/timer", {"action": "start"}))
         menu.addItem_(NSMenuItem.separatorItem())
-        add_action(menu, "📅 Workday Calendar + Clock", lambda: _post_local_async(base_url, "/api/calendar_clock", {}))
-        add_action(menu, "🌤️ Live Weather + Clock", lambda: _post_local_async(base_url, "/api/weather_clock", {}))
-        add_action(menu, "🔴 ON AIR (Meeting)", lambda: _post_local_async(base_url, "/api/gif_pack/send", {"filename": "11_mode_on_air_meeting.gif"}))
-        add_action(menu, "👨‍💻 Coding Mode", lambda: _post_local_async(base_url, "/api/gif_pack/send", {"filename": "10_mode_coding.gif"}))
-        add_action(menu, "💧 Drink Water Flash", lambda: _post_local_async(base_url, "/api/hydration_now", {"duration_s": 10}))
+
+        def _sync_scene_checks() -> None:
+            while True:
+                try:
+                    req = urllib.request.Request(f"{base_url}/api/desk/admin/state", headers={"X-LOY-Source": "Menu Bar"})
+                    with urllib.request.urlopen(req, timeout=2) as resp:
+                        d = json.loads(resp.read().decode("utf-8"))
+                    cur = d.get("scene")
+                    joins = len(d.get("joins") or [])
+                    for sid, (mi, slabel) in scene_items.items():
+                        prefix = "✓ " if sid == cur else "   "
+                        AppHelper.callAfter(mi.setTitle_, f"{prefix}{slabel}")
+                    if joins != join_count[0]:
+                        join_count[0] = joins
+                        _refresh_status_line()  # show or clear the join notice now, not on the next 5 s tick
+                except Exception:
+                    pass
+                time.sleep(5.0)
+
+        threading.Thread(target=_sync_scene_checks, daemon=True).start()
+
+        # LED-only Clocks & Overrides submenu
+        clocks_menu = add_submenu(menu, "LED Only · Clocks & Widgets")
+        add_action(clocks_menu, "Workday Calendar Clock", lambda: _post_local_async(base_url, "/api/calendar_clock", {}))
+        add_action(clocks_menu, "Weather Clock", lambda: _post_local_async(base_url, "/api/weather_clock", {}))
+        add_action(clocks_menu, "Synthwave Sun Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_synthwave_sun", "color": "#38bdf8", "accent": "#ec4899"}))
+        add_action(clocks_menu, "Hacker Terminal Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_matrix_terminal", "color": "#10b981", "accent": "#34d399"}))
+        add_action(clocks_menu, "Starlight Night Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_galaxy_stars", "color": "#fde047", "accent": "#38bdf8"}))
+        add_action(clocks_menu, "Drink Water Alert", lambda: _post_local_async(base_url, "/api/hydration_now", {"duration_s": 10}))
+        add_action(clocks_menu, "Clear LED Override", lambda: _post_local_async(base_url, "/api/desk/admin/led/override/clear", {}))
         menu.addItem_(NSMenuItem.separatorItem())
 
         # Brightness submenu
-        bri_menu = add_submenu(menu, "☀️ Brightness")
+        bri_menu = add_submenu(menu, "LED Brightness")
         for b_lbl, b_val in [("Night (2)", 2), ("Low (5)", 5), ("Medium (9)", 9), ("High (12)", 12), ("Max (15)", 15)]:
             add_action(bri_menu, b_lbl, lambda v=b_val: _post_local_async(base_url, "/api/control", {"action": "brightness", "level": v}))
 
-        add_action(menu, "⏻ Screen On", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": True}))
-        add_action(menu, "⏻ Screen Off", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": False}))
+        add_action(menu, "LED Power On", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": True}))
+        add_action(menu, "LED Power Off", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": False}))
         menu.addItem_(NSMenuItem.separatorItem())
         def quit_app() -> None:
             # NSApp.terminate_ calls exit() without returning to our code, so disconnect BLE

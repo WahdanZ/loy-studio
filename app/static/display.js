@@ -58,7 +58,7 @@
 
   function waitForApproval(id, code) {
     app.replaceChildren(h("div", { class: "center" },
-      h("div", { class: "muted" }, "In LOY Studio on the Mac, open Device and tap Allow. Check the code:"),
+      h("div", { class: "muted" }, "In LOY Studio on the Mac, open Home or Screens and tap Allow. Check the code:"),
       h("div", { class: "code" }, `${code.slice(0, 3)} ${code.slice(3)}`),
       h("div", { class: "dim" }, "Waiting for the Mac…")));
     const poll = async () => {
@@ -75,24 +75,54 @@
   }
 
   // --- live desk ----------------------------------------------------------------------------
-  let ws = null, retry = 1000;
+  let ws = null, retry = 1000, dropTimer = null;
   let st = null, layout = { cards: [], deck: [] }, feed = null;
   let wakeLock = null;
+
+  function showReconnectOverlay(show) {
+    let el = document.getElementById("reconnectOverlay");
+    if (show) {
+      if (!el) {
+        el = h("div", { id: "reconnectOverlay", class: "reconnect-overlay", role: "status" },
+          h("div", { class: "reconnect-box" },
+            h("strong", {}, "Reconnecting to desk host…"),
+            h("div", { class: "muted", style: "font-size:14px;margin-top:4px;" }, "Waiting for LOY Studio on the Mac"),
+          ),
+        );
+        document.body.append(el);
+      }
+    } else if (el) {
+      el.remove();
+    }
+  }
 
   function connect() {
     const token = store.get();
     if (!token) { showJoin(); return; }
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/desk/ws`);
-    ws.onopen = () => { retry = 1000; ws.send(JSON.stringify({ type: "hello", token, caps: ["cards"], screen: [innerWidth, innerHeight] })); };
+    ws.onopen = () => {
+      retry = 1000;
+      clearTimeout(dropTimer);
+      dropTimer = null;
+      showReconnectOverlay(false);
+      setStatus("");
+      keepAwake();
+      ws.send(JSON.stringify({ type: "hello", token, caps: ["cards"], screen: [innerWidth, innerHeight] }));
+    };
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch (_) { return; }
-      if (m.type === "error" && m.error === "not_paired") { store.set(null); ws.onclose = null; showJoin("This screen was removed from the desk. Join again."); return; }
+      if (m.type === "error" && m.error === "not_paired") { store.set(null); ws.onclose = null; showReconnectOverlay(false); showJoin("This screen was removed from the desk. Join again."); return; }
       if (m.type === "state") st = m;
       else if (m.type === "layout") layout = m;
       else if (m.type === "feed") feed = m;
       render();
     };
-    ws.onclose = () => { setStatus("Reconnecting…"); setTimeout(connect, retry); retry = Math.min(retry * 2, 30000); };
+    ws.onclose = () => {
+      setStatus("Reconnecting…");
+      if (!dropTimer) dropTimer = setTimeout(() => showReconnectOverlay(true), 2500);
+      setTimeout(connect, retry);
+      retry = Math.min(retry * 2, 30000);
+    };
   }
 
   function tap(msg) {

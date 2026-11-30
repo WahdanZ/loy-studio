@@ -207,7 +207,7 @@ fun ControlHubView(
             val totalDisplays = (if (isHost) 1 else 0) + state.displayList.size
             if (activeTab == "layouts" && state.displayList.isEmpty()) activeTab = "displays"
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DeskButton("Displays ($totalDisplays)", small = true, active = activeTab == "displays", onClick = { activeTab = "displays" })
+                DeskButton("Screens ($totalDisplays)", small = true, active = activeTab == "displays", onClick = { activeTab = "displays" })
                 DeskButton("Layouts", small = true, enabled = state.displayList.isNotEmpty(), active = activeTab == "layouts", onClick = { activeTab = "layouts" })
                 DeskButton(
                     if (state.rules.enabled) "Rules · On" else "Rules",

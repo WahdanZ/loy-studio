@@ -35,9 +35,9 @@ jobs:
       - name: Run tests & checks
         run: |
           pytest -q tests/
-          node --check app/static/app.js
+          for f in app/static/*.js; do node --check "$f"; done
           node --check matter/bridge.mjs
-          python -m py_compile app/server.py app/smart_features.py app/security.py app/storage.py app/update_signing.py desktop_app.py build_portable.py tools/sign_release.py
+          python -m py_compile app/server.py app/desk_os.py app/desk_rules.py app/smart_features.py app/security.py app/storage.py app/update_signing.py desktop_app.py build_portable.py tools/sign_release.py
       - name: JS protocol port matches Python byte for byte
         run: |
           python tools/gen_js_fixtures.py --check

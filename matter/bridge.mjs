@@ -173,13 +173,13 @@ async function main() {
       id: "loy-mode-onair",
       label: "On Air Mode",
       isActive: (np) => np.active_pin === "pinOnAir",
-      trigger: () => loyPost("/api/gif_pack/send", { filename: "11_mode_on_air_meeting.gif" }),
+      trigger: () => loyPost("/api/desk/admin/scene", { scene: "meeting", until: "next" }),
     },
     {
       id: "loy-mode-coding",
       label: "Coding Mode",
       isActive: (np) => np.active_pin === "pinCoding",
-      trigger: () => loyPost("/api/gif_pack/send", { filename: "10_mode_coding.gif" }),
+      trigger: () => loyPost("/api/desk/admin/scene", { scene: "coding", until: "next" }),
     },
     {
       id: "loy-mode-synthwave",

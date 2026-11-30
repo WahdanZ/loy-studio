@@ -61,7 +61,6 @@
   let deckDraft = null;
   let card = null;
   let activeTab = "displays"; // displays | layouts | rules | deck
-  let linked = true; // when true, LED mode chips sync both LED and phone together
   let editDisplay = null;
   let editScene = null;
   let dragging = null;
@@ -71,36 +70,35 @@
     if (!host || document.getElementById("deskDisplaysCard")) return;
     card = h("div", { class: "card", id: "deskDisplaysCard", style: "margin-bottom:14px;" });
     host.prepend(card);
+    if (window.LOYDesk) {
+      // LOYDesk (home.js) owns polling and screens.js owns #wsDesk when available.
+      card.classList.add("hidden");
+      return;
+    }
     refresh();
-    poll = setInterval(() => { if (!dragging && !card.contains(document.activeElement)) refresh(); }, 2000);
+    poll = setInterval(() => {
+      if (!card || card.classList.contains("hidden")) {
+        clearInterval(poll);
+        poll = null;
+        return;
+      }
+      if (!dragging && !card.contains(document.activeElement)) refresh();
+    }, 2000);
   }
 
   let poll = null;
   let accessKnown = false;
 
   /**
-   * Desk settings work only on the Mac running LOY Studio. On the Mac, add Displays to the phone-size
-   * dock as a sixth item (Device keeps its place). Elsewhere, hide the Displays link and stop polling.
+   * Desk settings work only on the Mac running LOY Studio. Elsewhere, hide the Screens link and stop polling.
    */
   function setMacAccess(onMac) {
     if (accessKnown) return;
     accessKnown = true;
     if (!onMac) {
-      document.querySelectorAll('[data-ws="wsDesk"]').forEach((el) => { el.style.display = "none"; });
+      document.querySelectorAll('[data-ws="wsDesk"], [data-route="screens"]').forEach((el) => { el.style.display = "none"; });
       if (poll) clearInterval(poll);
-      return;
     }
-    const dock = document.querySelector(".mobile-dock");
-    const device = dock && dock.querySelector('[data-ws="wsDevice"]');
-    const nav = document.querySelector('.nav-item[data-ws="wsDesk"]');
-    if (!device || !nav || dock.querySelector('[data-ws="wsDesk"]')) return;
-    const item = device.cloneNode(true);
-    item.dataset.ws = "wsDesk";
-    item.classList.remove("active");
-    item.querySelector("span").textContent = "Displays";
-    item.onclick = () => nav.click(); // app.js wired the existing items at load; reuse its handler
-    dock.appendChild(item);
-    dock.classList.add("dock-6");
   }
 
   async function refresh() {
@@ -155,12 +153,12 @@
 
   async function ledSend(item) {
     try {
-      if (linked && item.scene) {
+      if (item.scene) {
         state = await call("/api/desk/admin/scene", "POST", { scene: item.scene });
         const st = await call("/api/status").catch(() => null);
         if (st) ledState = st;
         render();
-        say(`${item.label} on LED + displays`);
+        say(`${item.label} on all screens`);
         return;
       }
       const path = item.gif ? "/api/gif_pack/send" : item.api;
@@ -169,7 +167,7 @@
       const st = await call("/api/status").catch(() => null);
       if (st) ledState = st;
       render();
-      say(`LED: ${item.label}`);
+      say(`LED only: ${item.label}`);
     } catch (e) { say(e.message); }
   }
 
@@ -197,16 +195,19 @@
     else if (activeTab === "rules") body = rulesBlock(s);
     else if (activeTab === "deck") body = deckEditor(s);
 
-    const badgeStyle = scene
-      ? `background:${scene.color}22;color:${scene.color};border-color:${scene.color}66;`
-      : "";
+    const badgeEl = h(
+      "span",
+      { class: "desk-badge", style: "background:var(--bg-raised);color:var(--text-primary);border-color:var(--border-default);display:inline-flex;align-items:center;gap:6px;" },
+      scene ? h("span", { style: `width:8px;height:8px;border-radius:50%;background:${scene.color};flex-shrink:0;` }) : null,
+      scene ? `${scene.label}${s.auto ? " · Auto" : ""}` : "No scene",
+    );
 
     card.replaceChildren(...[
       h("div", { class: "desk-header" },
         h("div", {},
           h("h2", {}, "Desk & Displays"),
           s.auto ? h("p", { class: "muted", style: "font-size:12px;margin-top:2px;" }, `Automatic: ${s.auto.reason}`) : null),
-        h("span", { class: "desk-badge", style: badgeStyle }, scene ? `${scene.label}${s.auto ? " · Auto" : ""}` : "No scene")),
+        badgeEl),
       controlsBar(s),
       ...s.joins.map(joinBlock),
       ...(s.alerts || []).map((a) => h("div", { class: "desk-alert-banner" }, `⚠ ${a.text}`)),
@@ -233,13 +234,7 @@
       h("button", {
         class: `btn sm${sleeping ? " primary" : ""}`,
         onclick: () => post("/api/desk/admin/scene", { scene: sleeping ? "coding" : "night" }, sleeping ? "Desk awake" : "Desk sleeping (LED off)"),
-      }, sleeping ? "☀️ Wake desk" : "🌙 Sleep desk"),
-      h("button", {
-        class: `desk-chip${linked ? " on" : ""}`,
-        style: "margin-left:auto;",
-        title: "When linked, mode taps update both the LED panel and phone together",
-        onclick: () => { linked = !linked; render(); say(linked ? "Displays linked" : "LED independent"); },
-      }, linked ? "🔗 Displays linked" : "🔓 LED independent"));
+      }, sleeping ? "☀️ Wake desk" : "🌙 Sleep desk"));
   }
 
   function joinBlock(j) {
@@ -305,11 +300,20 @@
       onchange: (e) => ledCtrl({ action: "brightness", level: Number(e.target.value) }, `Brightness ${e.target.value}/15`),
     });
 
-    const quickChips = LED_QUICK.map((item) => {
+    const sceneChips = LED_QUICK.filter((item) => item.scene).map((item) => {
       const active = !!(previewUrl && item.gif && previewUrl.endsWith(item.gif));
       return h("button", {
         class: `desk-chip${active ? " on" : ""}`,
         disabled: !connected,
+        onclick: () => ledSend(item),
+      }, item.label);
+    });
+    const ledOnlyChips = LED_QUICK.filter((item) => !item.scene).map((item) => {
+      const active = !!(previewUrl && item.gif && previewUrl.endsWith(item.gif));
+      return h("button", {
+        class: `desk-chip${active ? " on" : ""}`,
+        disabled: !connected,
+        title: "Shows on LED panel only (does not change other screens)",
         onclick: () => ledSend(item),
       }, item.label);
     });
@@ -344,10 +348,14 @@
                 onclick: () => { const b = document.getElementById("btnQuickScan"); if (b) b.click(); },
               }, "Connect LED")))),
 
-      // 1-click LED Modes & Clocks
-      connected ? h("div", {},
-        h("div", { class: "muted", style: "font-size:11.5px;margin-bottom:6px;" }, "Send to LED panel:"),
-        h("div", { class: "desk-chips" }, ...quickChips)) : null,
+      // 1-click Scenes + LED-only actions
+      connected ? h("div", { style: "display:flex;flex-direction:column;gap:8px;" },
+        h("div", {},
+          h("div", { class: "muted", style: "font-size:11.5px;margin-bottom:5px;" }, "All screens (sets scene):"),
+          h("div", { class: "desk-chips" }, ...sceneChips)),
+        h("div", {},
+          h("div", { class: "muted", style: "font-size:11.5px;margin-bottom:5px;" }, "LED only:"),
+          h("div", { class: "desk-chips" }, ...ledOnlyChips))) : null,
 
       // Quick text send
       connected ? h("div", { class: "inline", style: "gap:6px;" },
@@ -426,11 +434,18 @@
           h("input", {
             type: "checkbox",
             checked: d.role === "remote",
-            onchange: (e) => {
+            onchange: async (e) => {
               const on = e.target.checked;
-              if (on && !confirm(`${d.name} can then change scenes, layouts and rules, and allow new screens.`)) {
-                e.target.checked = false;
-                return;
+              if (on) {
+                const ok = await window.LOYUI.dialog({
+                  title: `Make ${d.name} a remote?`,
+                  body: `${d.name} will be able to change scenes, layouts, and rules, and approve new screens.`,
+                  confirm: "Make remote",
+                });
+                if (!ok) {
+                  e.target.checked = false;
+                  return;
+                }
               }
               post(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/role`, { role: on ? "remote" : "display" }, on ? `${d.name} is now a remote` : `${d.name} is now a display`);
             },
@@ -444,7 +459,13 @@
           class: "btn sm danger",
           style: "margin-left:auto;",
           onclick: async () => {
-            if (!confirm(`Remove ${d.name} from the desk? It can join again later.`)) return;
+            const ok = await window.LOYUI.dialog({
+              title: `Remove ${d.name}?`,
+              body: `Remove ${d.name} from the desk? It can join again later with a new join code.`,
+              confirm: "Remove screen",
+              danger: true,
+            });
+            if (!ok) return;
             try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}`, "DELETE"); render(); } catch (e) { say(e.message); }
           },
         }, "Remove")));
@@ -516,7 +537,12 @@
         h("button", {
           class: "btn sm",
           onclick: async () => {
-            if (!confirm(`Use this layout in every scene on ${d.name}?`)) return;
+            const ok = await window.LOYUI.dialog({
+              title: `Apply layout to all scenes?`,
+              body: `Use this layout in every scene on ${d.name}? Custom layouts for other scenes will be replaced.`,
+              confirm: "Use in every scene",
+            });
+            if (!ok) return;
             for (const sc of s.scenes) {
               try { state = await call(`/api/desk/admin/displays/${encodeURIComponent(d.id)}/layout`, "POST", { scene: sc.id, items }); } catch (e) { say(e.message); return; }
             }

@@ -364,7 +364,7 @@ private fun DisplaysCard(s: DashState, a: DashActions) {
         if (led != null) LedBezel(led.second)
         Spacer(Modifier.size(14.dp))
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Displays", color = Desk.dim, fontSize = 14.sp)
+            Text("Screens", color = Desk.dim, fontSize = 14.sp)
             for ((d, st) in s.displays) DisplayRow(d, st, a)
         }
     }

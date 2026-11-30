@@ -656,3 +656,223 @@ def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
         await asyncio.sleep(0.3)
         assert not S.state.now_playing.get("preview_url")
     run(body)
+
+
+def test_status_exposes_capabilities(monkeypatch):
+    async def body(c):
+        r = await c.get("/api/status")
+        assert r.status == 200
+        data = await r.json()
+        # Existing keys stay intact
+        for k in ("connected", "app_version", "mode", "now_playing", "schedule_summary"):
+            assert k in data
+        caps = data["capabilities"]
+        expected = {
+            "mac_context",
+            "calendar_eventkit",
+            "device_schedule",
+            "pillow",
+            "ffmpeg",
+            "lan",
+            "updater",
+            "matter",
+        }
+        assert set(caps.keys()) == expected
+        assert all(isinstance(v, bool) for v in caps.values())
+        assert caps["device_schedule"] is False
+        assert caps["pillow"] is True
+
+        monkeypatch.setattr(S, "DEVICE_SCHEDULE_ENABLED", True)
+        r2 = await c.get("/api/status")
+        assert (await r2.json())["capabilities"]["device_schedule"] is True
+    run(body)
+
+
+def test_led_override_and_scene_until_and_activity():
+    """SM-1..SM-4: LED-only sends set led.override; scene changes clear it; until expires; activity records events."""
+    async def body(c):
+        await _connect(c)
+        r = await c.post("/api/desk/admin/scene", json={"scene": "coding", "until": "hour"})
+        assert r.status == 200
+        st = await r.json()
+        assert st["scene"] == "coding"
+        assert st["manualUntilMode"] == "hour"
+        assert isinstance(st["manualUntil"], int) and st["manualUntil"] > 0
+        assert st["led"]["override"] is None
+        assert any(a["what"] == "Coding" for a in st["activity"])
+
+        # LED-only GIF send sets explicit led.override
+        r2 = await c.post("/api/gif_pack/send", json={"filename": "11_mode_on_air_meeting.gif"})
+        assert r2.status == 200
+        st2 = await (await c.get("/api/desk/admin/state")).json()
+        assert st2["led"]["override"] is not None
+        assert st2["led"]["override"]["content"] == "11_mode_on_air_meeting.gif"
+        assert st2["led"]["override"]["label"]
+        assert any(a["what"].startswith("LED:") for a in st2["activity"])
+
+        # Clearing override restores scene and clears led.override
+        st3 = await (await c.post("/api/desk/admin/led/override/clear", json={})).json()
+        assert st3["led"]["override"] is None
+
+        # Another LED-only send followed by a scene change clears override
+        await c.post("/api/gif_pack/send", json={"filename": "27_mode_ship_it.gif"})
+        st4 = await (await c.get("/api/desk/admin/state")).json()
+        assert st4["led"]["override"] is not None
+        st5 = await (await c.post("/api/desk/admin/scene", json={"scene": "focus", "until": "next"})).json()
+        assert st5["scene"] == "focus"
+        assert st5["led"]["override"] is None
+        assert st5["manualUntilMode"] == "next"
+
+        # Resume automatic clears manual mode
+        st6 = await (await c.post("/api/desk/admin/resume", json={})).json()
+        assert st6["manual"] is False
+        assert any(a["what"] == "Automatic resumed" for a in st6["activity"])
+    run(body)
+
+
+def test_manual_until_reverts_on_expiry_and_last_seen_on_disconnect(tmp_path):
+    """SM-2 & SM-4 unit test on DeskOS directly with controllable clock."""
+    from app.desk_os import DeskOS
+
+    now = [1_700_000_000.0]
+
+    async def body():
+        desk = DeskOS(tmp_path / "desk.json", "Test Mac", clock=lambda: now[0])
+        desk.rules_settings["enabled"] = True
+        desk.rules_settings["rules"]["night"] = False
+        await desk.set_scene("focus", manual=True, until=int((now[0] + 60) * 1000))
+        assert desk.manual is True and desk.manual_until is not None
+
+        # Before expiry: stays manual even if a rule matches (idle -> away)
+        await desk.evaluate({"idleSeconds": 900, "minuteOfDay": 14 * 60})
+        assert desk.scene == "focus" and desk.manual is True
+
+        # After expiry: reverts to automatic rule (idle -> away)
+        now[0] += 120
+        await desk.evaluate({"idleSeconds": 900, "minuteOfDay": 14 * 60 + 2})
+        assert desk.manual is False
+        assert desk.scene == "away"
+        assert desk.manual_until is None
+
+        # lastSeen recorded on disconnect (SM-4)
+        req = desk.request_join("Pixel 4a", "android")
+        d = desk.answer_join(req["id"], True)
+        assert d is not None
+
+        class _WS:
+            async def send_json(self, _m): pass
+            async def close(self): pass
+
+        ws = _WS()
+        await desk.connect(d, ws)
+        now[0] += 30
+        await desk.disconnect(d["id"], ws)
+        pub = desk.public()
+        entry = next(x for x in pub["displayList"] if x["id"] == d["id"])
+        assert entry["online"] is False
+        assert entry["lastSeen"] == int(now[0] * 1000)
+
+    asyncio.run(body())
+
+
+def test_ux_redesign_static_assets_and_invariants():
+    """Phase 6 regression gate: all new static modules serve 200 OK and UX invariants hold."""
+    async def body(c):
+        for path in (
+            "/",
+            "/display",
+            "/static/tokens.css",
+            "/static/style.css",
+            "/static/ui.js",
+            "/static/app.js",
+            "/static/desk.js",
+            "/static/home.js",
+            "/static/screens.js",
+            "/static/builder.js",
+            "/static/automations.js",
+            "/static/display.css",
+            "/static/display.js",
+        ):
+            r = await c.get(path)
+            assert r.status == 200, f"{path} returned {r.status}"
+
+        idx = await (await c.get("/")).text()
+        assert "btnTopSend" not in idx
+        assert "TLV 0x33" not in idx
+        assert 'id="homeDeskMount"' in idx
+        assert 'id="screensMount"' in idx
+        assert 'id="inspector"' in idx
+        assert 'id="autoActivityMount"' in idx
+
+        # Night hue is #6366F1 (AA visible)
+        from app.desk_os import SCENES
+        night = next(s for s in SCENES if s["id"] == "night")
+        assert night["color"].upper() == "#6366F1"
+    run(body)
+
+
+def test_custom_scenes_and_scene_led_binding():
+    """P4-06: custom scenes can be created/deleted, built-ins are protected, and Library GIFs bind to scenes."""
+    async def body(c):
+        r = await c.post("/api/desk/admin/scenes", json={"label": "Deep Write", "color": "#10B981"})
+        assert r.status == 200
+        data = await r.json()
+        cid = data["created"]["id"]
+        assert cid == "deep_write"
+        assert any(s["id"] == cid and s["builtin"] is False for s in data["scenes"])
+
+        # Bind a Library GIF to the custom scene
+        r2 = await c.post(f"/api/desk/admin/scenes/{cid}/led", json={"ledGif": "10_mode_coding.gif"})
+        assert r2.status == 200
+        s2 = next(s for s in (await r2.json())["scenes"] if s["id"] == cid)
+        assert s2["ledGif"] == "10_mode_coding.gif"
+
+        # Built-in scenes cannot be deleted
+        r3 = await c.delete("/api/desk/admin/scenes/coding")
+        assert r3.status == 400
+
+        # Custom scene can be deleted
+        r4 = await c.delete(f"/api/desk/admin/scenes/{cid}")
+        assert r4.status == 200
+        assert not any(s["id"] == cid for s in (await r4.json())["scenes"])
+    run(body)
+
+
+def test_24h_schedule_waits_while_a_desk_rule_is_active_and_records_an_override(monkeypatch, tmp_path):
+    """Desk rules outrank time rules; a time rule that does apply shows up as an LED-only override."""
+    from app.desk_os import DeskOS
+
+    rule = {"id": "r1", "name": "Lunch", "kind": "gif", "target": "19_mode_lunch.gif"}
+    applied: List[str] = []
+
+    async def fake_apply(r, **kw):
+        applied.append(r["id"])
+        S.state.last_applied_rule_id = r["id"]
+        return {}
+
+    class _Connected:
+        is_connected = True
+
+    monkeypatch.setattr(S, "_load_work_schedule", lambda: {"enabled": True, "rules": [rule]})
+    monkeypatch.setattr(S, "_match_schedule_rule", lambda rules, now: rule)
+    monkeypatch.setattr(S, "_apply_schedule_rule", fake_apply)
+    monkeypatch.setattr(S, "_load_smart_config", lambda: {})
+    monkeypatch.setattr(S.state, "transport", _Connected())
+    monkeypatch.setattr(S.state, "context_override", None, raising=False)
+    monkeypatch.setattr(S.state, "last_applied_rule_id", None, raising=False)
+
+    async def body():
+        desk = DeskOS(tmp_path / "desk.json", "Test Mac")
+        monkeypatch.setitem(S._DESK_REF, "desk", desk)
+        desk.rules_settings["enabled"] = True
+        desk.rule_now = "meeting"
+        await S._work_scheduler_tick()
+        assert applied == []  # the meeting wins
+
+        desk.rule_now = None
+        await S._work_scheduler_tick()
+        assert applied == ["r1"]
+        assert desk.led_override and desk.led_override["label"] == "Schedule: Lunch"
+        assert desk.led_override["by"] == "Schedule"
+
+    asyncio.run(body())

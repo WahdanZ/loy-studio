@@ -21,7 +21,7 @@ and newer.
 
 | Focus timer, Mac music and LED mirror | Joining: the Mac asks you to allow the phone |
 | :---: | :---: |
-| <img src="../../../docs/screenshots/desk_phone_focus.jpg" width="420" alt="Focus timer, Mac music and the LED mirror card" /> | <img src="../../../docs/screenshots/desk_mac_join.jpg" width="420" alt="LOY Studio on the Mac with a join request" /> |
+| <img src="../../../docs/screenshots/desk_phone_focus.jpg" width="420" alt="Focus timer, Mac music and the LED mirror card" /> | <img src="../../../docs/screenshots/desk_mac_join.png" width="420" alt="LOY Studio on the Mac with a join request" /> |
 
 Taken on the Android emulator with a test hub and demo data.
 
@@ -31,7 +31,7 @@ Taken on the Android emulator with a test hub and demo data.
 |---|---|
 | **Clock** | Big clock and date. 24-hour, or 12-hour in Settings. |
 | **Next meeting** | From the phone's own calendar and, when joined to the Mac, the Mac's calendar too. A running meeting stays until it ends, then the next one. All-day and declined events are skipped. The phone calendar never leaves the phone. |
-| **Today's meetings (`agenda`)** | The rest of today from both calendars in one list, sorted by time. A meeting in both (same title, start within 5 minutes) is shown once as "Phone + Mac". Add it in LOY Studio › Displays. |
+| **Today's meetings (`agenda`)** | The rest of today from both calendars in one list, sorted by time. A meeting in both (same title, start within 5 minutes) is shown once as "Phone + Mac". Add it in LOY Studio › Screens. |
 | **Weather** | Open-Meteo, only after you type a city. Only the city name is sent. Cached for 30 minutes. |
 | **Modes on every display** | Coding, ON AIR, Focus, Break. The phone shows a coloured banner; the LED panel plays the mode GIF. |
 | **ON AIR during meetings** | On by default. Puts each display back afterwards. A mode you tap during the meeting wins. |
@@ -59,8 +59,8 @@ On first open, LOY Desk asks you to choose a role (switchable anytime in **Setti
 
 - **Display**: the always-on desk dashboard (clock, meetings, weather, modes, LED panel).
 - **Remote**: controls a desk hosted by LOY Studio on the Mac (scenes, focus timer, join requests,
-  display alerts and layouts, and rules). Tick **Remote** next to this phone in LOY Studio on the
-  Mac (`Device › Desk`) to grant remote rights.
+  display alerts and layouts, and rules). Turn on **Remote rights** for this phone in LOY Studio on the
+  Mac (`Screens › <this phone>`) to grant them.
 - **Host**: runs the Desk OS hub on this phone (port 18420, Bonjour `_loystudio._tcp`, foreground
   service "Hosting the desk"), with no Mac needed. Other phones and any browser
   (`http://<phone IP>:18420/display`) join it directly. Toggle **This phone shows the desk too**
