@@ -71,7 +71,7 @@ GIF_CATALOG: Dict[str, GifMeta] = {
     "38_birthday.gif": {"label": "Birthday", "emoji": "🎂", "category": "seasonal", "blurb": "Cake with flickering candles"},
     "39_winter.gif": {"label": "Winter", "emoji": "⛄", "category": "seasonal", "blurb": "Snowman in falling snow"},
     "40_halloween.gif": {"label": "Halloween", "emoji": "🎃", "category": "seasonal", "blurb": "Glowing pumpkin and bats"},
-    # ---- pixel pack vol 1 ----
+    # ---- pixel pack vol 1: 12 original procedural loops (64×64, 32 frames, 120 ms) ----
     "41_underwater_diver.gif": {"label": "Underwater Diver", "emoji": "🤿", "category": "chill", "blurb": "Scuba diver drifting past bubbles"},
     "42_synthwave_highway.gif": {"label": "Synthwave Highway", "emoji": "🌆", "category": "chill", "blurb": "Neon grid highway into the sunset"},
     "43_midnight_campfire.gif": {"label": "Midnight Campfire", "emoji": "🏕️", "category": "chill", "blurb": "Crackling campfire under the night sky"},
@@ -83,7 +83,7 @@ GIF_CATALOG: Dict[str, GifMeta] = {
     "49_coffee_break_cozy.gif": {"label": "Coffee Break (Cozy)", "emoji": "☕", "category": "work", "blurb": "Warm coffee steam on a short break"},
     "50_build_successful.gif": {"label": "Build Successful", "emoji": "✅", "category": "work", "blurb": "Green build passing celebration"},
     "51_on_air_neon.gif": {"label": "On Air (Neon)", "emoji": "🎙️", "category": "work", "blurb": "Glowing red On Air studio sign"},
-    "52_space_invaders.gif": {"label": "Space Invaders", "emoji": "👾", "category": "fun", "blurb": "Classic retro arcade alien wave"},
+    "52_alien_wave.gif": {"label": "Alien Wave", "emoji": "👾", "category": "fun", "blurb": "Retro pixel aliens and a laser cannon"},
 }
 
 

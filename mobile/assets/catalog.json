@@ -376,11 +376,11 @@
    "label": "On Air (Neon)",
    "size": 10915
   },
-  "52_space_invaders.gif": {
-   "blurb": "Classic retro arcade alien wave",
+  "52_alien_wave.gif": {
+   "blurb": "Retro pixel aliens and a laser cannon",
    "category": "fun",
    "emoji": "👾",
-   "label": "Space Invaders",
+   "label": "Alien Wave",
    "size": 13674
   }
  }

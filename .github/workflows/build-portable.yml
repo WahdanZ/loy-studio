@@ -7,6 +7,11 @@ on:
       - main
     tags:
       - "v*"
+  # PRs into main run the tests and the Android build; the portable builds and the release
+  # stay on tags (see the `if:` on those jobs), so a PR can never publish anything.
+  pull_request:
+    branches:
+      - main
 
 # Least privilege by default; only the release job may write.
 permissions:
