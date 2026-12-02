@@ -1,0 +1,66 @@
+import java.security.MessageDigest
+
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+def sherpaVersion = '2.0.3'
+def sherpaAarFile = file("${projectDir}/libs/sherpa-onnx-${sherpaVersion}.aar")
+def sherpaUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-${sherpaVersion}.aar"
+def sherpaSha256 = '4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50'
+
+def computeSha256 = { File f ->
+    def md = MessageDigest.getInstance('SHA-256')
+    f.withInputStream { is ->
+        byte[] buf = new byte[65536]
+        int n
+        while ((n = is.read(buf)) > 0) md.update(buf, 0, n)
+    }
+    md.digest().collect { String.format('%02x', it) }.join('')
+}
+
+// Fetch the official prebuilt Sherpa-ONNX AAR (Apache-2.0) once and verify its SHA-256
+// so we never commit a 52 MB binary into Git while keeping CI & local builds reproducible.
+if (!sherpaAarFile.exists() || computeSha256(sherpaAarFile) != sherpaSha256) {
+    sherpaAarFile.parentFile.mkdirs()
+    def tmp = new File(sherpaAarFile.parentFile, "${sherpaAarFile.name}.tmp")
+    logger.lifecycle("Downloading Sherpa-ONNX ${sherpaVersion} AAR from GitHub Releases...")
+    new URL(sherpaUrl).withInputStream { input ->
+        tmp.withOutputStream { output -> output << input }
+    }
+    def actual = computeSha256(tmp)
+    if (actual != sherpaSha256) {
+        tmp.delete()
+        throw new GradleException("Sherpa-ONNX AAR SHA-256 mismatch: expected ${sherpaSha256}, got ${actual}")
+    }
+    tmp.renameTo(sherpaAarFile)
+}
+
+android {
+    namespace 'io.github.wahdanz.intelligence'
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        minSdk rootProject.ext.minSdkVersion
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation files(sherpaAarFile)
+    implementation "androidx.core:core-ktx:$androidxCoreVersion"
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.json:json:$orgJsonVersion"
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+}

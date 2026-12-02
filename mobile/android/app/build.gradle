@@ -41,6 +41,7 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     implementation project(':desk')
+    implementation project(':intelligence')
     testImplementation "junit:junit:$junitVersion"
     // Real org.json for JVM unit tests (Android's copy is a stub there); reads the golden fixtures.
     testImplementation "org.json:json:$orgJsonVersion"

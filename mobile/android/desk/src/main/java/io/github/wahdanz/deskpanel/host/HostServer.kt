@@ -227,6 +227,7 @@ class HostServer(
                     "signal" -> desk.handleSignal(rec, msg)
                     "tap" -> desk.handleTap(rec, msg)
                     "admin" -> desk.handleAdmin(rec, msg)
+                    "ai.transcription" -> desk.handleTranscription(rec, msg)
                 }
             }
         }

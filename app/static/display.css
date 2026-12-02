@@ -71,6 +71,25 @@ button.on { border-color: var(--accent); background: #13254a; color: #fff; }
 .reconnect-box { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 26px; font-size: 18px; }
 .cell.panel .stats b { font-size: max(28px, min(22cqh, 9cqw)); }
 .cell.panel h3 { font-size: max(14px, min(7cqh, 3.2cqw)); }
+/* Live Captions overlay for TV / large displays */
+.captions-overlay { position: fixed; left: 5vw; right: 5vw; z-index: 40; display: flex; flex-direction: column; gap: 8px; padding: 18px 26px; border-radius: 20px; background: rgba(5, 5, 7, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(12px); color: var(--text); transition: opacity .25s ease; }
+.captions-overlay.pos-bottom { bottom: 32px; }
+.captions-overlay.pos-top { top: 24px; }
+.captions-overlay.pos-full { inset: 24px; justify-content: flex-end; padding: 32px 42px; overflow-y: auto; }
+.captions-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
+.captions-pill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 999px; background: rgba(87, 215, 161, 0.14); color: #57d7a1; font-weight: 600; }
+.captions-pill .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #fa574f; }
+.captions-controls { display: flex; gap: 6px; }
+.captions-controls button { font-size: 12px; padding: 4px 10px; border-radius: 8px; }
+.captions-history { display: flex; flex-direction: column; gap: 6px; opacity: 0.62; font-size: 0.72em; line-height: 1.35; }
+.captions-current { font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: #fff; }
+.captions-current.partial { color: rgba(242, 242, 244, 0.82); font-style: italic; }
+.captions-overlay.sz-s { font-size: clamp(18px, 2vw, 26px); }
+.captions-overlay.sz-m { font-size: clamp(24px, 3vw, 38px); }
+.captions-overlay.sz-l { font-size: clamp(32px, 4.2vw, 54px); }
+.captions-overlay.sz-xl { font-size: clamp(40px, 5.5vw, 72px); }
+#app.night .captions-overlay { background: rgba(12, 0, 0, 0.92); border-color: #37100d; }
+#app.night .captions-current { color: #bd352e; }
 @media (prefers-reduced-motion: reduce) {
-  #app, button { transition: none !important; animation: none !important; }
+  #app, button, .captions-overlay { transition: none !important; animation: none !important; }
 }

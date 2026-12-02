@@ -21,6 +21,18 @@ import io.github.wahdanz.deskpanel.data.Weather
 import io.github.wahdanz.deskpanel.data.WeatherRepo
 import io.github.wahdanz.deskpanel.meeting.MeetingSummarizer
 import io.github.wahdanz.deskpanel.meeting.MeetingTranscriber
+import io.github.wahdanz.intelligence.AudioSourceType
+import io.github.wahdanz.intelligence.CaptionLanguage
+import io.github.wahdanz.intelligence.DeviceCapabilities
+import io.github.wahdanz.intelligence.DeviceCapabilityDetector
+import io.github.wahdanz.intelligence.InferenceBackend
+import io.github.wahdanz.intelligence.LiveCaptionsForegroundService
+import io.github.wahdanz.intelligence.LiveTranscriptionController
+import io.github.wahdanz.intelligence.ModelCatalog
+import io.github.wahdanz.intelligence.ModelSpec
+import io.github.wahdanz.intelligence.PerformanceProfile
+import io.github.wahdanz.intelligence.TranscriptionEvent
+import io.github.wahdanz.intelligence.TranscriptionState
 import io.github.wahdanz.deskpanel.displays.DeskLedRegistry
 import io.github.wahdanz.deskpanel.displays.DisplayHub
 import io.github.wahdanz.deskpanel.host.DeskHostService
@@ -111,6 +123,10 @@ class DeskController(private val app: Context) {
             }
             override fun onHubAdminError(error: String) {
                 _adminError.tryEmit(error)
+            }
+            override fun onHubTranscription(event: JSONObject) {
+                val parsed = TranscriptionEvent.fromProtocolJson(event) ?: return
+                _remoteCaption.value = if (parsed.state == "stopped") null else parsed
             }
             override fun onHubGone() {
                 _hubDesk.value = null
@@ -257,6 +273,13 @@ class DeskController(private val app: Context) {
     private var pomodoroJob: Job? = null
 
     // --- meeting notes & live transcription ----------------------------------------------------
+    val intelligence = LiveTranscriptionController(app)
+    val deviceCapabilities: DeviceCapabilities by lazy { DeviceCapabilityDetector.detect(app) }
+    private val _remoteCaption = MutableStateFlow<TranscriptionEvent?>(null)
+    val remoteCaption: StateFlow<TranscriptionEvent?> = _remoteCaption
+    private var modelDownloadJob: Job? = null
+    @Volatile private var meetingUsingLocalAi = false
+
     private val meetingNotesStore = MeetingNotesStore(File(app.filesDir, "meeting_notes.json"))
     private val transcriber = MeetingTranscriber(app) { finalChunk -> appendTranscriptChunk(finalChunk) }
     private val _meetingNotes = MutableStateFlow(MeetingNotesUiState(records = meetingNotesStore.load()))
@@ -346,6 +369,42 @@ class DeskController(private val app: Context) {
         scope.launch {
             transcriber.notice.collect { note ->
                 if (note != null) _meetingNotes.value = _meetingNotes.value.copy(statusMessage = note)
+            }
+        }
+        LiveCaptionsForegroundService.onStopRequested = {
+            if (meetingUsingLocalAi) stopMeetingRecording() else intelligence.stop()
+        }
+        scope.launch {
+            intelligence.snapshot.collect { snap ->
+                if (!meetingUsingLocalAi) return@collect
+                val active = snap.state == TranscriptionState.LISTENING || snap.state == TranscriptionState.LOADING_MODEL
+                _meetingNotes.value = _meetingNotes.value.copy(
+                    isRecording = active,
+                    partialText = snap.partialText,
+                    statusMessage = when (snap.state) {
+                        TranscriptionState.LOADING_MODEL -> "Loading ${ModelCatalog.byId(snap.activeModelId)?.name ?: "local model"}…"
+                        TranscriptionState.LISTENING -> "On-device · ${ModelCatalog.byId(snap.activeModelId)?.name ?: "Local AI"} (offline)"
+                        TranscriptionState.ERROR -> snap.error ?: "Local AI error"
+                        else -> _meetingNotes.value.statusMessage
+                    },
+                )
+                if (snap.state == TranscriptionState.ERROR) {
+                    meetingUsingLocalAi = false
+                }
+            }
+        }
+        scope.launch {
+            intelligence.events.collect { ev ->
+                if (meetingUsingLocalAi && ev.isFinal && ev.text.isNotBlank()) {
+                    appendTranscriptChunk(ev.text)
+                }
+                if (!settings.value.aiShareToNetwork) return@collect
+                val payload = ev.toProtocolJson()
+                if (isHosting) {
+                    hostRun { hostDesk.handleTranscription(null, payload) }
+                } else if (hubClient.connected) {
+                    hubClient.sendTranscription(payload)
+                }
             }
         }
         loadEvents()
@@ -904,7 +963,40 @@ class DeskController(private val app: Context) {
                 rec.id
             }
         }
-        val ok = transcriber.start(settings.value.meetingSpeechLang)
+        // Prefer 100% offline LOY Intelligence model when installed (uses the user's selected model).
+        val s = settings.value
+        val localSpec = resolveInstalledLocalAsrModel(s.aiModelId)
+        if (localSpec != null) {
+            meetingUsingLocalAi = true
+            val ok = intelligence.start(
+                modelId = localSpec.id,
+                language = CaptionLanguage.fromCode(s.aiLanguage.ifBlank { s.meetingSpeechLang }),
+                profile = PerformanceProfile.fromId(s.aiProfile),
+                backend = InferenceBackend.fromId(s.aiBackend),
+                audioSource = AudioSourceType.fromId(s.aiAudioSource),
+                deviceName = s.deviceName,
+                useForegroundService = true,
+            )
+            if (!ok) {
+                meetingUsingLocalAi = false
+                _meetingNotes.value = _meetingNotes.value.copy(
+                    activeId = recordId,
+                    statusMessage = intelligence.snapshot.value.error ?: "Could not start local AI recording",
+                )
+                return false
+            }
+            recordedPromptKey = currentMeetingInfo()?.first
+            _meetingNotes.value = _meetingNotes.value.copy(
+                activeId = recordId,
+                isRecording = true,
+                prompt = null,
+                statusMessage = "On-device · ${localSpec.name} (offline)",
+            )
+            return true
+        }
+
+        // Fallback to Android SpeechRecognizer only if no local AI model is installed yet.
+        val ok = transcriber.start(s.meetingSpeechLang)
         if (!ok) {
             _meetingNotes.value = _meetingNotes.value.copy(
                 activeId = recordId,
@@ -921,10 +1013,25 @@ class DeskController(private val app: Context) {
         return true
     }
 
+    private fun resolveInstalledLocalAsrModel(preferredId: String): ModelSpec? {
+        if (!intelligence.modelManager.isInstalled(ModelCatalog.SILERO_VAD_ID)) return null
+        val preferred = ModelCatalog.byId(preferredId)
+        if (preferred != null && intelligence.modelManager.isInstalled(preferred.id)) return preferred
+        return ModelCatalog.asrModels.firstOrNull { intelligence.modelManager.isInstalled(it.id) }
+    }
+
     fun stopMeetingRecording() {
-        if (!_meetingNotes.value.isRecording) return
+        if (!_meetingNotes.value.isRecording && !meetingUsingLocalAi) return
         val recordId = _meetingNotes.value.activeId
-        transcriber.stop()
+        if (meetingUsingLocalAi) {
+            val pending = _meetingNotes.value.partialText.trim()
+            meetingUsingLocalAi = false
+            intelligence.stop()
+            _meetingNotes.value = _meetingNotes.value.copy(isRecording = false, partialText = "")
+            if (pending.isNotEmpty()) appendTranscriptChunk(pending)
+        } else {
+            transcriber.stop()
+        }
         if (recordId != null) {
             val nowMs = System.currentTimeMillis()
             updateMeetingRecord(recordId) { it.copy(endedAt = nowMs) }
@@ -1022,7 +1129,13 @@ class DeskController(private val app: Context) {
 
     fun deleteMeetingRecord(recordId: String) {
         if (_meetingNotes.value.isRecording && _meetingNotes.value.activeId == recordId) {
-            transcriber.stop()
+            if (meetingUsingLocalAi) {
+                meetingUsingLocalAi = false
+                intelligence.stop()
+                _meetingNotes.value = _meetingNotes.value.copy(isRecording = false, partialText = "")
+            } else {
+                transcriber.stop()
+            }
         }
         val remaining = _meetingNotes.value.records.filterNot { it.id == recordId }
         val nextActive = if (_meetingNotes.value.activeId == recordId) remaining.firstOrNull()?.id else _meetingNotes.value.activeId
@@ -1041,6 +1154,43 @@ class DeskController(private val app: Context) {
             records = sorted,
             activeId = activeId?.takeIf { id -> sorted.any { it.id == id } } ?: sorted.firstOrNull()?.id,
         )
+    }
+
+    fun startLiveCaptions(): Boolean {
+        val s = settings.value
+        return intelligence.start(
+            modelId = s.aiModelId,
+            language = CaptionLanguage.fromCode(s.aiLanguage),
+            profile = PerformanceProfile.fromId(s.aiProfile),
+            backend = InferenceBackend.fromId(s.aiBackend),
+            audioSource = AudioSourceType.fromId(s.aiAudioSource),
+            deviceName = s.deviceName,
+            useForegroundService = true,
+        )
+    }
+
+    fun pauseLiveCaptions() = intelligence.pause()
+    fun resumeLiveCaptions() = intelligence.resume()
+    fun stopLiveCaptions() = intelligence.stop()
+    fun clearLiveCaptions() = intelligence.clearHistory()
+
+    fun downloadAiModel(spec: ModelSpec) {
+        modelDownloadJob?.cancel()
+        modelDownloadJob = scope.launch {
+            intelligence.modelManager.download(spec)
+        }
+    }
+
+    fun cancelAiModelDownload() {
+        modelDownloadJob?.cancel()
+        modelDownloadJob = null
+    }
+
+    fun deleteAiModel(modelId: String) {
+        if (intelligence.snapshot.value.activeModelId == modelId) {
+            intelligence.unloadModels()
+        }
+        intelligence.modelManager.delete(modelId)
     }
 
     companion object {

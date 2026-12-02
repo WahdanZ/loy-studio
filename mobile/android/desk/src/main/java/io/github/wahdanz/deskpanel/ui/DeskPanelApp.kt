@@ -35,6 +35,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import io.github.wahdanz.deskpanel.hub.DeskGrid
+import io.github.wahdanz.deskpanel.hub.FoundHub
+import io.github.wahdanz.deskpanel.hub.HubClient
+import io.github.wahdanz.deskpanel.hub.MacList
+import io.github.wahdanz.deskpanel.standby.StandByDeviceChip
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,11 +112,13 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
     var showMeetingNotes by remember { mutableStateOf(false) }
+    var showLiveCaptions by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         ctl.home.collect {
             showSettings = false
             showMeetingNotes = false
+            showLiveCaptions = false
             pager.animateScrollToPage(0)
         }
     }
@@ -153,6 +159,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         when {
             showSettings -> showSettings = false
             showMeetingNotes -> showMeetingNotes = false
+            showLiveCaptions -> showLiveCaptions = false
             pager.currentPage != 0 -> scope.launch { pager.animateScrollToPage(0) }
         }
     }
@@ -184,6 +191,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             chooseScene = ctl::chooseScene,
             setCity = { city -> ctl.prefs.update { it.copy(city = city.trim()) } },
             openMeetingNotes = { showMeetingNotes = true },
+            openLiveCaptions = { showLiveCaptions = true },
             startMeetingRecording = { title ->
                 settingsActions.requestMic {
                     ctl.startMeetingRecording(titleHint = title)
@@ -224,7 +232,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         momentQueue = q
     }
 
-    if (standbyState.active && !showSettings && !showMeetingNotes && !isRemote) {
+    if (standbyState.active && !showSettings && !showMeetingNotes && !showLiveCaptions && !isRemote) {
         val nowMs by ctl.now.collectAsState()
         val meeting by ctl.meeting.collectAsState()
         val weather by ctl.weather.collectAsState()
@@ -296,6 +304,31 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             driftPxY = driftY,
         )
         BackHandler(enabled = true) { standbyState = StandByPolicy.manualExit(standbyState) }
+        val foundHubs by ctl.finder.found.collectAsState()
+        val connectedName = (link as? HubClient.Link.Connected)?.hub ?: hubDesk?.hub
+        val savedHubs = ctl.prefs.savedHubs()
+        val combinedFound = remember(foundHubs, savedHubs) {
+            foundHubs + savedHubs.map { sh ->
+                FoundHub(
+                    name = sh.name.ifBlank { MacList.hostPort(sh.url)?.substringBefore(':') ?: "Device" },
+                    address = MacList.hostPort(sh.url) ?: sh.url,
+                )
+            }
+        }
+        val savedAddresses = remember(savedHubs) {
+            savedHubs.mapNotNull { MacList.hostPort(it.url)?.lowercase() }.toSet()
+        }
+        val deviceChips = remember(combinedFound, ctl.prefs.hubUrl, connectedName, savedAddresses) {
+            MacList.rows(combinedFound, ctl.prefs.hubUrl, connectedName).map { r ->
+                StandByDeviceChip(
+                    name = r.name,
+                    address = r.address,
+                    current = r.current,
+                    saved = r.address.lowercase() in savedAddresses,
+                )
+            }
+        }
+        val joiningCode = (link as? HubClient.Link.Joining)?.code
         StandByScreen(
             model = uiModel,
             initialClockFace = settings.standbyClockFace,
@@ -306,6 +339,12 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             onMediaAction = ctl::macMedia,
             onDismissMoment = { momentQueue = MomentPolicy.dismissActive(momentQueue, System.currentTimeMillis()).first },
             onExitStandBy = { standbyState = StandByPolicy.manualExit(standbyState) },
+            onOpenCaptions = { showLiveCaptions = true },
+            devices = deviceChips,
+            joiningCode = joiningCode,
+            onSwitchDevice = { addr -> scope.launch { ctl.hubClient.switchTo(addr, settings.deviceName) } },
+            onCancelJoin = { ctl.hubClient.cancelJoin() },
+            onDeckVisible = { visible -> ctl.setMacListOpen(visible) },
             pages = StandByPage.parseList(settings.standbyPages),
         )
         return
@@ -403,6 +442,9 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         }
         if (showMeetingNotes && !showSettings) {
             MeetingNotesScreen(ctl, settingsActions.requestMic, onClose = { showMeetingNotes = false })
+        }
+        if (showLiveCaptions && !showSettings) {
+            LiveCaptionsScreen(ctl, settingsActions.requestMic, onClose = { showLiveCaptions = false })
         }
         if (showSettings) SettingsScreen(ctl, settingsActions, onClose = { showSettings = false })
     }

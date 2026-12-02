@@ -36,4 +36,5 @@ LOY-Studio-Data/
 mobile/node_modules/
 mobile/ios/App/Pods/
 mobile/android/.gradle/
+mobile/android/intelligence/libs/*.aar
 mobile/www/

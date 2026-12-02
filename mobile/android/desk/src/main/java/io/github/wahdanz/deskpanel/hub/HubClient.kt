@@ -29,6 +29,7 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
         fun onHubFeed(feed: JSONObject)
         fun onHubAdminState(state: JSONObject) {}
         fun onHubAdminError(error: String) {}
+        fun onHubTranscription(event: JSONObject) {}
         fun onHubGone()
     }
 
@@ -94,6 +95,7 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
                         "state" -> {
                             retryMs = 1_000L
                             connectedHub = m.optString("hub").ifBlank { "Mac" }
+                            prefs.hubUrl?.let { u -> prefs.hubToken?.let { t -> prefs.saveHubToken(u, connectedHub ?: "Mac", t) } }
                             // Switching Macs: stay on this one, but keep showing the new one's code.
                             if (_link.value !is Link.Joining) _link.value = Link.Connected(connectedHub ?: "Mac")
                             listener.onHubState(m)
@@ -102,7 +104,11 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
                         "feed" -> listener.onHubFeed(m)
                         "admin_state" -> listener.onHubAdminState(m)
                         "admin_error" -> listener.onHubAdminError(m.optString("error").ifBlank { "Admin action failed" })
-                        "error" -> if (m.optString("error") == "not_paired") forget()
+                        "ai.transcription" -> listener.onHubTranscription(m)
+                        "error" -> if (m.optString("error") == "not_paired") {
+                            prefs.removeSavedHub(prefs.hubUrl)
+                            forget()
+                        }
                     }
                 }
             }
@@ -144,6 +150,12 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
         return ws?.send(JSONObject().put("type", "admin").put("action", action).apply(extras).toString()) == true
     }
 
+    /** Send a local AI transcription event to the hub (only when user enabled sharing). */
+    fun sendTranscription(event: JSONObject): Boolean {
+        if (!connected) return false
+        return ws?.send(event.toString()) == true
+    }
+
     /**
      * Ask the hub to let this phone join. `address` is "192.168.1.10" or "192.168.1.10:18420".
      * Returns null when the request is waiting for Allow on the Mac, else a short error.
@@ -166,8 +178,11 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
                 val st = HttpJson.request("GET", "$base/api/desk/join/$id")
                 when (st.json?.optString("status")) {
                     "allowed" -> {
+                        val tok = st.json.optString("token")
+                        val hubTitle = st.json.optString("hub").ifBlank { host }
                         prefs.hubUrl = base
-                        prefs.hubToken = st.json.optString("token")
+                        prefs.hubToken = tok
+                        prefs.saveHubToken(base, hubTitle, tok)
                         retryMs = 1_000L
                         connect()
                         return@launch
@@ -182,6 +197,27 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
             if (_link.value is Link.Joining) _link.value = Link.Offline("The request timed out")
         }
         return null
+    }
+
+    /**
+     * Switch to another hub on the local network. Reuses a cached pairing token immediately
+     * when this phone has paired with that hub before; otherwise starts the 6-digit join flow.
+     */
+    suspend fun switchTo(address: String, name: String): String? {
+        val host = address.trim().removePrefix("http://").removeSuffix("/")
+        if (host.isEmpty()) return "Invalid device address."
+        val base = "http://" + if (':' in host) host else "$host:$DEFAULT_PORT"
+        val cachedToken = prefs.savedHubToken(base)
+        if (!cachedToken.isNullOrEmpty()) {
+            joinJob?.cancel()
+            prefs.hubUrl = base
+            prefs.hubToken = cachedToken
+            retryMs = 1_000L
+            paused = false
+            connect()
+            return null
+        }
+        return join(address, name)
     }
 
     fun cancelJoin() {

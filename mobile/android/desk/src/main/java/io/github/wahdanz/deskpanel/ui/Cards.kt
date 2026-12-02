@@ -111,6 +111,7 @@ class DashActions(
     val setCity: (String) -> Unit = {},
     val pickCity: () -> Unit = {},
     val openMeetingNotes: () -> Unit = {},
+    val openLiveCaptions: () -> Unit = {},
     val startMeetingRecording: (String?) -> Unit = {},
     val stopMeetingRecording: () -> Unit = {},
 )

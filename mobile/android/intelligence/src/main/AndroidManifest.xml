@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Local AI speech recognition requires explicit microphone permission. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Foreground service keeps on-device transcription alive when screen turns off or app backgrounds. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Optional Bluetooth microphone routing (SCO / BLE Audio). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Model downloads (only when the user explicitly downloads an AI model). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <service
+            android:name="io.github.wahdanz.intelligence.LiveCaptionsForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+    </application>
+</manifest>

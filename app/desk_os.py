@@ -168,6 +168,9 @@ class DeskOS:
 
         self.joins: Dict[str, Dict[str, Any]] = {}
         self.conns: Dict[str, Any] = {}  # display id -> websocket-like (send_json, close)
+        # LOY Intelligence live captions (in-memory only; never persisted or written to debug logs).
+        self._caption_seq: Dict[str, int] = {}  # sessionId -> highest sequence seen
+        self._caption_latest: Optional[Dict[str, Any]] = None
         self._timer_task: Optional[asyncio.Task] = None
         self._feed_task: Optional[asyncio.Task] = None
         self._running = False
@@ -465,6 +468,12 @@ class DeskOS:
             return True
         return bool(display.get("alerts", display.get("kind") == "android"))
 
+    def gets_captions(self, display: Optional[Dict[str, Any]]) -> bool:
+        """Explicit opt-in authorization for receiving live transcription events (default False)."""
+        if display is None:
+            return False
+        return bool(display.get("captions", False))
+
     def state_msg(self, display: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         alerts = [{k: a[k] for k in ("id", "text", "level")} for a in self.alerts if a["id"] not in self.dismissed] \
             if self.gets_alerts(display) else []
@@ -570,6 +579,7 @@ class DeskOS:
                  "online": d["id"] in self.conns, "seen": d.get("seen"),
                  "lastSeen": d.get("lastSeen") or (d.get("seen") * 1000 if d.get("seen") else None),
                  "alerts": self.gets_alerts(d),
+                 "captions": self.gets_captions(d),
                  "slideshow": int(d.get("slideshow") or 0),
                  "layouts": {sid: self.items_for(d, sid) for sid in self.all_scene_ids()},
                  "custom": sorted((d.get("layouts") or {}).keys())}
@@ -795,6 +805,65 @@ class DeskOS:
         d["alerts"] = bool(on)
         self.save()
         await self.broadcast_state()
+
+    async def set_display_captions(self, display_id: str, on: bool) -> None:
+        """Authorize or revoke live transcription delivery for a display (Mac admin only)."""
+        d = next((x for x in self.displays if x["id"] == display_id), None)
+        if d is None:
+            raise KeyError(display_id)
+        d["captions"] = bool(on)
+        self.save()
+        await self.broadcast_state()
+
+    async def handle_transcription(self, sender: Dict[str, Any], msg: Dict[str, Any]) -> bool:
+        """Validate, deduplicate, and fan out `ai.transcription` events to authorized displays only.
+        Never writes transcript content to logs or disk."""
+        session_id = str(msg.get("sessionId") or "").strip()[:64]
+        if not session_id:
+            return False
+        try:
+            seq = int(msg.get("sequence", 0))
+        except (TypeError, ValueError):
+            return False
+        if seq < 0:
+            return False
+        prev = self._caption_seq.get(session_id, -1)
+        if seq <= prev:
+            return False
+        self._caption_seq[session_id] = seq
+        if len(self._caption_seq) > 16:
+            oldest = next(iter(self._caption_seq))
+            if oldest != session_id:
+                self._caption_seq.pop(oldest, None)
+
+        state_str = str(msg.get("state") or "listening").strip()[:16]
+        if state_str not in ("listening", "paused", "stopped", "loading", "error"):
+            state_str = "listening"
+        out: Dict[str, Any] = {
+            "type": "ai.transcription",
+            "sessionId": session_id,
+            "sequence": seq,
+            "text": str(msg.get("text") or "")[:2000],
+            "language": str(msg.get("language") or "")[:16],
+            "isFinal": bool(msg.get("isFinal", False)),
+            "timestamp": int(msg.get("timestamp") or int(self.clock() * 1000)),
+            "state": state_str,
+            "source": str(msg.get("source") or sender.get("name") or "")[:40],
+        }
+        if msg.get("modelId"):
+            out["modelId"] = str(msg["modelId"])[:40]
+        if msg.get("backend"):
+            out["backend"] = str(msg["backend"])[:24]
+        self._caption_latest = None if state_str == "stopped" else out
+
+        byid = {d["id"]: d for d in self.displays}
+        targets = [
+            did for did in list(self.conns)
+            if did != sender.get("id") and did in byid and self.gets_captions(byid[did])
+        ]
+        if targets:
+            await asyncio.gather(*(self._send(did, out) for did in targets), return_exceptions=True)
+        return True
 
     async def set_display_slideshow(self, display_id: str, seconds: Any) -> None:
         """Flip through this display's pages every `seconds` (0 = only by swiping)."""

@@ -45,6 +45,18 @@ data class DeskSettings(
     val standbyClockFace: String = "digital",
     /** Track 03 enabled StandBy pages (comma-separated). Default: clock,today,deck. */
     val standbyPages: String = "clock,today,deck",
+    /** LOY Intelligence: active local ASR model id (e.g. whisper-base). */
+    val aiModelId: String = "whisper-base",
+    /** LOY Intelligence: adaptive performance profile ("efficiency", "balanced", "quality"). */
+    val aiProfile: String = "balanced",
+    /** LOY Intelligence: language code ("", "en", "de", "ar"). Empty = auto-detect. */
+    val aiLanguage: String = "",
+    /** LOY Intelligence: inference backend ("cpu", "nnapi"). */
+    val aiBackend: String = "cpu",
+    /** LOY Intelligence: explicit user consent to share live captions over local Desk OS network (OFF by default). */
+    val aiShareToNetwork: Boolean = false,
+    /** LOY Intelligence: audio input ("builtin_mic" or "bluetooth_mic"). */
+    val aiAudioSource: String = "builtin_mic",
 )
 
 class Prefs(context: Context) {
@@ -78,6 +90,12 @@ class Prefs(context: Context) {
             .putString("standbyMode", next.standbyMode.ifBlank { "charging" })
             .putString("standbyClockFace", next.standbyClockFace.ifBlank { "digital" })
             .putString("standbyPages", next.standbyPages.ifBlank { "clock,today,deck" })
+            .putString("aiModelId", next.aiModelId.ifBlank { "whisper-base" })
+            .putString("aiProfile", next.aiProfile.ifBlank { "balanced" })
+            .putString("aiLanguage", next.aiLanguage.trim().take(10))
+            .putString("aiBackend", next.aiBackend.ifBlank { "cpu" })
+            .putBoolean("aiShareToNetwork", next.aiShareToNetwork)
+            .putString("aiAudioSource", next.aiAudioSource.ifBlank { "builtin_mic" })
             .apply()
         _settings.value = readSettings()
     }
@@ -107,6 +125,12 @@ class Prefs(context: Context) {
             standbyMode = sp.getString("standbyMode", d.standbyMode) ?: d.standbyMode,
             standbyClockFace = sp.getString("standbyClockFace", d.standbyClockFace) ?: d.standbyClockFace,
             standbyPages = sp.getString("standbyPages", d.standbyPages) ?: d.standbyPages,
+            aiModelId = sp.getString("aiModelId", d.aiModelId) ?: d.aiModelId,
+            aiProfile = sp.getString("aiProfile", d.aiProfile) ?: d.aiProfile,
+            aiLanguage = sp.getString("aiLanguage", d.aiLanguage) ?: d.aiLanguage,
+            aiBackend = sp.getString("aiBackend", d.aiBackend) ?: d.aiBackend,
+            aiShareToNetwork = sp.getBoolean("aiShareToNetwork", d.aiShareToNetwork),
+            aiAudioSource = sp.getString("aiAudioSource", d.aiAudioSource) ?: d.aiAudioSource,
         )
     }
 
@@ -118,6 +142,35 @@ class Prefs(context: Context) {
     var hubToken: String?
         get() = sp.getString("hubToken", null)
         set(value) = sp.edit().putString("hubToken", value).apply()
+
+    data class SavedHub(val url: String, val name: String, val token: String)
+
+    /** Cached pairings per hub URL so switching between previously paired devices is 1-tap. */
+    fun savedHubs(): List<SavedHub> = parse(sp.getString("savedHubs", "[]")) {
+        SavedHub(it.getString("url"), it.optString("name", ""), it.getString("token"))
+    }
+
+    fun savedHubToken(url: String): String? =
+        savedHubs().firstOrNull { it.url.equals(url.trimEnd('/'), ignoreCase = true) }?.token
+
+    fun saveHubToken(url: String, name: String, token: String) {
+        val cleanUrl = url.trim().trimEnd('/')
+        if (cleanUrl.isEmpty() || token.isEmpty()) return
+        val next = savedHubs().filterNot { it.url.equals(cleanUrl, ignoreCase = true) } +
+            SavedHub(cleanUrl, name.trim().take(40), token)
+        sp.edit().putString("savedHubs", JSONArray(next.takeLast(12).map {
+            JSONObject().put("url", it.url).put("name", it.name).put("token", it.token)
+        }).toString()).apply()
+    }
+
+    fun removeSavedHub(url: String?) {
+        if (url.isNullOrBlank()) return
+        val cleanUrl = url.trim().trimEnd('/')
+        val next = savedHubs().filterNot { it.url.equals(cleanUrl, ignoreCase = true) }
+        sp.edit().putString("savedHubs", JSONArray(next.map {
+            JSONObject().put("url", it.url).put("name", it.name).put("token", it.token)
+        }).toString()).apply()
+    }
 
     var lastMode: String?
         get() = sp.getString("lastMode", null)

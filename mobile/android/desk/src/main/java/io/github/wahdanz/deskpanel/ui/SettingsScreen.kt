@@ -310,7 +310,7 @@ private fun MacPicker(ctl: DeskController, connectedName: String?) {
     Text(if (rows.size > 1) "Macs on this Wi-Fi:" else "Looking for other Macs on this Wi-Fi…", color = Desk.dim, fontSize = 13.sp)
     for (row in rows) MacRow(row, if (row.current) null else "Switch") {
         msg = null
-        scope.launch { msg = ctl.hubClient.join(row.address, ctl.settings.value.deviceName) }
+        scope.launch { msg = ctl.hubClient.switchTo(row.address, ctl.settings.value.deviceName) }
     }
     msg?.let { Text(it, color = Desk.now) }
 }

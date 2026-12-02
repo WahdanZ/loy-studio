@@ -42,6 +42,7 @@ class HostDesk(
         val joinedAt: Long,
         var seen: Long? = null,
         var alerts: Boolean? = null,
+        var captions: Boolean = false,
         val layouts: MutableMap<String, List<LayoutItem>> = mutableMapOf(),
     )
 
@@ -597,6 +598,55 @@ class HostDesk(
         d.alerts = on
         save()
         broadcastState()
+    }
+
+    fun setDisplayCaptions(displayId: String, on: Boolean) {
+        val d = displays.firstOrNull { it.id == displayId } ?: throw NoSuchElementException(displayId)
+        d.captions = on
+        save()
+        broadcastState()
+    }
+
+    private val captionSeq = mutableMapOf<String, Long>()
+
+    /**
+     * Validate, deduplicate, and fan out `ai.transcription` events to authorized displays only.
+     * Pass `sender = null` when originating from the host phone itself.
+     */
+    fun handleTranscription(sender: DisplayRecord?, msg: JSONObject): Boolean {
+        val sessionId = msg.optString("sessionId", "").trim().take(64)
+        if (sessionId.isEmpty()) return false
+        val seq = msg.optLong("sequence", -1L)
+        if (seq < 0L) return false
+        val prev = captionSeq[sessionId] ?: -1L
+        if (seq <= prev) return false
+        captionSeq[sessionId] = seq
+        if (captionSeq.size > 16) {
+            captionSeq.keys.firstOrNull { it != sessionId }?.let { captionSeq.remove(it) }
+        }
+        val stateStr = msg.optString("state", "listening").trim().take(16)
+        val out = JSONObject().apply {
+            put("type", "ai.transcription")
+            put("sessionId", sessionId)
+            put("sequence", seq)
+            put("text", msg.optString("text", "").take(2000))
+            put("language", msg.optString("language", "").take(16))
+            put("isFinal", msg.optBoolean("isFinal", false))
+            put("timestamp", msg.optLong("timestamp", clock()))
+            put("state", if (stateStr in setOf("listening", "paused", "stopped", "loading", "error")) stateStr else "listening")
+            put("source", msg.optString("source", sender?.name ?: hubName).take(40))
+            val mid = msg.optString("modelId", "")
+            if (mid.isNotEmpty()) put("modelId", mid.take(40))
+            val bk = msg.optString("backend", "")
+            if (bk.isNotEmpty()) put("backend", bk.take(24))
+        }
+        val byId = displays.associateBy { it.id }
+        for (id in conns.keys.toList()) {
+            if (id == sender?.id) continue
+            val target = byId[id] ?: continue
+            if (target.captions) send(id, out)
+        }
+        return true
     }
 
     fun setDisplayRole(displayId: String, role: String) {

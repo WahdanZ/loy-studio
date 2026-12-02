@@ -80,6 +80,95 @@
   let wakeLock = null;
   // Pages: the Mac's `page` per card, plus extra pages for cards that don't fit this screen.
   let page = 0, pageScene = null, lastTouch = 0, lastFlip = Date.now(), pageCount = 1;
+  // Live Captions state (received over `/api/desk/ws` when authorized on the hub).
+  const cap = { sessionId: "", lastSeq: -1, state: "stopped", partial: "", history: [], lang: "", source: "", pos: "bottom", size: "m" };
+  try {
+    cap.pos = localStorage.getItem("loy_cap_pos") || "bottom";
+    cap.size = localStorage.getItem("loy_cap_size") || "m";
+  } catch (_) {}
+
+  function isRtlText(s) {
+    return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(s || "");
+  }
+
+  function onTranscription(m) {
+    if (!m || !m.sessionId) return;
+    if (m.sessionId !== cap.sessionId) {
+      cap.sessionId = m.sessionId;
+      cap.lastSeq = -1;
+      cap.history = [];
+      cap.partial = "";
+    }
+    const seq = Number(m.sequence || 0);
+    if (seq <= cap.lastSeq) return;
+    cap.lastSeq = seq;
+    cap.state = m.state || "listening";
+    cap.lang = m.language || cap.lang;
+    cap.source = m.source || cap.source;
+    const text = (m.text || "").trim();
+    if (cap.state === "stopped") {
+      cap.partial = "";
+      renderCaptions();
+      return;
+    }
+    if (text) {
+      if (m.isFinal) {
+        cap.partial = "";
+        cap.history.push({ text, lang: cap.lang });
+        if (cap.history.length > 40) cap.history.shift();
+      } else {
+        cap.partial = text;
+      }
+    }
+    renderCaptions();
+  }
+
+  function renderCaptions() {
+    let el = document.getElementById("captionsOverlay");
+    const active = cap.state === "listening" || cap.state === "paused";
+    if (!active && !cap.partial) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "captionsOverlay";
+      el.setAttribute("role", "region");
+      el.setAttribute("aria-live", "polite");
+      document.body.append(el);
+    }
+    el.className = `captions-overlay pos-${cap.pos} sz-${cap.size}`;
+    const cyclePos = () => {
+      const order = ["bottom", "top", "full"];
+      cap.pos = order[(order.indexOf(cap.pos) + 1) % order.length];
+      try { localStorage.setItem("loy_cap_pos", cap.pos); } catch (_) {}
+      renderCaptions();
+    };
+    const cycleSize = () => {
+      const order = ["s", "m", "l", "xl"];
+      cap.size = order[(order.indexOf(cap.size) + 1) % order.length];
+      try { localStorage.setItem("loy_cap_size", cap.size); } catch (_) {}
+      renderCaptions();
+    };
+    const latestFinal = cap.history.length ? cap.history[cap.history.length - 1].text : "";
+    const primary = cap.partial || latestFinal || (cap.state === "paused" ? "Captions paused" : "Listening on-device…");
+    const prior = cap.pos === "full"
+      ? cap.history.slice(0, cap.partial ? cap.history.length : Math.max(0, cap.history.length - 1))
+      : cap.history.slice(cap.partial ? -2 : -3, cap.partial ? cap.history.length : Math.max(0, cap.history.length - 1));
+    const rtl = isRtlText(primary);
+    el.replaceChildren(
+      h("div", { class: "captions-bar" },
+        h("span", { class: "captions-pill" },
+          h("span", { class: "live-dot" }),
+          `Live Captions · On-Device${cap.source ? " · " + cap.source : ""}${cap.lang ? " · " + cap.lang.toUpperCase() : ""}`),
+        h("div", { class: "captions-controls" },
+          h("button", { onclick: cycleSize, title: "Subtitle size" }, `Aa ${cap.size.toUpperCase()}`),
+          h("button", { onclick: cyclePos, title: "Subtitle layout" }, cap.pos === "full" ? "Full" : cap.pos === "top" ? "Top" : "Bottom"))),
+      prior.length ? h("div", { class: "captions-history" }, ...prior.map((x) =>
+        h("div", { dir: isRtlText(x.text) ? "rtl" : "ltr" }, x.text))) : null,
+      h("div", { class: `captions-current${cap.partial ? " partial" : ""}`, dir: rtl ? "rtl" : "ltr" }, primary),
+    );
+  }
 
   function showReconnectOverlay(show) {
     let el = document.getElementById("reconnectOverlay");
@@ -117,6 +206,7 @@
       if (m.type === "state") st = m;
       else if (m.type === "layout") layout = m;
       else if (m.type === "feed") feed = m;
+      else if (m.type === "ai.transcription") { onTranscription(m); return; }
       render();
     };
     ws.onclose = () => {

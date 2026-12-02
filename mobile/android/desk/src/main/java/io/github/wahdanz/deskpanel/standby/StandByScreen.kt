@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +79,13 @@ enum class StandByPage(val id: String, val label: String) {
 }
 
 data class StandByDeckTile(val sceneId: String, val label: String)
+
+data class StandByDeviceChip(
+    val name: String,
+    val address: String,
+    val current: Boolean,
+    val saved: Boolean = false,
+)
 
 val DEFAULT_STANDBY_SCENES = listOf(
     StandByDeckTile("coding", "Coding"),
@@ -129,6 +140,12 @@ fun StandByScreen(
     onMediaAction: (String) -> Unit,
     onDismissMoment: () -> Unit,
     onExitStandBy: () -> Unit,
+    onOpenCaptions: () -> Unit = {},
+    devices: List<StandByDeviceChip> = emptyList(),
+    joiningCode: String? = null,
+    onSwitchDevice: (String) -> Unit = {},
+    onCancelJoin: () -> Unit = {},
+    onDeckVisible: (Boolean) -> Unit = {},
     pages: List<StandByPage> = listOf(StandByPage.CLOCK, StandByPage.TODAY, StandByPage.CONTROL_DECK),
     modifier: Modifier = Modifier,
 ) {
@@ -136,6 +153,12 @@ fun StandByScreen(
     val faces = remember { listOf("digital", "pixel", "analog", "dual") }
     var faceIdx by remember(initialClockFace) {
         mutableIntStateOf(faces.indexOf(initialClockFace).coerceAtLeast(0))
+    }
+    var showDeviceBar by remember { mutableStateOf(false) }
+
+    DisposableEffect(showDeviceBar) {
+        if (showDeviceBar) onDeckVisible(true)
+        onDispose { if (showDeviceBar) onDeckVisible(false) }
     }
 
     Box(modifier = modifier.fillMaxSize().background(Desk.bg)) {
@@ -159,9 +182,126 @@ fun StandByScreen(
                 StandByPage.CONTROL_DECK -> StandByControlDeckPage(
                     activeSceneId = model.activeSceneId,
                     onSelectScene = onSelectScene,
+                    onOpenCaptions = onOpenCaptions,
                     onExitStandBy = onExitStandBy,
+                    devices = devices,
+                    joiningCode = joiningCode,
+                    onSwitchDevice = onSwitchDevice,
+                    onCancelJoin = onCancelJoin,
+                    onDeckVisible = onDeckVisible,
                 )
                 StandByPage.DEVELOPER -> StandByDeveloperPage(model)
+            }
+        }
+
+        // Subtle top-right device pill available on every StandBy page (Clock, Today, Pixel, etc.)
+        val currentDev = devices.firstOrNull { it.current }
+        val onDeckPage = pages.getOrNull(pager.currentPage) == StandByPage.CONTROL_DECK
+        if (!onDeckPage) {
+            if (showDeviceBar || joiningCode != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 14.dp, end = 16.dp, start = 16.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Desk.card.copy(alpha = 0.94f))
+                        .border(1.dp, Desk.border, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (joiningCode != null) {
+                        Text(
+                            text = "Code ${joiningCode.take(3)} ${joiningCode.drop(3)} · Tap Allow",
+                            color = Desk.warn,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "Cancel",
+                            color = Desk.muted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, Desk.border, RoundedCornerShape(8.dp))
+                                .clickable { onCancelJoin(); showDeviceBar = false }.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (devices.isEmpty()) {
+                                Text("Scanning Wi-Fi…", color = Desk.dim, fontSize = 12.sp)
+                            } else {
+                                for (dev in devices) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (dev.current) Desk.accentBg else Desk.bg)
+                                            .border(1.dp, if (dev.current) Desk.ok.copy(alpha = 0.7f) else Desk.border, RoundedCornerShape(9.dp))
+                                            .clickable(enabled = !dev.current) {
+                                                onSwitchDevice(dev.address)
+                                                showDeviceBar = false
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Box(
+                                            Modifier.size(7.dp).clip(CircleShape)
+                                                .background(if (dev.current) Desk.ok else if (dev.saved) Desk.accent else Desk.dim),
+                                        )
+                                        Text(
+                                            text = dev.name,
+                                            color = if (dev.current) Desk.text else Desk.muted,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (dev.current) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = "CC",
+                            color = Desk.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, Desk.accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .clickable { showDeviceBar = false; onOpenCaptions() }.padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                        Text(
+                            text = "✕",
+                            color = Desk.muted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable { showDeviceBar = false }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 14.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Desk.card.copy(alpha = 0.45f))
+                        .border(1.dp, Desk.border.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clickable { showDeviceBar = true }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Box(
+                        Modifier.size(6.dp).clip(CircleShape)
+                            .background(if (currentDev != null) Desk.ok.copy(alpha = 0.8f) else Desk.dim),
+                    )
+                    Text(
+                        text = (currentDev?.name ?: "Devices") + " ▾",
+                        color = Desk.muted.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -516,10 +656,20 @@ private fun StandByDeveloperPage(model: StandByUiModel) {
 private fun StandByControlDeckPage(
     activeSceneId: String?,
     onSelectScene: (String) -> Unit,
+    onOpenCaptions: () -> Unit,
     onExitStandBy: () -> Unit,
+    devices: List<StandByDeviceChip> = emptyList(),
+    joiningCode: String? = null,
+    onSwitchDevice: (String) -> Unit = {},
+    onCancelJoin: () -> Unit = {},
+    onDeckVisible: (Boolean) -> Unit = {},
 ) {
+    DisposableEffect(Unit) {
+        onDeckVisible(true)
+        onDispose { onDeckVisible(false) }
+    }
     val rows = remember { DEFAULT_STANDBY_SCENES.chunked(3) }
-    Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEach { rowTiles ->
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 rowTiles.forEach { tile ->
@@ -541,13 +691,88 @@ private fun StandByControlDeckPage(
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        // Quick device/hub switcher + action buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (joiningCode != null) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Pair code ${joiningCode.take(3)} ${joiningCode.drop(3)} · Tap Allow",
+                        color = Desk.warn,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Cancel",
+                        color = Desk.muted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, Desk.border, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onCancelJoin).padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (devices.isEmpty()) {
+                        Text("Scanning Wi-Fi devices…", color = Desk.dim, fontSize = 12.sp)
+                    } else {
+                        for (dev in devices) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (dev.current) Desk.accentBg else Desk.card)
+                                    .border(
+                                        1.dp,
+                                        if (dev.current) Desk.ok.copy(alpha = 0.7f) else Desk.border,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable(enabled = !dev.current) { onSwitchDevice(dev.address) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (dev.current) Desk.ok else if (dev.saved) Desk.accent else Desk.dim),
+                                )
+                                Text(
+                                    text = dev.name,
+                                    color = if (dev.current) Desk.text else Desk.muted,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (dev.current) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "CC Captions",
+                color = Desk.accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Desk.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenCaptions).padding(horizontal = 12.dp, vertical = 7.dp),
+            )
             Text(
                 text = "Exit StandBy",
                 color = Desk.muted,
                 fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Desk.border, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onExitStandBy).padding(horizontal = 14.dp, vertical = 8.dp),
+                    .clickable(onClick = onExitStandBy).padding(horizontal = 12.dp, vertical = 7.dp),
             )
         }
     }

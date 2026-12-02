@@ -314,6 +314,7 @@ fun DashboardScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (barText.isNotEmpty()) Text(barText, color = Desk.muted, fontSize = 14.sp)
                 if (onOpenHost != null) DeskButton("Host", onClick = onOpenHost, small = true)
+                DeskButton("CC Captions", onClick = actions.openLiveCaptions, small = true)
                 DeskButton("🎙 Notes", onClick = actions.openMeetingNotes, small = true)
                 DeskButton("Apps", onClick = onOpenApps, small = true)
                 DeskButton("Settings", onClick = actions.openSettings, small = true)
