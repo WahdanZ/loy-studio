@@ -82,7 +82,7 @@ LOY Studio on the Mac runs the desk. Old phones (the LOY Desk Android app) and a
 
 ### StandBy Mode & Unified 64×64 Visual Language
 
-Landscape + charging automatically turns LOY Desk into a calm nightstand display (**Clock**, **Today & Workday Timeline** with independent Smart Stacks, **Control Deck**, plus opt-in **Focus**, **Music**, **Pixel**, and **Developer** pages) with **Dark**, **Light**, **Red Night**, and **Adaptive** (`TYPE_LIGHT` sensor hysteresis) themes. All 20 physical 64×64 LED work modes (`09`..`28`), borderless alerts, Weather Clock, and Calendar Timeline share the same semantic palette on true `#000000` unlit negative space.
+Landscape + charging automatically turns LOY Desk into a calm nightstand display (**Clock**, **Today & Workday Timeline** with independent Smart Stacks, **Control Deck**, plus opt-in **Focus**, **Music**, **Pixel**, and **Developer** pages) with **Dark**, **Light**, **Red Night**, and **Adaptive** (`TYPE_LIGHT` sensor hysteresis) themes, a **1-tap Wi-Fi Device Switcher** (remembering previously paired hubs) across every StandBy page, and a quick **CC Live Captions** shortcut. All 20 physical 64×64 LED work modes (`09`..`28`), borderless alerts, Weather Clock, and Calendar Timeline share the same semantic palette on true `#000000` unlit negative space.
 
 | StandBy: Digital Clock (Samsung SM-A175F) | StandBy: 5×7 Pixel Clock |
 | :---: | :---: |
@@ -135,6 +135,11 @@ Landscape + charging automatically turns LOY Desk into a calm nightstand display
   - **Phone PWA** over local Wi-Fi with a 5-tab bar (Home · Screens · Auto · Library · Settings). Phones only see what they can use: desk management stays on the Mac.
   - **LOY Desk** (Android): a spare phone as an always-on desk screen and home app, with a Pixel look, burn-in care, and Display, Remote and Host roles (Host runs the desk on the phone itself, no Mac). See [mobile/android/desk/README.md](mobile/android/desk/README.md).
   - **Google Home / Nest Hub** through a local **Matter** bridge: `Desk Display` (on/off + brightness), **On Air Mode** and **Coding Mode** (they switch the desk scene), plus **Synthwave Clock** and **Weather Clock** for the panel.
+- **LOY Intelligence (100% Offline Local AI & Live Captions)**:
+  - Dedicated Android library module (`mobile/android/intelligence/`) powered by **Sherpa-ONNX v2.0.3** (native C++ ONNX Runtime via JNI) and **Silero VAD v5** — zero cloud APIs, zero recurring costs, works in Airplane Mode.
+  - On-demand Model Manager with SHA-256 verification and resumable downloads: **NVIDIA Parakeet TDT 0.6B v3** (English & German with native punctuation), **Meta Omnilingual 300M CTC** (Arabic, German & English in one model), and **Whisper Tiny / Base / Small / Large V3 Turbo** (INT8).
+  - **Live Captions** across Portrait, Landscape/StandBy OLED mode, and connected TV/browser displays at `/display` (Bottom / Top / Full-screen overlay, S/M/L/XL sizing, automatic Arabic RTL) over opt-in, per-display authorized `ai.transcription` WebSocket sync.
+  - **Offline Meeting Notes recording** automatically uses your selected local AI model with zero raw audio retention. See [docs/intelligence/README.md](docs/intelligence/README.md).
 - **Calm, accessible UI**: dark and light themes, design tokens (`app/static/tokens.css`), WCAG AA contrast, visible focus rings, keyboard-operable dialogs and menus, focus kept through live refreshes, and a ⌘K command palette (⌘1–⌘6 jump between sections).
 
 ---
@@ -150,7 +155,7 @@ Landscape + charging automatically turns LOY Desk into a calm nightstand display
 | **Frontend UI / PWA** | Vanilla **HTML5 / CSS3 / JavaScript** (zero build step, no framework), design tokens, Canvas 2D LED simulator, Service Worker PWA |
 | **Portable Desktop App** | **Python (`pywebview` + PyInstaller)** self-contained `.app` (macOS) & `.exe` (Windows) with a native menu bar |
 | **Smart Home Bridge** | **Matter** (`@matter/main` + Node.js) for local Google Home / Nest Hub control |
-| **Android** | Kotlin + Jetpack Compose (**LOY Desk**) inside a Capacitor app |
+| **Android** | Kotlin + Jetpack Compose (**LOY Desk**) + **LOY Intelligence** (`Sherpa-ONNX` / ONNX Runtime C++ + Silero VAD) inside a Capacitor app |
 | **CI/CD Releases** | **GitHub Actions** automated testing & portable builds for macOS & Windows |
 | **Testing** | **pytest**: protocol, server (MockTransport + aiohttp TestClient), Desk OS rules and holds, auth & updater signing |
 
@@ -166,13 +171,13 @@ Landscape + charging automatically turns LOY Desk into a calm nightstand display
 ├── gifs/               # Built-in 64×64 pixel-art & work-mode animated GIFs
 ├── matter/             # Local Matter bridge for Google Home / Nest Hub
 ├── macos/              # Standalone menu bar script, launchd plist template & loy_ctl.sh helper
-├── mobile/             # Android app (Capacitor) with the native LOY Desk module (mobile/android/desk)
+├── mobile/             # Android app (Capacitor), LOY Desk (:desk) & LOY Intelligence local AI (:intelligence)
 ├── desktop_app.py      # Portable desktop launcher (pywebview) + native macOS menu bar
 ├── build_portable.py   # PyInstaller builder for macOS (.app) & Windows (.exe)
 ├── .github/workflows/  # CI/CD release pipeline (macOS & Windows)
 ├── poc/                # Command-line controller (loy_cli.py)
 ├── tools/              # Pixel-art GIF generators & utility scripts
-├── docs/               # Desk OS guide, UX redesign ADR & review, plans
+├── docs/               # Desk OS guide, LOY Intelligence architecture & benchmarks, UX redesign ADR & review, plans
 ├── docs/screenshots/   # README screenshots
 └── tests/              # Automated pytest suite
 ```
