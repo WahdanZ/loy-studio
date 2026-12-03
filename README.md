@@ -92,7 +92,6 @@ pip install -r requirements.txt
 
 - **Pre-release signing:** Release candidate builds are unsigned/ad-hoc signed on macOS and debug-signed on Android. Signed/notarized builds are planned for the stable v5.0.0 release.
 - **Optional local intelligence:** Local transcription, meeting intelligence, and the contextual desk assistant are opt-in and require local model setup (Sherpa-ONNX / local Ollama).
-- **Hardware validation in progress:** Final physical-hardware verification on a secondary dedicated StandBy phone and a powered physical 64×64 LED panel is ongoing before promoting v5.0.0 to stable.
 - **Planned future surfaces:** Dedicated TV and E-Ink display modes are not included in v5.0.0.
 
 ---
