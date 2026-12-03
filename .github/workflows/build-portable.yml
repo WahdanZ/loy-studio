@@ -74,9 +74,9 @@ jobs:
         run: |
           npm ci
           npm run android
-      - name: Intelligence & Desk unit tests & debug APK
+      - name: Intelligence, Desk & App (prod + nextgen) unit tests & debug APKs
         working-directory: mobile/android
-        run: ./gradlew --no-daemon :intelligence:testDebugUnitTest :desk:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon :intelligence:testDebugUnitTest :desk:testDebugUnitTest :app:testProdDebugUnitTest :app:testNextgenDebugUnitTest :app:assembleProdDebug :app:assembleNextgenDebug
       - name: Unit test summary
         if: always() && hashFiles('mobile/android/desk/build/test-results/testDebugUnitTest/*.xml') != ''
         working-directory: mobile/android/desk/build/test-results/testDebugUnitTest
