@@ -181,9 +181,72 @@ def test_orchestrator_restores_user_content_after_overlapping_events_failures_an
         # Simulate BLE disconnect + reconnect -> identical desired state is re-pushed immediately to restore panel
         orch.on_hardware_disconnected()
         assert orch.telemetry["hardware_connected"] is False
+        assert orch.confirmed_hardware_state is None
         orch.on_hardware_reconnected()
         r_reconn = await orch.sync_to_hardware(desired, _flaky_upload)
         assert r_reconn["uploaded"] is True
+        assert orch.confirmed_hardware_state["mode_id"] == "clock.editorial"
         assert pushed == ["clock.editorial", "clock.editorial"]
+
+    asyncio.run(_run())
+
+
+def test_orchestrator_separates_states_avoids_redundant_renders_and_serializes_uploads(monkeypatch):
+    """Post-release review #6: separate desired/rendered/confirmed states, avoid redundant GIF renders, serialize uploads."""
+    from app.pixel_display import renderer as _renderer
+
+    now_t = [3000.0]
+    orch = PixelDisplayOrchestrator(min_push_interval_s=0.5, clock_fn=lambda: now_t[0])
+    render_calls = [0]
+    orig_render = _renderer.render_mode_gif
+
+    def _counting_render(*a, **kw):
+        render_calls[0] += 1
+        return orig_render(*a, **kw)
+
+    monkeypatch.setattr(_renderer, "render_mode_gif", _counting_render)
+
+    in_flight = [0]
+    max_in_flight = [0]
+
+    async def _slow_upload(gif_bytes: bytes, mid: str) -> bool:
+        in_flight[0] += 1
+        max_in_flight[0] = max(max_in_flight[0], in_flight[0])
+        await asyncio.sleep(0.03)
+        in_flight[0] -= 1
+        return True
+
+    async def _failing_upload(gif_bytes: bytes, mid: str) -> bool:
+        return False
+
+    async def _run():
+        d_clock = {"mode_id": "clock.minimal", "params": {"hour": 10, "minute": 42}, "reason": "base_clock"}
+        # 1. First upload renders once and confirms hardware state
+        r1 = await orch.sync_to_hardware(d_clock, _slow_upload)
+        assert r1["uploaded"] is True
+        assert render_calls[0] == 1
+        assert orch.confirmed_hardware_state["mode_id"] == "clock.minimal"
+
+        # 2. Deduplicated sync MUST NOT re-render GIF
+        r2 = await orch.sync_to_hardware(d_clock, _slow_upload)
+        assert r2["uploaded"] is False and r2["skipped"] == "deduplicated"
+        assert render_calls[0] == 1
+
+        # 3. Failed upload updates desired & rendered state, but MUST NOT overwrite confirmed_hardware_state!
+        now_t[0] += 2.0
+        d_dev = {"mode_id": "dev.passed", "params": {"passed": 2}, "reason": "transient_event"}
+        r_fail = await orch.sync_to_hardware(d_dev, _failing_upload)
+        assert r_fail["uploaded"] is False
+        assert orch.desired_state["mode_id"] == "dev.passed"
+        assert orch.rendered_state["mode_id"] == "dev.passed"
+        assert orch.confirmed_hardware_state["mode_id"] == "clock.minimal"
+
+        # 4. Concurrent sync_to_hardware calls are strictly serialized (max_in_flight == 1)
+        now_t[0] += 2.0
+        await asyncio.gather(
+            orch.sync_to_hardware(d_dev, _slow_upload, force=True),
+            orch.sync_to_hardware({"mode_id": "dev.waiting", "params": {}, "reason": "dev"}, _slow_upload, force=True),
+        )
+        assert max_in_flight[0] == 1
 
     asyncio.run(_run())
