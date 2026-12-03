@@ -32,6 +32,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from app import server as S  # noqa: E402
 from app import update_signing as U  # noqa: E402
+from app import lan as LAN
 from app import updater as UPD  # noqa: E402
 from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin  # noqa: E402
 from app.storage import read_json  # noqa: E402
@@ -658,7 +659,7 @@ def test_now_playing_shows_catalog_label_not_filename():
 
 
 def test_lan_ip_picker_ignores_vpn_tunnels():
-    picked = S._pick_best_lan_ip([
+    picked = LAN._pick_best_lan_ip([
         ("utun3", "10.10.4.21"),
         ("utun4", "100.64.12.9"),
         ("lo0", "127.0.0.1"),
@@ -667,7 +668,7 @@ def test_lan_ip_picker_ignores_vpn_tunnels():
     ])
     assert picked == "192.168.1.42"
     # Still works if physical Wi-Fi itself is on a 10.0.0.x home router
-    assert S._pick_best_lan_ip([("utun0", "10.10.0.5"), ("en0", "10.0.0.15")]) == "10.0.0.15"
+    assert LAN._pick_best_lan_ip([("utun0", "10.10.0.5"), ("en0", "10.0.0.15")]) == "10.0.0.15"
 
 
 def test_game_launch_blanks_via_slot3_and_exit_restores_live_slot():
