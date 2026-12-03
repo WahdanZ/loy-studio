@@ -33,7 +33,8 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from app import server as S  # noqa: E402
 from app import update_signing as U  # noqa: E402
 from app import lan as LAN
-from app import updater as UPD  # noqa: E402
+from app import updater as UPD
+from app import work_schedule as WS  # noqa: E402
 from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin  # noqa: E402
 from app.storage import read_json  # noqa: E402
 from protocol import TLV, MockTransport, PacketParser  # noqa: E402
@@ -99,7 +100,7 @@ def fresh_server(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(S, "LAN_AUTH", LanAuthStore(S.LAN_AUTH_FILE))
     monkeypatch.setattr(S, "LOGIN_LIMITER", LoginRateLimiter())
     monkeypatch.setattr(S, "MockTransport", PanelMock)
-    S._schedule_cache.update(mtime=None, data=None)
+    WS._schedule_cache.update(mtime=None, data=None)
     yield
 
 
@@ -461,8 +462,8 @@ def test_malformed_rules_rejected_and_never_break_status():
                                                                 "start": "09:00", "end": "10:00"}]})
         assert r.status == 200
         # A hand-edited, broken file must not take /api/status (and every WebSocket) down
-        S.SCHEDULE_FILE.write_text('{"enabled": true, "rules": [{"kind": "gif"}, 42]}')
-        S._schedule_cache.update(mtime=None, data=None)
+        WS.SCHEDULE_FILE.write_text('{"enabled": true, "rules": [{"kind": "gif"}, 42]}')
+        WS._schedule_cache.update(mtime=None, data=None)
         assert (await c.get("/api/status")).status == 200
     run(body)
 

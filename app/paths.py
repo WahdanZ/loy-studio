@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from typing import Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", PROJECT_ROOT))
@@ -74,3 +75,15 @@ GH_TOKEN_FILE = DATA_DIR / ".github_token"
 NOW_PLAYING_FILE = DATA_DIR / ".now_playing.json"
 DISPLAY_STATE_FILE = DATA_DIR / ".display_state.json"
 USER_GIFS_DIR = DATA_DIR / "user_gifs"  # GIFs saved by the user (never inside the read-only app bundle)
+
+
+def _resolve_gif(name: str) -> Optional[Path]:
+    """Find a GIF by bare file name in the bundled pack or the user's saved GIFs (no path traversal)."""
+    fname = Path(str(name or "")).name
+    if not fname:
+        return None
+    for base in (GIFS_DIR, USER_GIFS_DIR):
+        cand = base / fname
+        if cand.is_file():
+            return cand
+    return None
