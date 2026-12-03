@@ -1,154 +1,106 @@
-# LOY Studio v5 — The Intelligent Desk
+# LOY Studio — Your desk. Reimagined.
 
-**A 100% local, privacy-first multi-display desk OS, ambient 64×64 pixel controller, developer cockpit, and offline AI workspace.**
+Turn your Mac, Android phones, and a 64×64 LED pixel display into a unified, local-first intelligent desk — no cloud account, no subscription, and no telemetry.
 
-LOY Studio coordinates your **Mac**, **Android companion displays**, and **`64×64` BLE RGB LED matrix** around one unified desk state — with pinned TLS/WSS security, zero cloud accounts, zero telemetry, and full offline operation on your local network.
+<p align="center">
+  <img src="docs/screenshots/desktop_home.png" alt="LOY Studio Mac Desktop" width="820" />
+</p>
 
-> **Current Pre-Release:** **[LOY Studio v5.0.0 RC1 — The Intelligent Desk](https://github.com/WahdanZ/loy-studio/releases/tag/v5.0.0-rc.1)** (`v5.0.0-rc.1`)
-> **Stable Release:** **[v4.6.0](https://github.com/WahdanZ/loy-studio/releases/tag/v4.6.0)** remains preserved and untouched.
-
----
-
-## Live Hardware & Visual Showcase
-
-### Physical Galaxy Z Flip5 (`LOY Next`) & Mac Desktop Studio
-*Actual photographs and captures from the isolated `LOY Next` environment on macOS (Apple Silicon) and physical Samsung Galaxy Z Flip5:*
-
-| Adaptive Touch Bar 2.0 (Physical Flip5) | Real Flutter Test Execution on Flip5 |
-| :---: | :---: |
-| <img src="docs/next-generation/evidence/hw-validation/flip5-04-standby-touchbar.png" width="420" alt="Adaptive Touch Bar 2.0 on physical Galaxy Z Flip5" /> | <img src="docs/next-generation/evidence/hw-validation/flip5-06-flutter-pass.png" width="420" alt="Flutter tests passing on physical Galaxy Z Flip5" /> |
-
-| StandBy Clock & Workspace (Physical Flip5) | Unified Privacy-Safe Inbox (Physical Flip5) |
-| :---: | :---: |
-| <img src="docs/next-generation/evidence/hw-validation/flip5-05-standby-clock.png" width="420" alt="StandBy Clock on physical Galaxy Z Flip5" /> | <img src="docs/next-generation/evidence/hw-validation/flip5-08-inbox.png" width="420" alt="Unified Inbox on physical Galaxy Z Flip5" /> |
-
-| Desktop Studio Home Overview | Visual Deck Studio (3-Pane Live Sync) |
-| :---: | :---: |
-| <img src="docs/next-generation/evidence/p5-after/desktop-home-after.png" width="420" alt="LOY Desktop Studio Home Overview" /> | <img src="docs/next-generation/evidence/p5-after/desktop-screens-deck-studio-after.png" width="420" alt="LOY Visual Deck Studio" /> |
-
-### Physical `64×64` BLE LED Matrix & P7 Native Pixel Previews
-*Physical panel photographs (v4.6 hardware) alongside locally rendered native `64×64` P7 animations (4× nearest-neighbor previews; physical P7 BLE hardware soak remains tracked in RB-02):*
-
-| Physical LED — Live Weather & Clock | Physical LED — Coding Scene |
-| :---: | :---: |
-| <img src="docs/screenshots/display_weather.jpg" width="320" alt="Physical 64x64 LED displaying live weather and clock" /> | <img src="docs/screenshots/display_coding.jpg" width="320" alt="Physical 64x64 LED displaying coding scene" /> |
-
-| P7 Clocks Preview (4× Nearest-Neighbor) | P7 Developer & AI Agent States (4×) |
-| :---: | :---: |
-| <img src="docs/next-generation/evidence/p7/gallery_clocks.png" width="420" alt="P7 64x64 Clock Styles Preview" /> | <img src="docs/next-generation/evidence/p7/gallery_dev_and_agent.png" width="420" alt="P7 Developer and AI Agent 64x64 States Preview" /> |
-
-| Animated Previews (`64×64` Native GIFs — Local Renders) |
-| :---: |
-| <img src="docs/next-generation/evidence/p7/gifs/clock.minimal.gif" width="96" alt="Minimal Clock" /> &nbsp; <img src="docs/next-generation/evidence/p7/gifs/dev.passed.gif" width="96" alt="Tests Passed" /> &nbsp; <img src="docs/next-generation/evidence/p7/gifs/agent.working.gif" width="96" alt="AI Working" /> &nbsp; <img src="docs/next-generation/evidence/p7/gifs/mode.meeting.gif" width="96" alt="On Air" /> &nbsp; <img src="docs/next-generation/evidence/p7/gifs/mode.recording.gif" width="96" alt="Recording" /> &nbsp; <img src="docs/next-generation/evidence/p7/gifs/media.playing.gif" width="96" alt="Music Ambient" /> |
-
-*(Browse all 37 interactive animations locally in [docs/next-generation/evidence/p7/gallery.html](docs/next-generation/evidence/p7/gallery.html).)*
+<p align="center">
+  <a href="https://github.com/WahdanZ/loy-studio/releases"><strong>Download Latest Release</strong></a> ·
+  <a href="https://github.com/WahdanZ/loy-studio/releases/tag/v5.0.0-rc.2"><strong>v5.0.0 RC2 Pre-Release</strong></a> ·
+  <a href="docs/"><strong>Documentation</strong></a>
+</p>
 
 ---
 
-## What's Inside LOY Studio v5
+## One Desk, Four Surfaces
 
-### macOS Desktop Studio & Visual Deck Studio
-- **Home Desk Overview:** Active scene with explicit reason, connected displays, running developer tasks, focus timer, and recent timeline events.
-- **Visual Deck Studio:** 3-pane visual builder with per-app profiles, draft/publish/rollback, undo/redo, live `wss://` layout sync (`deck.layout.sync` → verified Android `deck.layout.ack`), and secret-free JSON export/import.
-- **Native macOS Menu Bar:** Live scene switching, active app profile, unread alerts, running test progress, and quick pause controls.
+### Mac Desktop Studio
+A local-first desktop app and menu-bar companion that coordinates your desk. Switch desk scenes automatically based on your active app or calendar, manage your 64×64 LED display, monitor developer workflows, and pair mobile surfaces over encrypted local Wi-Fi.
 
-### Android StandBy & Adaptive Touch Bar 2.0
-- **Portrait & Landscape StandBy:** Responsive layouts across Clock, Today, Timeline, Developer, Media, Notifications, and Focus pages with OLED burn-in drift and Red Night mode.
-- **Adaptive Touch Bar 2.0:** Event-driven macOS `NSWorkspace` foreground app tracking switches Android controls automatically across Android Studio, VS Code, Browser, Finder, Media, and Meeting profiles with manual override and explicit disabled reasons.
-- **Side-by-Side Isolated `LOY Next` Variant:** Installs as `io.github.wahdanz.loystudio.next` alongside stable `io.github.wahdanz.loystudio` with separate preferences and Android Keystore vault.
+### Android Smart StandBy
+Repurpose a charging Android phone into an always-on ambient desk clock and status display. Shows live time, focus modes, active build progress, calendar countdowns, and curated notifications with automatic dimming and night colors.
 
-### Unified Notifications
-- **Opt-In Android Bridging:** Per-package allowlist (empty by default), on-device and hub redaction of OTPs/passwords/cards, and non-destructive reconnect reconciliation.
-- **Explicit Lifecycle:** Distinct **Ack**, **Dismiss in LOY**, and opt-in confirmed **Dismiss on Phone** (`notifications.dismiss_source`) actions, plus quiet hours and `room_safe` display isolation.
+### Adaptive Control Deck
+Turn a secondary phone into a tactile, app-aware control deck and adaptive touch bar. Surfaces context-relevant actions, scene switches, media controls, and workspace shortcuts — all authorized locally by your Mac.
+
+### Premium 64×64 Pixel Display
+Drive compatible 64×64 Bluetooth LE pixel frames with a curated collection of clocks, ambient animations, focus badges, build indicators, and custom pixel art. Transient notifications and build alerts automatically restore your selected display mode when done.
+
+<p align="center">
+  <img src="gifs/09_mode_deep_focus.gif" alt="Deep Focus" width="88" />
+  <img src="gifs/10_mode_coding.gif" alt="Coding" width="88" />
+  <img src="gifs/11_mode_on_air_meeting.gif" alt="On Air" width="88" />
+  <img src="gifs/27_mode_ship_it.gif" alt="Ship It" width="88" />
+  <img src="gifs/42_synthwave_highway.gif" alt="Synthwave" width="88" />
+  <img src="gifs/46_northern_lights.gif" alt="Northern Lights" width="88" />
+</p>
 
 ### Developer Workspace
-- **Trusted Local Workspaces:** Explicitly trust local Flutter repositories on your Mac and trigger real `flutter test --machine` runs from your Mac or authorized Android display.
-- **Strict Safety:** Fixed executable allowlist, scrubbed environment, real-time progress streaming (never fabricated), cancellation, and SHA-256 substitution guard.
+Connect your local repositories and build tools with explicit workspace approval. Track live build status, test runs, and command execution on your desk surfaces without exposing shell access to untrusted devices.
 
-### Local Audio & Meeting Intelligence (Optional, 100% Offline)
-- **Private Local Transcription (P6A):** Apple Silicon Metal `whisper.cpp` (`ggml-small.bin` + Silero VAD) on Mac and Sherpa-ONNX on Android, explicit recording consent, ephemeral unsaved sessions (zero unintended persistence), and opt-in cross-device captions (`audio.captions.view`).
-- **Evidence-Grounded Meeting Notes (P6B):** Strictly local loopback Ollama (`127.0.0.1:11434`, zero cloud fallback) generating summaries, decisions, and action items with clickable transcript segment evidence, prompt-injection quarantine, and single-meeting Q&A.
-
-### Contextual Desk Assistant (Optional, 100% Offline)
-- **Two-Path Resolution:** `<1 ms` deterministic matcher (English, German, and Egyptian Arabic + English code-switching) + local loopback Ollama fallback (`tools_enabled: False`) across 24 allowlisted capabilities.
-- **Independent Authorization Policy:** Mutating commands require a server-verifiable, single-use confirmation token bound to authenticated device, exact intent, validated parameters, `context_revision`, and 45s TTL, executing exclusively through the P1 `ActionRegistry`.
-- **Isolated Ephemeral Voice PTT:** Android voice commands release the microphone immediately, populate an editable text field (never auto-executing), and never save as meeting recordings.
-
-### Premium `64×64` Pixel Display Experience (P7)
-- **37 Native `64×64` Modes:** Redesigned natively on true `#000000` negative space across Clocks (8), Developer Intelligence (7), AI Agent Status (5), Privacy-Safe Notifications (5), Focus & Meeting Modes (6), Media & Weather (3), and Ambient (3).
-- **Display Orchestrator:** Coordinates real DeskOS scenes, developer runs, agent states, and recording indicators with anti-flicker debouncing, SHA-256 deduplication, and automatic restoration.
-- **Pixel Studio Extensions:** Accurate nearest-neighbor `64×64` preview, configurable pixel grid, brightness preview, simulated event previews (strictly separated from live hardware), and existing GIF Library preservation.
+### Optional Local Intelligence
+Opt-in local audio transcription, meeting notes, and a contextual desk assistant powered by on-device speech models and local Ollama models. Disabled by default and never sent to external cloud APIs.
 
 ---
 
-## Local-First Architecture, Privacy & Security
+## Privacy-First Architecture
 
-- **Zero Cloud Accounts & Zero Telemetry:** Every service runs on your Mac and local Wi-Fi/BLE. Local AI runtimes enforce loopback-only connections with HTTP 3xx redirects blocked.
-- **Pinned TLS/WSS & SAS Pairing:** Self-signed ECDSA P-256 LAN identity, SPKI pinning, single-use QR nonces, and zero silent HTTPS→HTTP downgrade.
-- **Least-Privilege Capability Scopes:** Every paired display receives explicit server-enforced scopes (`read.room_safe`, `read.personal`, `control.scene`, `control.deck`, `developer.task.run`, `notifications.*`, `audio.captions.view`, `meeting.summary.view`, `touchbar.native.*`).
-- **Hardened Desktop WebView:** Ephemeral `127.0.0.1` UI listener with exact-`Host` DNS-rebinding resistance, `Origin`/`Sec-Fetch-Site` CSRF checks, one-time `HttpOnly; SameSite=Strict` bootstrap cookie, and `403` isolation blocking remote WS/pairing endpoints.
-- **Android Keystore Vault & Backup Exclusions:** Tokens and SPKI pins are stored in Keystore-backed encrypted storage and excluded from Android cloud backup and device transfer (`data_extraction_rules.xml`, `full_backup_content.xml`).
+- **Local network only:** Devices pair over your local Wi-Fi using mutual TLS and short-lived device certificates.
+- **No cloud accounts or telemetry:** Your desk state, notifications, and optional transcripts stay on your devices.
+- **Explicit authorization:** Sensitive actions, workspace commands, and device pairing require explicit local approval and can be revoked per device at any time.
 
 ---
 
-## Downloads & Quick Start (`v5.0.0-rc.1`)
+## Quick Start
 
-Download verified release candidate artifacts and `SHA256SUMS.txt` from **[GitHub Releases](https://github.com/WahdanZ/loy-studio/releases/tag/v5.0.0-rc.1)**.
+### 1. macOS Desktop App
+1. Download `LOY-Studio-macOS-arm64.zip` from [GitHub Releases](https://github.com/WahdanZ/loy-studio/releases).
+2. Unzip and move **LOY Studio.app** to `/Applications`.
+3. Because release candidates are currently ad-hoc signed, right-click **LOY Studio.app** → **Open** on first launch (or remove quarantine via `xattr -cr "/Applications/LOY Studio.app"`).
+4. Grant Bluetooth and Local Network permissions when prompted.
 
-### 1. Run `LOY Next` on macOS (Isolated, Preserves Existing `v4.6.0` Data)
+### 2. Android Companion (LOY Next)
+1. Download **`LOY-Next-Android-arm64-v8a-debug.apk`** (recommended for modern 64-bit phones, ~45 MB) or **`LOY-Next-Android-universal-debug.apk`** (compatibility build) from [GitHub Releases](https://github.com/WahdanZ/loy-studio/releases).
+2. Install the APK on your Android device (enable *Install unknown apps* if prompted).
+3. Open **LOY Next**, scan the pairing QR code shown on your Mac, and approve the device on your Mac.
+
+### 3. Run from Source (Optional)
 ```bash
 git clone https://github.com/WahdanZ/loy-studio.git
 cd loy-studio
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-
-# Launch isolated LOY Next (Desktop UI + HTTPS LAN hub on port 18429)
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
 ./scripts/loy-next.sh
-
-# Or run headless LAN hub only
-./scripts/loy-next.sh --headless
 ```
 
-### 2. Install `LOY Next` Android Companion (Side-by-Side)
-```bash
-adb install -r loy-next-5.0.0-rc.1-android-debug.apk
-```
-*(Debug-signed RC APK; installs side-by-side as `io.github.wahdanz.loystudio.next` without touching your stable `io.github.wahdanz.loystudio` app.)*
+---
 
-### 3. Safe Migration & Rollback from `v4.6.x`
-See [docs/next-generation/migration-and-rollback.md](docs/next-generation/migration-and-rollback.md) for non-destructive migration (`app/migration.py`) that preserves layouts, clocks, `user_gifs/`, automations, and workspaces while stripping legacy plaintext credentials and creating an automatic rollback backup.
+## Supported Hardware
+
+| Surface | Support Status |
+| :--- | :--- |
+| **macOS (Apple Silicon)** | Primary desktop host (`LOY Studio.app` & source) |
+| **Android 8.0+ (ARM64)** | Primary mobile companion (Smart StandBy, Control Deck, optional on-device transcription) |
+| **64×64 BLE LED Display** | Supported for compatible LOY / iPixel-class 64×64 Bluetooth LE panels |
+| **Windows (x64)** | Portable desktop build provided via CI; macOS-only integrations (Menu Bar, Apple Calendar, Active App) are not active on Windows |
 
 ---
 
-## Supported Hardware Matrix (`v5.0.0-rc.1`)
+## Experimental Features & Known Limitations
 
-| Hardware | Role | RC1 Verification Status |
-| :--- | :--- | :--- |
-| **Apple Silicon Mac (M1 Pro, macOS)** | Primary Desk OS Hub, Desktop Studio, Local AI | **Verified** (Python 197/197 tests, live HTTPS/WSS, Flutter runner, Metal `whisper.cpp`, local Ollama) |
-| **Samsung Galaxy Z Flip5** | Interactive Control Display / Adaptive Touch Bar | **Core P1–P5 + P6A Verified** (cert rotation, mid-session revocation, live source-dismiss & P6C overlay/PTT UI pending final pass — RB-03) |
-| **Samsung Galaxy A17 (`SM-A175F`)** | Information Display | **Pending Physical Validation** (RB-01) |
-| **`64×64` BLE RGB LED Matrix** | Ambient Pixel Display | **v4.6 BLE + Android Golden Parity Verified** (P7 37-mode physical BLE soak pending — RB-02) |
+- **Pre-release signing:** Release candidate builds are unsigned/ad-hoc signed on macOS and debug-signed on Android. Signed/notarized builds are planned for the stable v5.0.0 release.
+- **Optional local intelligence:** Local transcription, meeting intelligence, and the contextual desk assistant are opt-in and require local model setup (Sherpa-ONNX / local Ollama).
+- **Hardware validation in progress:** Final physical-hardware verification on a secondary dedicated StandBy phone and a powered physical 64×64 LED panel is ongoing before promoting v5.0.0 to stable.
+- **Planned future surfaces:** Dedicated TV and E-Ink display modes are not included in v5.0.0.
 
 ---
 
-## Experimental Features (Strictly Opt-In)
+## Documentation
 
-- **Native Apple Touch Bar Pixel Mirror (`--native-touchbar`):** Streams the macOS Touch Bar framebuffer to an authorized personal Android display (`Semantic` / `Hybrid` / `Native` modes). Disabled by default (`LOY_EXPERIMENTAL_NATIVE_TOUCHBAR=0`), never enabled by release profiles, requires separate `touchbar.native.{view,interact}` scopes, and relies on private macOS SPIs that may change across macOS updates (RB-05).
+Detailed architecture notes, setup guides, and technical references live in [`docs/`](docs/):
 
----
-
-## Known Limitations (`v5.0.0-rc.1`)
-
-- **Pre-Release Packaging:** The macOS `.app` zip is **unsigned / not notarized** and the Android APK is **debug-signed**; production Apple Developer ID signing/notarization and Android release keystore signing are deferred to the final `v5.0.0` stable release.
-- **Pending Physical Hardware Sign-Off:** Physical Galaxy A17 (RB-01), physical `64×64` BLE LED P7 soak (RB-02), remaining Flip5 physical acceptance items (RB-03), and native Camera QR pairing scanner UI (RB-06) remain open before stable `v5.0.0`.
-- **Post-Release Roadmap:** Dedicated TV (`P9`) and E-Ink (`P10`) experiences are deferred until after the `v5.0.0` release.
-
----
-
-## Documentation & Licenses
-
-- [Release Readiness & Go/No-Go Report](docs/next-generation/release-readiness.md)
-- [Release Notes (`v5.0.0-rc.1`)](docs/next-generation/release-notes-v5.0.0-rc.1.md)
-- [Installation, Signing & Troubleshooting](docs/next-generation/install-and-troubleshooting.md)
-- [Migration & Rollback Guide](docs/next-generation/migration-and-rollback.md)
-- [Final Security & Privacy Review](docs/next-generation/security-final-review.md)
-- [Release Blockers Tracker](docs/next-generation/release-blockers.md)
+- [Desk OS Overview](docs/desk-os.md)
+- [Release Readiness & Review Notes](docs/next-generation/post-release-code-review.md)
+- [UX & Design Notes](docs/adr-001-ux-redesign.md)
