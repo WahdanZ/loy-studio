@@ -32,6 +32,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from app import server as S  # noqa: E402
 from app import update_signing as U  # noqa: E402
+from app import updater as UPD  # noqa: E402
 from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin  # noqa: E402
 from app.storage import read_json  # noqa: E402
 from protocol import TLV, MockTransport, PacketParser  # noqa: E402
@@ -542,10 +543,10 @@ def test_verify_release_paths():
 def test_release_asset_matches_os_and_cpu(monkeypatch: pytest.MonkeyPatch):
     assets = [{"name": "LOY-Studio-macOS-arm64.zip"}, {"name": "LOY-Studio-Windows-x64.zip"}, {"name": "SHA256SUMS"}]
     monkeypatch.setattr(S.sys, "platform", "darwin")
-    monkeypatch.setattr(S, "_machine_arch", lambda: "arm64")
-    assert S._pick_release_asset(assets)[0]["name"] == "LOY-Studio-macOS-arm64.zip"
-    monkeypatch.setattr(S, "_machine_arch", lambda: "x64")  # Intel Mac must not get the arm64 build
-    chosen, err = S._pick_release_asset(assets)
+    monkeypatch.setattr(UPD, "_machine_arch", lambda: "arm64")
+    assert UPD._pick_release_asset(assets)[0]["name"] == "LOY-Studio-macOS-arm64.zip"
+    monkeypatch.setattr(UPD, "_machine_arch", lambda: "x64")  # Intel Mac must not get the arm64 build
+    chosen, err = UPD._pick_release_asset(assets)
     assert chosen is None and "CPU" in err
 
 
@@ -1368,13 +1369,13 @@ def test_update_token_never_borrows_user_credentials(monkeypatch: pytest.MonkeyP
 
     def boom(*a: Any, **kw: Any) -> Any:
         raise AssertionError("must not run a subprocess for the update token")
-    monkeypatch.setattr(S.subprocess, "check_output", boom)
-    S.GH_TOKEN_FILE.unlink(missing_ok=True)
-    assert S._get_github_token() == ""
+    monkeypatch.setattr(UPD.subprocess, "check_output", boom)
+    UPD.GH_TOKEN_FILE.unlink(missing_ok=True)
+    assert UPD._get_github_token() == ""
     monkeypatch.setenv("LOY_GITHUB_TOKEN", "ghp_env")
-    assert S._get_github_token() == "ghp_env"
-    S.atomic_write_text_private(S.GH_TOKEN_FILE, "ghp_saved")
-    assert S._get_github_token() == "ghp_saved"
+    assert UPD._get_github_token() == "ghp_env"
+    UPD.atomic_write_text_private(UPD.GH_TOKEN_FILE, "ghp_saved")
+    assert UPD._get_github_token() == "ghp_saved"
 
 
 # ---------------------------------------------------------------------------
