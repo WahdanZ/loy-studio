@@ -173,20 +173,96 @@ def test_slot_invariants_uploads_alerts_and_rules():
 
 def test_live_slots_are_always_flash_and_alerts_clear_slot3_first():
     """Hardware finding: RAM over a Flash live slot corrupts the panel's position-based program list."""
-    assert S.AUTO_REFRESH_PERSIST is True
+    import inspect
+    assert "persist" not in inspect.signature(S.present_program).parameters  # no RAM option for live slots
 
     async def body(c):
         panel = await _connect(c)
         await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
         await S._apply_schedule_rule(
             {"id": "a", "name": "auto", "kind": "gif", "target": "13_mode_coffee_break.gif"},
-            persist=S.AUTO_REFRESH_PERSIST,
         )
         assert all(not w["ram"] for w in panel.writes if w["prog"] in LIVE)
         before = len(panel.deleted)
         await c.post("/api/notify", json={"title": "X", "duration_s": 30})
         assert panel.deleted[before:] == [S.ALERT_SLOT]  # cleared before the RAM write
         assert [w for w in panel.writes if w["ram"]] and all(w["prog"] == S.ALERT_SLOT for w in panel.writes if w["ram"])
+        assert panel.violations == []
+    run(body)
+
+
+def _fake_weather(monkeypatch: pytest.MonkeyPatch, temp: List[int]) -> None:
+    monkeypatch.setattr(S, "fetch_open_meteo_weather", lambda city: {"city": city, "temp_c": temp[0], "kind": "cloudy"})
+
+
+def _program_writes(panel: PanelMock) -> List[int]:
+    return [w["prog"] for w in panel.writes if w["prog"] in LIVE]
+
+
+def test_auto_refresh_skips_unchanged_rtc_clock(monkeypatch: pytest.MonkeyPatch):
+    """B1: three identical automatic weather refreshes write Flash once; a change uploads again."""
+    temp = [7]
+    _fake_weather(monkeypatch, temp)
+
+    async def body(c):
+        panel = await _connect(c)
+        results = [await S._upload_weather_clock("Berlin", source="Auto", dedupe=True) for _ in range(3)]
+        assert [r.get("skipped", False) for r in results] == [False, True, True]
+        assert len(_program_writes(panel)) == 1
+        assert results[1]["slot"] == results[0]["slot"] == S.state.active_slot == panel.visible
+        temp[0] = 8
+        r = await S._upload_weather_clock("Berlin", source="Auto", dedupe=True)
+        assert not r.get("skipped") and len(_program_writes(panel)) == 2
+        assert panel.violations == []
+    run(body)
+
+
+def test_skip_still_syncs_rtc_and_updates_mirror(monkeypatch: pytest.MonkeyPatch):
+    _fake_weather(monkeypatch, [7])
+
+    async def body(c):
+        panel = await _connect(c)
+        await S._upload_weather_clock("Berlin", source="App", dedupe=True)
+        sent: List[bytes] = []
+        orig = panel.send_frame
+
+        async def spy(frame: bytes, **kw: Any):
+            sent.append(frame)
+            return await orig(frame, **kw)
+        panel.send_frame = spy  # type: ignore[method-assign]
+        r = await S._upload_weather_clock("Berlin", source="Auto", dedupe=True)
+        assert r["skipped"] and len(sent) == 1  # only the RTC time sync, no program frames
+        assert S.state.now_playing["subtitle"].endswith("via Auto")
+    run(body)
+
+
+def test_manual_upload_and_interruptions_never_skip(monkeypatch: pytest.MonkeyPatch):
+    """Manual clicks always upload; an alert, other content, manual control or a reconnect invalidate the key."""
+    _fake_weather(monkeypatch, [7])
+
+    async def body(c):
+        panel = await _connect(c)
+        auto = lambda: S._upload_weather_clock("Berlin", source="Auto", dedupe=True)  # noqa: E731
+        await auto()
+        assert not (await S._upload_weather_clock("Berlin", source="App")).get("skipped")
+        n = len(_program_writes(panel))
+        assert not (await auto()).get("skipped")  # manual upload carried no key
+        assert len(_program_writes(panel)) == n + 1
+
+        # An alert on screen must be replaced, not skipped
+        await c.post("/api/notify", json={"title": "X", "duration_s": 30})
+        assert not (await auto()).get("skipped") and not S.state.temp_alert_active
+
+        # Other content in between
+        await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
+        assert not (await auto()).get("skipped")
+
+        # Manual control (e.g. delete_slots) and a reconnect drop the fingerprint
+        assert (await auto())["skipped"]
+        await c.post("/api/control", json={"action": "sync_time"})
+        assert not (await auto()).get("skipped")
+        await _connect(c)
+        assert not (await auto()).get("skipped")
         assert panel.violations == []
     run(body)
 
