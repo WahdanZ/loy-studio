@@ -965,3 +965,19 @@ def test_24h_schedule_waits_while_a_desk_rule_is_active_and_records_an_override(
         assert desk.led_override["by"] == "Schedule"
 
     asyncio.run(body())
+
+
+def test_update_token_never_borrows_user_credentials(monkeypatch: pytest.MonkeyPatch):
+    """B9: no `gh auth token` subprocess and no shell-wide GITHUB_TOKEN; only the saved token or LOY_GITHUB_TOKEN."""
+    monkeypatch.delenv("LOY_GITHUB_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_shell_wide")
+
+    def boom(*a: Any, **kw: Any) -> Any:
+        raise AssertionError("must not run a subprocess for the update token")
+    monkeypatch.setattr(S.subprocess, "check_output", boom)
+    S.GH_TOKEN_FILE.unlink(missing_ok=True)
+    assert S._get_github_token() == ""
+    monkeypatch.setenv("LOY_GITHUB_TOKEN", "ghp_env")
+    assert S._get_github_token() == "ghp_env"
+    S.atomic_write_text_private(S.GH_TOKEN_FILE, "ghp_saved")
+    assert S._get_github_token() == "ghp_saved"

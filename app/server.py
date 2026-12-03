@@ -3873,32 +3873,17 @@ def _parse_semver(v: str) -> tuple[int, ...]:
 
 
 def _get_github_token() -> str:
-    if GH_TOKEN_FILE.exists():
-        try:
-            tok = GH_TOKEN_FILE.read_text(encoding="utf-8").strip()
-            if tok:
-                return tok
-        except Exception:
-            pass
-    env_tok = (os.environ.get("LOY_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
-    if env_tok:
-        return env_tok
-    gh_candidates = [
-        shutil.which("gh"),
-        "/opt/homebrew/bin/gh",
-        "/usr/local/bin/gh",
-        "/opt/local/bin/gh",
-    ]
-    for gh_bin in gh_candidates:
-        if not gh_bin or not Path(gh_bin).exists():
-            continue
-        try:
-            out = subprocess.check_output([gh_bin, "auth", "token"], text=True, stderr=subprocess.DEVNULL, timeout=2.5).strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    """Optional token for a private fork: one the user saved in Settings, else LOY_GITHUB_TOKEN.
+
+    The official repo is public, so the update check normally runs anonymously. We never borrow
+    the user's general credentials (`gh auth token`, a shell-wide GITHUB_TOKEN): those carry far
+    more scope than reading releases and would leave the machine on every update check.
+    """
+    try:
+        tok = GH_TOKEN_FILE.read_text(encoding="utf-8").strip() if GH_TOKEN_FILE.exists() else ""
+    except OSError:
+        tok = ""
+    return tok or (os.environ.get("LOY_GITHUB_TOKEN") or "").strip()
 
 
 def _machine_arch() -> str:
@@ -3948,7 +3933,7 @@ def _check_github_update() -> Dict[str, Any]:
                 "ok": False,
                 "current_version": APP_VERSION,
                 "auth_needed": True,
-                "error": "Private repo: add a read-only GitHub token in Device → App Updates (or sign in via gh CLI).",
+                "error": "GitHub refused the update check. For a private fork, add a read-only token in Device → App Updates.",
             }
         raise
 
