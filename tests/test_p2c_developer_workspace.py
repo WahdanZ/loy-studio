@@ -20,6 +20,7 @@ from aiohttp import web
 
 import app.server as srv
 from app.actions import DeveloperTaskRunner, FlutterMachineParser, WorkspaceRegistry
+from app.migration import migrate_data_dir
 from app.security_core import (
     SCOPE_CONTROL_DECK,
     SCOPE_CONTROL_SCENE,
@@ -109,6 +110,67 @@ def test_workspace_registration_validation_trust_and_redaction(tmp_path: Path) -
     reg.select_active(rec2.workspace_id)
     active2, ambiguous2 = reg.resolve_active()
     assert active2 is not None and active2.workspace_id == rec2.workspace_id and ambiguous2 is False
+
+
+def test_migration_clears_registry_trust_and_requires_fresh_approval(tmp_path, monkeypatch):
+    source, target = tmp_path / "stable", tmp_path / "next"
+    source_registry = WorkspaceRegistry(source / "workspaces.json")
+    target_registry = WorkspaceRegistry(target / "workspaces.json")
+    flutter = _make_mock_flutter_bin(tmp_path)
+    project = _make_flutter_project(tmp_path)
+    original = source_registry.register(str(project), name="Stable workspace", trusted=True, flutter_bin=str(flutter))
+    previous = target_registry.register(str(project), name="Previous Next workspace", trusted=True, flutter_bin=str(flutter))
+    source_bytes = source_registry.store_path.read_bytes()
+    target_bytes = target_registry.store_path.read_bytes()
+    serialized = json.loads(source_bytes)["workspaces"][0]
+    assert serialized["trusted_bin_sha256"] == original.trusted_bin_sha256
+    assert original.trusted_bin_sha256 is not None
+
+    replace = os.replace
+
+    def fail_install(src, dst):
+        if dst == target and src.name.startswith(".next.staging-"):
+            assert not target.exists()  # the previous target has already been moved aside
+            raise OSError("test interrupted final swap")
+        return replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_install)
+        with pytest.raises(OSError, match="interrupted final swap"):
+            migrate_data_dir(source, target)
+
+    assert source_registry.store_path.read_bytes() == source_bytes
+    assert target_registry.store_path.read_bytes() == target_bytes
+    restored = WorkspaceRegistry(target_registry.store_path).get(previous.workspace_id)
+    assert restored is not None and restored.trusted and restored.valid
+
+    result = migrate_data_dir(source, target)
+    assert result["workspaces_requiring_reapproval"] == 1
+    config = json.loads(target_registry.store_path.read_bytes())
+    assert config["active_workspace_id"] == original.workspace_id
+    assert config["workspaces"] == [{
+        **{key: value for key, value in serialized.items() if key != "trusted_bin_sha256"},
+        "trusted": False,
+    }]
+    assert source_registry.store_path.read_bytes() == source_bytes
+
+    migrated = WorkspaceRegistry(target_registry.store_path)
+    record = migrated.get(original.workspace_id)
+    assert record is not None and record.valid
+    assert record.trusted is False and record.trusted_bin_sha256 is None
+
+    async def verify_approval():
+        runner = DeveloperTaskRunner(migrated)
+        with pytest.raises(PermissionError, match="workspace_not_trusted"):
+            await runner.start_tests(workspace_id=record.workspace_id, correlation_id="before-reapproval")
+        assert runner.current_snapshot() is None
+        with flutter.open("a", encoding="utf-8") as executable:
+            executable.write("\n# Executable changed since the stable approval.\n")
+        approved = migrated.set_trusted(record.workspace_id, True)
+        assert approved.trusted_bin_sha256 not in (None, original.trusted_bin_sha256)
+        assert WorkspaceRegistry(target_registry.store_path).get(record.workspace_id) == approved
+
+    asyncio.run(verify_approval())
 
 
 def test_runner_security_argument_injection_untrusted_cancel_and_timeout(tmp_path: Path) -> None:

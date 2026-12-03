@@ -5970,8 +5970,7 @@ async def handle_desk_admin_audio_start(req: web.Request) -> web.Response:
         file_path=data.get("file_path"),
         title=data.get("title"),
     )
-    # Only live microphone capture is "recording"; transcribing a local file is not.
-    if isinstance(session, dict) and session.get("state") in ("loading", "recording") and session.get("source") == "mac_mic":
+    if desk.audio_engine.recording_active:  # live microphone capture, not file transcription
         _spawn_led_task(_led_recording(True))
     return web.json_response({"ok": True, "session": session})
 

@@ -257,3 +257,17 @@ def test_unsaved_transcript_not_persisted_and_delete_vacuums_sqlite_and_missing_
         await eng.shutdown()
 
     asyncio.run(_run())
+
+
+def test_recording_active_means_live_microphone_capture_only(tmp_path):
+    """The LED recording indicator follows live mic capture, never file transcription or a paused session."""
+    from app.audio_intelligence import LocalAudioIntelligenceEngine
+
+    eng = LocalAudioIntelligenceEngine(tmp_path)
+    assert not eng.recording_active
+    eng._active = {"source": "mac_mic", "state": "recording"}
+    assert eng.recording_active
+    eng._active = {"source": "mac_mic", "state": "paused"}
+    assert not eng.recording_active
+    eng._active = {"source": "local_file", "state": "recording"}
+    assert not eng.recording_active
