@@ -4,8 +4,9 @@ P8 Safe Staged Migration & Rollback Utility (v4.6.x -> v5.0).
 Safety & security invariants:
 - Preserves user content (layouts, clock preferences, GIFs/artwork, automation settings, privacy choices)
   while NEVER copying plaintext auth tokens or insecure legacy credentials (forces TLS/SAS re-pairing).
-- Resets migrated developer workspace execution trust (`trusted=False`) and removes persisted executable
-  trust hashes (`flutter_bin_sha256`, `binary_sha256`, `bin_sha256`, `bin_hash`), requiring explicit local reapproval.
+- Resets migrated developer workspace execution trust (`trusted=False`) and removes the persisted executable
+  trust hash (`trusted_bin_sha256`, as written by `WorkspaceRegistry.save()`), requiring explicit local reapproval.
+- Paired displays are not carried over (their token hashes are credentials); they pair again on the target.
 - Validates source, destination, and backup paths: rejects overlapping/nested directories and any symlinks.
 - Uses atomic sibling staging + swap so an interrupted copy or failure NEVER deletes the only valid copy of user data.
 - Validates backup integrity before rollback and stages rollback before replacing target data.
@@ -20,11 +21,14 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+# Files the app really writes in DATA_DIR (app/server.py, app/desk_os.py). Secrets (.lan_auth.json,
+# .github_token, tls/), runtime state (.display_state.json, .now_playing.json, .last_device.json)
+# and history databases are deliberately left behind.
 PRESERVED_JSON_FILES = (
     "deck_studio.json",
     "work_schedule.json",
-    "pixel_config.json",
     "smart_config.json",
+    "local_library.json",  # the user's saved pixel art (a JSON list)
 )
 
 PRESERVED_DIRS = (
@@ -32,7 +36,10 @@ PRESERVED_DIRS = (
 )
 
 _SENSITIVE_DISPLAY_KEYS = ("token", "tokenHash", "secret", "authToken", "password", "apiKey")
-_WORKSPACE_TRUST_HASH_KEYS = ("flutter_bin_sha256", "binary_sha256", "bin_sha256", "bin_hash", "trusted_at")
+# `trusted_bin_sha256` is the field WorkspaceRegistry persists; the rest are defensive aliases.
+_WORKSPACE_TRUST_HASH_KEYS = (
+    "trusted_bin_sha256", "flutter_bin_sha256", "binary_sha256", "bin_sha256", "bin_hash", "trusted_at",
+)
 
 
 def _paths_overlap(a: Path, b: Path) -> bool:
@@ -71,7 +78,12 @@ def _copy_dir_no_symlinks(src_dir: Path, dst_dir: Path) -> None:
 
 
 def sanitize_desk_os_config(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """Preserve scenes, custom scenes, rules, timer, layouts, and display metadata while stripping legacy tokens."""
+    """Preserve scenes, custom scenes, rules, timer, layouts and the deck; drop paired displays and legacy secrets.
+
+    DeskOS only loads displays that carry a `tokenHash` (app/desk_os.py `load()`), so a display
+    without its credential would be silently discarded anyway. Dropping them here keeps the
+    result honest: the caller reports how many displays must pair again.
+    """
     out = dict(raw)
     out["schemaVersion"] = 2
     out["migratedFromVersion"] = raw.get("schemaVersion", 1)
@@ -79,17 +91,13 @@ def sanitize_desk_os_config(raw: Dict[str, Any]) -> Dict[str, Any]:
 
     for k in ("password", "authPassword", "legacyToken", "secret"):
         out.pop(k, None)
-
-    cleaned_displays: List[Dict[str, Any]] = []
-    for d in raw.get("displays", []):
-        if not isinstance(d, dict):
-            continue
-        item = {k: v for k, v in d.items() if k not in _SENSITIVE_DISPLAY_KEYS}
-        item["requiresRepairing"] = True
-        item["revoked"] = False
-        cleaned_displays.append(item)
-    out["displays"] = cleaned_displays
+    out["displays"] = []
     return out
+
+
+def displays_to_repair(raw: Dict[str, Any]) -> List[str]:
+    """Names of the paired displays a migration leaves behind (they pair again on the target)."""
+    return [str(d.get("name") or d.get("id") or "display") for d in raw.get("displays", []) if isinstance(d, dict)]
 
 
 def sanitize_workspaces_config(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -101,7 +109,6 @@ def sanitize_workspaces_config(raw: Dict[str, Any]) -> Dict[str, Any]:
             continue
         item = {k: v for k, v in ws.items() if k not in _WORKSPACE_TRUST_HASH_KEYS}
         item["trusted"] = False
-        item["requiresReapproval"] = True
         cleaned.append(item)
     out["workspaces"] = cleaned
     return out
@@ -120,7 +127,7 @@ def _validate_directory_integrity(path: Path) -> None:
         if jp.exists():
             try:
                 parsed = json.loads(jp.read_text(encoding="utf-8"))
-                if not isinstance(parsed, dict):
+                if not isinstance(parsed, list if jf == "local_library.json" else dict):
                     raise ValueError(f"Corrupted JSON object in {jf}")
             except Exception as exc:
                 raise ValueError(f"Corrupted config file {jf}: {exc}") from exc
@@ -181,7 +188,7 @@ def migrate_data_dir(
     staging = dst.parent / f".{dst.name}.staging-{uuid.uuid4().hex[:8]}"
     copied_files: List[str] = []
     copied_dirs: List[str] = []
-    displays_requiring_repairing = 0
+    repair_names: List[str] = []
     workspaces_reset = 0
     backup_created: Optional[Path] = None
 
@@ -193,7 +200,7 @@ def migrate_data_dir(
         if src_desk.exists():
             raw = json.loads(src_desk.read_text(encoding="utf-8"))
             sanitized = sanitize_desk_os_config(raw)
-            displays_requiring_repairing = len(sanitized.get("displays", []))
+            repair_names = displays_to_repair(raw)
             (staging / "desk_os.json").write_text(json.dumps(sanitized, indent=2), encoding="utf-8")
             copied_files.append("desk_os.json")
 
@@ -249,7 +256,8 @@ def migrate_data_dir(
         "backup_dir": str(backup_created) if backup_created else None,
         "copied_files": copied_files,
         "copied_dirs": copied_dirs,
-        "displays_requiring_repairing": displays_requiring_repairing,
+        "displays_requiring_repairing": len(repair_names),
+        "displays_to_pair_again": repair_names,
         "workspaces_requiring_reapproval": workspaces_reset,
     }
 
@@ -280,3 +288,30 @@ def rollback_data_dir(target_dir: Path, backup_dir: Path) -> Dict[str, Any]:
         shutil.rmtree(staging, ignore_errors=True)
         raise
     return {"ok": True, "restored_to": str(dst), "from_backup": str(bkp)}
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """`python -m app.migration --from OLD_DATA_DIR --to NEW_DATA_DIR` (or `--rollback BACKUP --to DIR`)."""
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="python -m app.migration", description=main.__doc__)
+    ap.add_argument("--from", dest="source", help="Existing LOY Studio data folder (never modified)")
+    ap.add_argument("--to", dest="target", required=True, help="Data folder to create or replace (backed up first)")
+    ap.add_argument("--backup-root", help="Where to keep the backup of --to (default: next to it)")
+    ap.add_argument("--rollback", metavar="BACKUP", help="Restore --to from a backup made by an earlier run")
+    args = ap.parse_args(argv)
+    if bool(args.source) == bool(args.rollback):
+        ap.error("give exactly one of --from or --rollback")
+    if args.rollback:
+        res = rollback_data_dir(Path(args.target).expanduser(), Path(args.rollback).expanduser())
+    else:
+        res = migrate_data_dir(
+            Path(args.source).expanduser(), Path(args.target).expanduser(),
+            backup_root=Path(args.backup_root).expanduser() if args.backup_root else None,
+        )
+    print(json.dumps(res, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

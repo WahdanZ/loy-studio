@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextvars
 import datetime
 import functools
 import hashlib
@@ -89,7 +90,10 @@ from protocol import (
 )
 from app.catalog import CATEGORIES, gif_meta
 from app.desk_hub import claude_sessions
+from app import led_policy
 from app.desk_os import SCENES, DeskOS
+from app.led_policy import DESK_MODE_GIFS  # noqa: F401  (scene GIF table, used by tests and tools)
+from app.pixel_display.renderer import PIXEL_MODE_CATALOG
 from app.actions import ActionRegistry, CommandRouter, DeveloperTaskRunner, IdempotencyLedger, WorkspaceRegistry
 from app.context import AdaptiveActionResolver, ContextEngine, IntegrationActionProvider, list_profiles
 from app.events import EventStore, NotificationEngine
@@ -213,8 +217,8 @@ BENCHMARK_SLOT = 9
 # slot that holds a Flash program leaves a dead entry in the panel's program list. Because
 # pgm_play(model=1, index) selects by LIST POSITION, every later switch then plays the
 # wrong program (or nothing) until the panel's programs are wiped. RAM is only safe for the
-# alert Slot 3, which is deleted before and after each alert.
-AUTO_REFRESH_PERSIST = True
+# alert Slot 3, which is deleted before and after each alert. present_program() therefore
+# has no RAM option: every live upload is a Flash write (data_save=0).
 MAX_DIM = 128
 MAX_FRAMES = 120
 # On-device Flash schedules (TLV 0x16) are OFF by default. HARDWARE FINDING (EXYC-A V2.8.7,
@@ -450,7 +454,11 @@ class ControllerState:
         self.active_slot: int = LIVE_SLOTS[0]  # visible live slot (1 <-> 2 ping-pong)
         self.temp_alert_active: bool = False  # RAM Slot 3 alert currently on screen
         self.alert_brightness_changed: bool = False
+        self.alert_powered_on: bool = False  # the alert turned the screen on; the restore turns it off again
         self.device_schedule_active: bool = False  # on-device Flash schedule currently driving the panel
+        # Fingerprint of what the visible live slot holds, set only by present_program(content_key=...).
+        # In memory only: after a restart or anything else touching the panel, the next refresh uploads.
+        self.live_content_key: Optional[str] = None
         self.notify_restore_task: Optional[asyncio.Task] = None
         self.context_override: Optional[str] = None
         self.weather_cache: Optional[Dict[str, Any]] = None
@@ -469,6 +477,7 @@ class ControllerState:
         self.in_modal_mode = bool(d.get("in_modal_mode", False))
         self.temp_alert_active = bool(d.get("temp_alert_active", False))
         self.alert_brightness_changed = bool(d.get("alert_brightness_changed", False))
+        self.alert_powered_on = bool(d.get("alert_powered_on", False))
         self.device_schedule_active = bool(d.get("device_schedule_active", False))
 
     def save_display_state(self) -> None:
@@ -478,6 +487,7 @@ class ControllerState:
                 "in_modal_mode": self.in_modal_mode,
                 "temp_alert_active": self.temp_alert_active,
                 "alert_brightness_changed": self.alert_brightness_changed,
+                "alert_powered_on": self.alert_powered_on,
                 "device_schedule_active": self.device_schedule_active,
             })
         except OSError:
@@ -1160,10 +1170,15 @@ async def _end_temp_alert(*, restore_previous: bool) -> None:
             await t.send_frame(cmd_dispatch_program(state.active_slot, sno=t.next_sno()))
             await t.send_frame(cmd_pgm_play(model=1, index=(state.active_slot - 1) & 0xFF, sno=t.next_sno()))
         await t.send_frame(cmd_delete_programs([ALERT_SLOT], sno=t.next_sno()))
+        if restore_previous and state.alert_powered_on:
+            await t.send_frame(cmd_set_power(False, sno=t.next_sno()))
+            state.power_on = False
+            state.broadcast_soon("status_update", state.status_dict())
     except Exception as exc:
         log.warning("Ending temporary alert failed: %s", exc)
     state.temp_alert_active = False
     state.alert_brightness_changed = False
+    state.alert_powered_on = False
     state.save_display_state()
 
 
@@ -1177,9 +1192,30 @@ async def _ensure_exit_modal_mode(clear_temp_alert: bool = True) -> None:
 async def _resync_after_connect() -> None:
     """After (re)connecting: finish an alert restore that a disconnect interrupted, and show a desk
     scene the LED missed while away. Caller holds `state.lock`."""
+    state.live_content_key = None  # another controller (e.g. the phone) may have changed the panel meanwhile
     if state.temp_alert_active:
         await _end_temp_alert(restore_previous=True)
     _schedule_desk_led_catch_up()
+
+
+def _content_key(*parts: Any) -> str:
+    """Stable fingerprint of a program's inputs (bytes, or anything with a stable repr)."""
+    h = hashlib.sha256()
+    for part in parts:
+        h.update(part if isinstance(part, (bytes, bytearray)) else repr(part).encode("utf-8"))
+        h.update(b"\x00")
+    return h.hexdigest()
+
+
+def _live_content_matches(content_key: str) -> bool:
+    """True when the visible live slot already shows `content_key` and nothing covers it. Caller holds `state.lock`."""
+    return (
+        state.live_content_key == content_key
+        and not state.temp_alert_active
+        and not state.in_modal_mode
+        and not state.device_schedule_active
+        and state.power_on
+    )
 
 
 def _reserve_snos(t: Any, frames: List[bytes]) -> None:
@@ -1188,60 +1224,98 @@ def _reserve_snos(t: Any, frames: List[bytes]) -> None:
         t.next_sno()
 
 
+# Set while a desk scene upload runs (desk_led_scene): the LED ownership generation it belongs to.
+# present_program() re-checks it under `state.lock`, so a stale scene never overwrites newer content.
+_scene_upload_gen: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar("scene_upload_gen", default=None)
+
+
+def _claim_led_ownership_locked(content_key: Optional[str]) -> None:
+    """Under `state.lock`, before any upload: a scene upload must still own the panel; a manual
+    upload (no content_key, not a scene) takes ownership so a waiting scene retry gives up."""
+    gen = _scene_upload_gen.get()
+    if gen is not None:
+        if not _desk_led_pending.is_current(gen):
+            raise led_policy.SceneSuperseded()
+    elif content_key is None:
+        _desk_led_pending.bump()
+
+
 async def present_program(
     builder: Callable[..., List[bytes]],
     *,
     label: str,
-    persist: bool = True,
     sync_time: bool = False,
     now_playing: Optional[Dict[str, Any]] = None,
+    content_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     The single path for putting new content on the panel (CLAUDE.md constraint 3):
       1. under `state.lock`: cancel any alert restore and leave built-in modes,
       2. pick the hidden back slot (1 <-> 2) INSIDE the lock (no races between clients),
-      3. upload silently (show_now=False) to RAM or Flash,
+      3. upload silently (show_now=False) to Flash (live slots are never RAM, constraint 6),
       4. switch atomically: dispatch + pgm_play(model=1),
       5. then delete an alert that was on screen (no intermediate flash),
       6. persist slot state and update the live mirror for every client.
 
     `builder(program_id=, start_sno=, show_now=, data_save=)` returns the wire frames.
+
+    `content_key` (see `_content_key`) lets automatic refreshes skip a Flash rewrite when the
+    visible slot already holds exactly this content and nothing else is on screen. A skip
+    sends no program frames; with `sync_time` it still re-syncs the RTC so clocks stay right.
     """
     _require_transport()
     async with state.lock:
         t = _require_transport()
-        alert_was_active = state.temp_alert_active
-        _cancel_alert_restore()
-        await _exit_modal_mode()
-        slot = state.next_back_slot()
-        try:
+        _claim_led_ownership_locked(content_key)
+        if content_key is not None and _live_content_matches(content_key):
             if sync_time:
                 await t.send_frame(cmd_sync_time(sno=t.next_sno()))
-            frames = builder(
-                program_id=slot,
-                start_sno=t.next_sno(),
-                show_now=False,
-                data_save=0 if persist else 1,
-            )
-            _reserve_snos(t, frames)
-            res = await t.send_frames(frames, label=label)
-            await t.send_frame(cmd_dispatch_program(slot, sno=t.next_sno()))
-            await t.send_frame(cmd_pgm_play(model=1, index=(slot - 1) & 0xFF, sno=t.next_sno()))
-        except BaseException:
-            # The old content (or alert) is still on screen; put the alert away cleanly.
-            if alert_was_active:
-                try:
-                    await _end_temp_alert(restore_previous=True)
-                except Exception:
-                    log.exception("Alert cleanup after failed upload failed")
-            raise
-        state.active_slot = slot
-        state.device_schedule_active = False  # a pinned single program overrides the on-device schedule
-        if alert_was_active:
-            await _end_temp_alert(restore_previous=False)
-        state.save_display_state()
+            log.info("Skipped unchanged upload '%s' (slot %s already shows it)", label, state.active_slot)
+            skipped = {"ok": True, "slot": state.active_slot, "wire_frames": 0, "skipped": True, "last_ack": None}
+        else:
+            skipped = None
+            result = await _present_locked(t, builder, label=label, sync_time=sync_time, content_key=content_key)
     if now_playing:
         state.set_now_playing(**now_playing)
+    return skipped or result
+
+
+async def _present_locked(
+    t: Any, builder: Callable[..., List[bytes]], *, label: str, sync_time: bool, content_key: Optional[str],
+) -> Dict[str, Any]:
+    """Steps 1-6 of present_program() except the mirror update. Caller holds `state.lock`."""
+    alert_was_active = state.temp_alert_active
+    _cancel_alert_restore()
+    await _exit_modal_mode()
+    slot = state.next_back_slot()
+    try:
+        if sync_time:
+            await t.send_frame(cmd_sync_time(sno=t.next_sno()))
+        frames = builder(
+            program_id=slot,
+            start_sno=t.next_sno(),
+            show_now=False,
+            data_save=0,
+        )
+        _reserve_snos(t, frames)
+        res = await t.send_frames(frames, label=label)
+        await t.send_frame(cmd_dispatch_program(slot, sno=t.next_sno()))
+        await t.send_frame(cmd_pgm_play(model=1, index=(slot - 1) & 0xFF, sno=t.next_sno()))
+    except BaseException:
+        # The old content (or alert) is still on screen; put the alert away cleanly.
+        if alert_was_active:
+            try:
+                await _end_temp_alert(restore_previous=True)
+            except Exception:
+                log.exception("Alert cleanup after failed upload failed")
+        state.live_content_key = None  # a half-written back slot may now be the panel's state
+        raise
+    state.active_slot = slot
+    state.live_content_key = content_key
+    state.device_schedule_active = False  # a pinned single program overrides the on-device schedule
+    if alert_was_active:
+        await _end_temp_alert(restore_previous=False)
+    state.save_display_state()
     return {"ok": True, "slot": slot, "wire_frames": len(frames), "last_ack": res[-1] if res else None}
 
 
@@ -1251,6 +1325,8 @@ async def _present_or_error(builder: Callable[..., List[bytes]], out: Optional[D
         res = await present_program(builder, **kwargs)
     except DisplayNotConnected as exc:
         return web.json_response({"error": str(exc)}, status=400)
+    except led_policy.SceneSuperseded:
+        return web.json_response({"ok": False, "superseded": True}, status=409)
     except Exception as exc:
         log.exception("Upload '%s' failed", kwargs.get("label"))
         return web.json_response({"error": str(exc)}, status=500)
@@ -1266,11 +1342,13 @@ async def handle_control(req: web.Request) -> web.Response:
     action = body.get("action")
     async with state.lock:
         t = state.transport
+        state.live_content_key = None  # manual control: never skip the next refresh
         try:
             if action == "power":
                 on = bool(body["on"])
                 res = await t.send_frame(cmd_set_power(on, sno=t.next_sno()))
                 state.power_on = on
+                state.alert_powered_on = False
             elif action == "power_schedule":
                 periods = body.get("periods") or ["08:00-23:00"]
                 await t.send_frame(cmd_sync_time(sno=t.next_sno()))
@@ -1489,6 +1567,7 @@ async def handle_display_repair(req: web.Request) -> web.Response:
         t = _require_transport()
         _cancel_alert_restore()
         await _exit_modal_mode()
+        state.live_content_key = None
         res = await t.send_frame(cmd_format_flash(sno=t.next_sno()), timeout=30.0)
         if (res or {}).get("status") != "ok":
             log.warning("Format Flash was not acknowledged: %s", res)
@@ -3007,7 +3086,7 @@ async def _work_scheduler_tick(failed_rule_id: Optional[str] = None) -> Optional
     if not rule_id or rule_id == state.last_applied_rule_id:
         return failed_rule_id
     try:
-        await _apply_schedule_rule(matched, source="Schedule", persist=AUTO_REFRESH_PERSIST)
+        await _apply_schedule_rule(matched, source="Schedule")
     except DisplayNotConnected:
         return failed_rule_id
     except Exception:
@@ -3314,6 +3393,7 @@ async def _start_device_schedule_locked(t: Any) -> None:
     await t.send_frame(cmd_pgm_play(model=0, index=0, sno=t.next_sno()))
     await t.send_frame(cmd_delete_programs(list(LIVE_SLOTS), sno=t.next_sno()))
     state.active_slot = LIVE_SLOTS[1]  # next manual upload re-creates Slot 1 first (position order)
+    state.live_content_key = None
     state.device_schedule_active = True
     state.save_display_state()
 
@@ -3358,7 +3438,6 @@ async def _apply_schedule_rule(
     rule: Dict[str, Any],
     *,
     source: str = "Schedule",
-    persist: bool = True,
     track: bool = True,
 ) -> Dict[str, Any]:
     """Apply one schedule/context rule through the double-buffered present_program() path."""
@@ -3392,7 +3471,7 @@ async def _apply_schedule_rule(
         pretty = gif_meta(path.name)["label"]
         await present_program(
             functools.partial(build_gif_program_frames, path.read_bytes(), state.width, state.height),
-            label=f"Schedule: {name}", persist=persist,
+            label=f"Schedule: {name}",
             now_playing=dict(kind="gif", title=pretty, subtitle=f"{name} · via {source}",
                              preview_url=_gif_url(path), source=source),
         )
@@ -3408,7 +3487,7 @@ async def _apply_schedule_rule(
         acc_hex = "#%02x%02x%02x" % accent
         await present_program(
             functools.partial(build_multi_region_hw_clock_frames, regions, w, h, background_resource=bg_resource),
-            label=f"Schedule: {name}", persist=persist, sync_time=True,
+            label=f"Schedule: {name}", sync_time=True,
             now_playing=dict(
                 kind="clock", title=shape.replace("hw_", "").replace("_", " ").title() + " Clock",
                 subtitle=f"{name} · via {source}",
@@ -3579,13 +3658,18 @@ async def _flash_temporary_gif(
         if not state.power_on:
             await t.send_frame(cmd_set_power(True, sno=t.next_sno()))
             state.power_on = True
+            state.alert_powered_on = True  # the screen was off (e.g. Night): turn it off again on restore
         if brightness is not None:
             await t.send_frame(cmd_set_brightness(max(1, min(15, int(brightness))), sno=t.next_sno()))
             state.alert_brightness_changed = True  # state.brightness keeps the level to restore
-        if not state.temp_alert_active:
-            # RAM over a Flash program corrupts the panel's program list (see AUTO_REFRESH_PERSIST),
-            # so clear Slot 3 (e.g. a leftover from an old on-device schedule) before writing to RAM.
-            await t.send_frame(cmd_delete_programs([ALERT_SLOT], sno=t.next_sno()))
+        if state.temp_alert_active:
+            # Never rewrite the visible program (the panel may flash its factory screen): step back
+            # to the live slot for a moment, then replace the alert.
+            await t.send_frame(cmd_dispatch_program(state.active_slot, sno=t.next_sno()))
+            await t.send_frame(cmd_pgm_play(model=1, index=(state.active_slot - 1) & 0xFF, sno=t.next_sno()))
+        # RAM over a Flash program corrupts the panel's program list (see LIVE_SLOTS notes),
+        # so clear Slot 3 (e.g. a leftover from an old on-device schedule) before writing to RAM.
+        await t.send_frame(cmd_delete_programs([ALERT_SLOT], sno=t.next_sno()))
         wire_frames = build_gif_program_frames(
             gif_bytes, state.width, state.height, program_id=ALERT_SLOT,
             start_sno=t.next_sno(), show_now=False, data_save=1,
@@ -3643,7 +3727,7 @@ async def handle_hydration_now(req: web.Request) -> web.Response:
         return web.json_response({"error": str(exc)}, status=500)
 
 
-async def _upload_weather_clock(city: str, source: str = "App", *, persist: bool = True) -> Dict[str, Any]:
+async def _upload_weather_clock(city: str, source: str = "App", *, dedupe: bool = False) -> Dict[str, Any]:
     _require_transport()
     wx = await asyncio.to_thread(fetch_open_meteo_weather, city)
     state.weather_cache = {**wx, "ts": round(time.time(), 1)}
@@ -3656,7 +3740,7 @@ async def _upload_weather_clock(city: str, source: str = "App", *, persist: bool
     res = await present_program(
         functools.partial(build_multi_region_hw_clock_frames, regions, w, h, background_resource=bg_gif, bg_mode="behind"),
         label=f"Weather: {wx['city']} {wx['temp_c']}C",
-        persist=persist,
+        content_key=_content_key("rtc_clock", w, h, regions, bg_gif) if dedupe else None,
         sync_time=True,
         now_playing=dict(
             kind="clock", title=f"Weather Clock · {wx['city']} {wx['temp_c']}°C",
@@ -3672,7 +3756,7 @@ def _transit_products(cfg: Dict[str, Any]) -> List[str]:
     return [p.strip() for p in raw.split(",") if p.strip()] or list(TRANSIT_DEFAULT_PRODUCTS)
 
 
-async def _upload_transit_clock(source: str = "App", *, persist: bool = True) -> Dict[str, Any]:
+async def _upload_transit_clock(source: str = "App", *, dedupe: bool = False) -> Dict[str, Any]:
     _require_transport()
     cfg = _load_smart_config()
     stop_id = str(cfg.get("transit_stop_id") or "").strip()
@@ -3693,7 +3777,7 @@ async def _upload_transit_clock(source: str = "App", *, persist: bool = True) ->
     res = await present_program(
         functools.partial(build_multi_region_hw_clock_frames, regions, w, h, background_resource=bg_gif, bg_mode="behind"),
         label=f"Transit: {stop_name}",
-        persist=persist,
+        content_key=_content_key("rtc_clock", w, h, regions, bg_gif) if dedupe else None,
         sync_time=True,
         now_playing=dict(
             kind="clock", title=f"Transit Clock · {stop_name}", subtitle=sub,
@@ -3751,7 +3835,7 @@ async def handle_transit_clock(req: web.Request) -> web.Response:
 
 
 async def _upload_calendar_clock(
-    ics_url: str = "", calendar_name: str = "", source: str = "App", *, persist: bool = True
+    ics_url: str = "", calendar_name: str = "", source: str = "App", *, dedupe: bool = False
 ) -> Dict[str, Any]:
     _require_transport()
     ev = await asyncio.to_thread(get_upcoming_calendar_event, 480, ics_url, calendar_name)
@@ -3774,7 +3858,7 @@ async def _upload_calendar_clock(
     res = await present_program(
         functools.partial(build_multi_region_hw_clock_frames, regions, w, h, background_resource=bg_gif, bg_mode="behind"),
         label=lbl,
-        persist=persist,
+        content_key=_content_key("rtc_clock", w, h, regions, bg_gif) if dedupe else None,
         sync_time=True,
         now_playing=dict(
             kind="clock", title="Workday Calendar · 24h", subtitle=sub,
@@ -3826,32 +3910,17 @@ def _parse_semver(v: str) -> tuple[int, ...]:
 
 
 def _get_github_token() -> str:
-    if GH_TOKEN_FILE.exists():
-        try:
-            tok = GH_TOKEN_FILE.read_text(encoding="utf-8").strip()
-            if tok:
-                return tok
-        except Exception:
-            pass
-    env_tok = (os.environ.get("LOY_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
-    if env_tok:
-        return env_tok
-    gh_candidates = [
-        shutil.which("gh"),
-        "/opt/homebrew/bin/gh",
-        "/usr/local/bin/gh",
-        "/opt/local/bin/gh",
-    ]
-    for gh_bin in gh_candidates:
-        if not gh_bin or not Path(gh_bin).exists():
-            continue
-        try:
-            out = subprocess.check_output([gh_bin, "auth", "token"], text=True, stderr=subprocess.DEVNULL, timeout=2.5).strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    """Optional token for a private fork: one the user saved in Settings, else LOY_GITHUB_TOKEN.
+
+    The official repo is public, so the update check normally runs anonymously. We never borrow
+    the user's general credentials (`gh auth token`, a shell-wide GITHUB_TOKEN): those carry far
+    more scope than reading releases and would leave the machine on every update check.
+    """
+    try:
+        tok = GH_TOKEN_FILE.read_text(encoding="utf-8").strip() if GH_TOKEN_FILE.exists() else ""
+    except OSError:
+        tok = ""
+    return tok or (os.environ.get("LOY_GITHUB_TOKEN") or "").strip()
 
 
 def _machine_arch() -> str:
@@ -3901,7 +3970,7 @@ def _check_github_update() -> Dict[str, Any]:
                 "ok": False,
                 "current_version": APP_VERSION,
                 "auth_needed": True,
-                "error": "Private repo: add a read-only GitHub token in Device → App Updates (or sign in via gh CLI).",
+                "error": "GitHub refused the update check. For a private fork, add a read-only token in Device → App Updates.",
             }
         raise
 
@@ -4275,7 +4344,17 @@ async def _end_context_override() -> None:
     if sched.get("enabled", True):
         matched = _match_schedule_rule(sched.get("rules", []))
         if matched:
-            await _apply_schedule_rule(matched, source="Schedule", persist=AUTO_REFRESH_PERSIST)
+            await _apply_schedule_rule(matched, source="Schedule")
+
+
+def _auto_clock_gate() -> Callable[[str], bool]:
+    desk = _DESK_REF.get("desk")
+    desk_owns = bool(desk is not None and _desk_rules_own_led() and desk.scene)
+    manual = bool(desk is not None and desk.led_override is not None)
+    active_pin = str(state.now_playing.get("active_pin") or "")
+    return lambda clock: led_policy.auto_clock_may_show(
+        clock, active_pin=active_pin, desk_owns_panel=desk_owns, manual_pin=manual,
+    )
 
 
 async def _smart_watcher_loop() -> None:
@@ -4318,7 +4397,7 @@ async def _smart_watcher_loop() -> None:
                                 "kind": "gif", "target": target_gif,
                                 "brightness": 14 if desired == "on_air" else None,
                             },
-                            source="Auto", persist=AUTO_REFRESH_PERSIST,
+                            source="Auto",
                         ))
                     else:
                         ok = await ticker.run("context-end", _end_context_override())
@@ -4352,22 +4431,28 @@ async def _smart_watcher_loop() -> None:
                     last_hydration_ts = now_mono
                     await ticker.run("hydration", _flash_temporary_gif(render_hydration_gif(size=state.width), label="Hydration Reminder", duration_s=12.0))
 
-            # Periodic re-renders never override an explicit auto mode or the on-device schedule
+            # 2b. A desk scene the panel still owes (failed upload while connected): retry with backoff
+            if _desk_led_pending.due():
+                await _desk_led_retry()
+
+            # Periodic re-renders never override an explicit auto mode or the on-device schedule,
+            # and yield to a desk scene or a manual pin unless their own clock is on screen.
             idle_for_refresh = not state.context_override and not device_mode
+            clock_ok = _auto_clock_gate()
 
             # 3. Periodic Weather Clock Auto-Refresh (every 30 min)
-            if cfg.get("weather_enabled") and idle_for_refresh and now_mono - last_weather_ts >= 1800.0:
+            if cfg.get("weather_enabled") and idle_for_refresh and clock_ok("weather") and now_mono - last_weather_ts >= 1800.0:
                 last_weather_ts = now_mono
-                await ticker.run("weather", _upload_weather_clock(str(cfg.get("weather_city", "Berlin")), source="Auto", persist=AUTO_REFRESH_PERSIST))
+                await ticker.run("weather", _upload_weather_clock(str(cfg.get("weather_city", "Berlin")), source="Auto", dedupe=True))
 
             # 4. Workday Calendar + RTC Clock Auto-Refresh (Mon-Fri 08:00-19:00, every 5 min)
-            if cfg.get("calendar_clock_enabled") and not cfg.get("auto_cycle_enabled") and idle_for_refresh:
+            if cfg.get("calendar_clock_enabled") and not cfg.get("auto_cycle_enabled") and idle_for_refresh and clock_ok("calendar"):
                 now_dt = datetime.datetime.now()
                 if now_dt.weekday() < 5 and 8 <= now_dt.hour < 19 and now_mono - last_cal_clock_ts >= 300.0:
                     last_cal_clock_ts = now_mono
                     await ticker.run("calendar-clock", _upload_calendar_clock(
                         str(cfg.get("calendar_ics_url") or ""), str(cfg.get("calendar_name") or ""),
-                        source="Auto", persist=AUTO_REFRESH_PERSIST,
+                        source="Auto", dedupe=True,
                     ))
 
             # 4b. Transit Clock refresh: only while it is what the panel shows, 06:00-23:00
@@ -4377,22 +4462,22 @@ async def _smart_watcher_loop() -> None:
                 every = max(2, min(15, int(cfg.get("transit_refresh_min") or 3))) * 60.0
                 if 6 <= now_dt.hour < 23 and now_mono - last_transit_ts >= every:
                     last_transit_ts = now_mono
-                    await ticker.run("transit", _upload_transit_clock(source="Auto", persist=AUTO_REFRESH_PERSIST))
+                    await ticker.run("transit", _upload_transit_clock(source="Auto", dedupe=True))
 
             # 5. One-Tap Auto-Cycle (Calendar Clock -> Weather Clock -> Synthwave every 5 min).
             #    The Mac scheduler pauses while auto-cycle is on, so steps are not overridden.
-            if cfg.get("auto_cycle_enabled") and idle_for_refresh and now_mono - last_cycle_ts >= 300.0:
+            if cfg.get("auto_cycle_enabled") and idle_for_refresh and not _desk_rule_active() and now_mono - last_cycle_ts >= 300.0:
                 last_cycle_ts = now_mono
                 step = cycle_idx % 3
                 cycle_idx += 1
                 if step == 0:
-                    await ticker.run("cycle", _upload_calendar_clock(str(cfg.get("calendar_ics_url") or ""), str(cfg.get("calendar_name") or ""), source="Auto-Cycle", persist=AUTO_REFRESH_PERSIST))
+                    await ticker.run("cycle", _upload_calendar_clock(str(cfg.get("calendar_ics_url") or ""), str(cfg.get("calendar_name") or ""), source="Auto-Cycle", dedupe=True))
                 elif step == 1:
-                    await ticker.run("cycle", _upload_weather_clock(str(cfg.get("weather_city", "Berlin")), source="Auto-Cycle", persist=AUTO_REFRESH_PERSIST))
+                    await ticker.run("cycle", _upload_weather_clock(str(cfg.get("weather_city", "Berlin")), source="Auto-Cycle", dedupe=True))
                 else:
                     await ticker.run("cycle", _apply_schedule_rule(
                         {"id": "cycle_synth", "name": "Synthwave", "kind": "hw_clock", "target": "hw_synthwave_sun", "color": "#38bdf8", "accent": "#ec4899"},
-                        source="Auto-Cycle", persist=AUTO_REFRESH_PERSIST, track=False,
+                        source="Auto-Cycle", track=False,
                     ))
         except asyncio.CancelledError:
             raise
@@ -4437,13 +4522,6 @@ async def _shutdown_ble_hook(_app: web.Application) -> None:
 # Desk displays: Desk Panel phones next to the LED panel (app/desk_hub.py)
 # ---------------------------------------------------------------------------
 
-DESK_MODE_GIFS = {
-    "away": "17_mode_away_brb.gif",
-    "coding": "10_mode_coding.gif",
-    "on_air": "11_mode_on_air_meeting.gif",
-    "focus": "09_mode_deep_focus.gif",
-    "break": "13_mode_coffee_break.gif",
-}
 DESK_KEY = web.AppKey("desk", DeskOS)
 DESK_MDNS_KEY = web.AppKey("desk_mdns", subprocess.Popen)
 DESK_PAIR_LIMITER_KEY = web.AppKey("desk_pair_limiter", PairingRateLimiter)
@@ -4459,6 +4537,7 @@ async def _desk_led_power(on: bool) -> None:
             return
         await t.send_frame(cmd_set_power(on, sno=t.next_sno()))
         state.power_on = on
+        state.alert_powered_on = False  # an explicit power choice wins over an alert's restore
     state.broadcast_soon("status_update", state.status_dict())
 
 
@@ -4521,51 +4600,129 @@ async def desk_led_control(action: str, msg: Dict[str, Any]) -> None:
         state.broadcast_soon("status_update", state.status_dict())
 
 
-# A desk scene change the LED missed while it was disconnected: {"scene", "prev"} (prev = what the
-# LED last showed). Replayed once when it connects again; empty when the LED is up to date.
-_desk_led_missed: Dict[str, Any] = {}
+# A desk scene the panel still has to show (missed while disconnected, or a failed upload).
+# Replayed on reconnect and retried by the smart watcher; see app/led_policy.py.
+_desk_led_pending = led_policy.ScenePending()
 _desk_led_tasks: set = set()
 
 
-async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
-    """The LED panel follows the desk scene: the scene's mode GIF, screen off at Night."""
+async def desk_led_scene(scene: Optional[str], prev: Optional[str], *, _generation: Optional[int] = None) -> None:
+    """Layer 3 of app/led_policy.py: the LED panel follows the desk scene. Raises if the upload failed
+    (DeskOS logs it); the scene then stays pending and is retried.
+
+    A new scene wish takes LED ownership (a new generation). A retry passes the `_generation` it
+    was remembered with and gives up once a newer scene or a manual upload took over."""
+    gen = _desk_led_pending.bump() if _generation is None else _generation
     if not state.transport or not state.transport.is_connected:
-        _desk_led_missed.setdefault("prev", prev)
-        _desk_led_missed["scene"] = scene
+        _desk_led_pending.remember(scene, prev, gen)
         return
-    _desk_led_missed.clear()
-    if scene == "night":
-        await _desk_led_power(False)
-        return
-    if prev == "night":
-        await _desk_led_power(True)
     desk_ref = _DESK_REF.get("desk")
-    custom_gif = desk_ref.scene_led_map.get(scene or "") if desk_ref else None
     mode = next((s["mode"] for s in SCENES if s["id"] == scene), None)
-    gif = custom_gif or DESK_MODE_GIFS.get(mode or scene or "")
-    if gif:
-        await present_gif(gif, "Desk")
-
-
-async def _desk_led_catch_up() -> None:
-    """Show the desk scene the LED missed while away. Runs after connecting, outside `state.lock`."""
-    if not _desk_led_missed:
-        return
-    missed = dict(_desk_led_missed)
-    _desk_led_missed.clear()
-    if missed.get("scene") == missed.get("prev"):
-        return  # changed and changed back: the panel still shows the right thing
+    orch = _pixel_orchestrator()
+    target = led_policy.scene_target(
+        scene, mode, desk_ref.scene_led_map if desk_ref else {},
+        pixel_base_clock=orch.config.base_clock_mode if orch is not None else None,
+    )
+    token = _scene_upload_gen.set(gen)
     try:
-        await desk_led_scene(missed.get("scene"), missed.get("prev"))
+        if not _desk_led_pending.is_current(gen):
+            raise led_policy.SceneSuperseded()
+        if target.screen_off:
+            await _desk_led_power(False)
+        else:
+            if prev == "night":
+                await _desk_led_power(True)
+            if not _desk_led_pending.is_current(gen):
+                raise led_policy.SceneSuperseded()
+            if target.pixel_mode and orch is not None:
+                await orch.show_mode(target.pixel_mode, reason=f"scene_{scene}", label=f"Desk: {scene}")
+            elif target.content:
+                resp = await present_gif(target.content, "Desk")
+                if resp.status == 409:
+                    raise led_policy.SceneSuperseded()
+                if resp.status >= 400:
+                    raise RuntimeError(f"Desk scene upload failed ({resp.status}): {resp.text}")
+    except led_policy.SceneSuperseded:
+        log.info("Desk scene '%s' superseded by newer LED content; not uploading", scene)
+        if _desk_led_pending.pending_generation == gen:
+            _desk_led_pending.clear()
+        return
     except Exception:
-        log.exception("LED catch-up after reconnect failed")
+        if _desk_led_pending.is_current(gen):
+            _desk_led_pending.remember(scene, prev, gen)
+            _desk_led_pending.failed()
+        raise
+    finally:
+        _scene_upload_gen.reset(token)
+    if _desk_led_pending.pending_generation <= gen:
+        _desk_led_pending.clear()
+
+
+def _pending_scene_still_wanted(pending: Dict[str, Any]) -> bool:
+    """A pending scene is only retried while nothing newer owns the panel."""
+    if not _desk_led_pending.is_current(pending["generation"]):
+        return False
+    desk = _DESK_REF.get("desk")
+    if desk is not None:
+        if desk.scene != pending["scene"]:
+            return False
+        if desk.led_override is not None:
+            return False
+    return True
+
+
+async def _desk_led_retry() -> None:
+    """Show the desk scene the panel still owes (after a reconnect, or retrying a failed upload)."""
+    pending = _desk_led_pending.take()
+    if pending is None:
+        return
+    if pending["scene"] == pending["prev"] or not _pending_scene_still_wanted(pending):
+        # Changed and changed back (the panel still shows the right thing), or a newer scene /
+        # manual selection owns the panel now: never paint the stale scene over it.
+        _desk_led_pending.clear()
+        return
+    try:
+        await desk_led_scene(pending["scene"], pending["prev"], _generation=pending["generation"])
+    except Exception:
+        log.warning("Desk scene '%s' still not on the LED panel; will retry", pending["scene"])
+
+
+def _pixel_orchestrator() -> Any:
+    desk = _DESK_REF.get("desk")
+    return desk.pixel_orchestrator if desk is not None and desk.pixel_display_enabled else None
+
+
+async def _pixel_upload(program: Any, label: str, content_key: Optional[str]) -> Dict[str, Any]:
+    """Bridge from the Pixel Display executor to present_program(): RTC clock or GIF, always Flash Slots 1/2."""
+    if program.is_rtc:
+        builder = functools.partial(
+            build_multi_region_hw_clock_frames, program.regions, state.width, state.height,
+            background_resource=program.gif, bg_mode="behind",
+        )
+    else:
+        builder = functools.partial(build_gif_program_frames, program.gif, state.width, state.height)
+    spec = PIXEL_MODE_CATALOG.get(program.mode_id)
+    return await present_program(
+        builder,
+        label=label,
+        sync_time=program.is_rtc,
+        content_key=content_key,
+        now_playing=dict(
+            kind="clock" if program.is_rtc else "gif",
+            title=spec.label if spec else program.mode_id,
+            subtitle=f"Pixel Display · {label}",
+            preview_url="data:image/gif;base64," + base64.b64encode(program.gif).decode("ascii"),
+            overlay_clock=program.is_rtc,
+            source="Pixel Display",
+        ),
+    )
 
 
 def _schedule_desk_led_catch_up() -> None:
-    """Called while holding `state.lock` (connect paths); the catch-up takes the lock itself."""
-    if not _desk_led_missed:
+    """Called while holding `state.lock` (connect paths); the retry takes the lock itself."""
+    if not _desk_led_pending.active:
         return
-    task = asyncio.get_running_loop().create_task(_desk_led_catch_up())
+    task = asyncio.get_running_loop().create_task(_desk_led_retry())
     _desk_led_tasks.add(task)
     task.add_done_callback(_desk_led_tasks.discard)
 
@@ -4632,12 +4789,69 @@ def _desk_rules_own_led() -> bool:
 
 
 async def desk_led_alert(alert: Dict[str, Any]) -> None:
-    """Flash a new desk alert on the LED panel (alert Slot 3), then restore what played."""
+    """Layer 1 of app/led_policy.py: flash a desk alert on the LED panel (RAM alert Slot 3), then restore
+    what played. With the Pixel Display on, known events use their Pixel Studio mode (dev results, Claude
+    Code needs you, meeting soon, notifications); otherwise a two-line text alert. Quiet in Night."""
     if not state.transport or not state.transport.is_connected:
         return
-    title, sub = (list(alert.get("led") or ["ALERT", ""]) + [""])[:2]
-    gif = render_notification_gif(title=str(title)[:10], subtitle=str(sub)[:10], style=str(alert.get("style") or "warning"), size=state.width)
-    await _flash_temporary_gif(gif, label=f"Desk alert: {alert.get('text', '')}"[:60], duration_s=10)
+    desk = _DESK_REF.get("desk")
+    if desk is not None and desk.scene == "night":
+        return
+    orch = _pixel_orchestrator()
+    pixel = led_policy.alert_pixel_mode(alert) if orch is not None else None
+    duration = 10.0
+    if pixel is not None:
+        from app.pixel_display import render_mode_gif
+        mode_id, params = pixel
+        cfg = orch.config
+        gif = await asyncio.to_thread(
+            render_mode_gif, mode_id, params=params, appearance=cfg.appearance, accent_hex=cfg.accent_hex,
+            brightness_pct=cfg.brightness_pct, speed_multiplier=cfg.animation_speed,
+        )
+        duration = float(PIXEL_MODE_CATALOG[mode_id].transient_sec or duration)
+    else:
+        title, sub = led_policy.alert_led_text(alert)
+        gif = render_notification_gif(title=title, subtitle=sub, style=str(alert.get("style") or "warning"), size=state.width)
+    label = str(alert.get("text") or " ".join(led_policy.alert_led_text(alert))).strip()
+    await _flash_temporary_gif(gif, label=f"Desk alert: {label}"[:60], duration_s=duration)
+
+
+# The recording indicator is a held alert (layer 1): shown while an audio session records, removed
+# (restoring the scene underneath) when it stops. A newer alert or upload replaces it.
+_recording_led: Dict[str, bool] = {"on": False}
+
+
+def _spawn_led_task(coro: Any) -> None:
+    """Run an LED update in the background (BLE uploads take seconds; HTTP replies should not wait)."""
+    task = asyncio.get_running_loop().create_task(coro)
+    _desk_led_tasks.add(task)
+    task.add_done_callback(_desk_led_tasks.discard)
+
+
+async def _led_recording(on: bool) -> None:
+    try:
+        orch = _pixel_orchestrator()
+        connected = bool(state.transport and state.transport.is_connected)
+        if on:
+            desk = _DESK_REF.get("desk")
+            if (orch is None or not orch.config.show_recording_indicator or not connected
+                    or (desk is not None and desk.scene == "night")):
+                return
+            from app.pixel_display import render_mode_gif
+            cfg = orch.config
+            gif = await asyncio.to_thread(
+                render_mode_gif, "mode.recording", appearance=cfg.appearance, accent_hex=cfg.accent_hex,
+                brightness_pct=cfg.brightness_pct, speed_multiplier=cfg.animation_speed,
+            )
+            await _flash_temporary_gif(gif, label="Recording", duration_s=0)
+            _recording_led["on"] = True
+        elif _recording_led["on"]:
+            _recording_led["on"] = False
+            if connected:
+                async with state.lock:
+                    await _end_temp_alert(restore_previous=True)
+    except Exception:
+        log.exception("Recording indicator on the LED panel failed")
 
 
 def _desk_mdns_start(app: web.Application) -> None:
@@ -5573,6 +5787,8 @@ def create_app() -> web.Application:
     app[DESK_KEY] = desk
     app[WEBVIEW_LOOPBACK_KEY] = {}
     _DESK_REF["desk"] = desk
+    if desk.pixel_orchestrator is not None:
+        desk.pixel_orchestrator.attach_hardware(_pixel_upload)
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/static", STATIC_DIR)
@@ -5754,6 +5970,9 @@ async def handle_desk_admin_audio_start(req: web.Request) -> web.Response:
         file_path=data.get("file_path"),
         title=data.get("title"),
     )
+    # Only live microphone capture is "recording"; transcribing a local file is not.
+    if isinstance(session, dict) and session.get("state") in ("loading", "recording") and session.get("source") == "mac_mic":
+        _spawn_led_task(_led_recording(True))
     return web.json_response({"ok": True, "session": session})
 
 
@@ -5775,7 +5994,9 @@ async def handle_desk_admin_audio_stop(req: web.Request) -> web.Response:
     desk = req.app[DESK_KEY]
     if not desk.audio_intelligence_enabled or desk.audio_engine is None:
         return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    return web.json_response({"ok": True, "session": await desk.audio_engine.stop_session()})
+    session = await desk.audio_engine.stop_session()
+    _spawn_led_task(_led_recording(False))
+    return web.json_response({"ok": True, "session": session})
 
 
 async def handle_desk_admin_audio_cancel(req: web.Request) -> web.Response:
@@ -5783,6 +6004,7 @@ async def handle_desk_admin_audio_cancel(req: web.Request) -> web.Response:
     if not desk.audio_intelligence_enabled or desk.audio_engine is None:
         return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
     await desk.audio_engine.cancel_session()
+    _spawn_led_task(_led_recording(False))
     return web.json_response({"ok": True})
 
 
@@ -5809,6 +6031,7 @@ async def handle_desk_admin_audio_discard(req: web.Request) -> web.Response:
     if not desk.audio_intelligence_enabled or desk.audio_engine is None:
         return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
     await desk.audio_engine.discard_active_session()
+    _spawn_led_task(_led_recording(False))
     return web.json_response({"ok": True})
 
 
@@ -6053,9 +6276,8 @@ async def handle_desk_admin_pixel_state(req: web.Request) -> web.Response:
     desk.pixel_orchestrator.telemetry["hardware_connected"] = ble_connected
     return web.json_response({
         "enabled": True,
-        "catalog": [s.to_dict() for s in PIXEL_MODE_CATALOG.values()],
+        "catalog": [{**s.to_dict(), **led_policy.PIXEL_MODE_ROLES[s.mode_id]} for s in PIXEL_MODE_CATALOG.values()],
         "orchestrator": desk.pixel_orchestrator.snapshot(),
-        "desired": desk.get_pixel_desired_state(),
         "hardware": {
             "connected": ble_connected,
             "device_name": state.device_name or "",
@@ -6075,7 +6297,7 @@ async def handle_desk_admin_pixel_config(req: web.Request) -> web.Response:
         cfg = desk.pixel_orchestrator.restore_defaults()
     else:
         cfg = desk.pixel_orchestrator.update_config(data)
-    return web.json_response({"ok": True, "config": cfg, "desired": desk.get_pixel_desired_state()})
+    return web.json_response({"ok": True, "config": cfg})
 
 
 async def handle_desk_admin_pixel_preview(req: web.Request) -> web.Response:
@@ -6106,39 +6328,30 @@ async def handle_desk_admin_pixel_preview(req: web.Request) -> web.Response:
 
 
 async def handle_desk_admin_pixel_push(req: web.Request) -> web.Response:
+    """Pixel Studio push (manual pin, layer 2 of app/led_policy.py)."""
     desk = req.app[DESK_KEY]
     if not desk.pixel_display_enabled or desk.pixel_orchestrator is None:
         return web.json_response({"error": "Pixel Display Studio is disabled"}, status=400)
     from app.pixel_display import PIXEL_MODE_CATALOG
+    from app.pixel_display.renderer import HardwareUnsupported
     data = await req.json() if req.can_read_body else {}
     mode_id = str(data.get("mode_id") or desk.pixel_orchestrator.config.base_clock_mode)
     if mode_id not in PIXEL_MODE_CATALOG:
         return web.json_response({"error": "Unknown pixel mode"}, status=404)
     params = data.get("params") if isinstance(data.get("params"), dict) else {}
-    force = bool(data.get("force", True))
-
-    async def _ble_upload(gif_bytes: bytes, mid: str) -> bool:
-        if state.transport is None or not state.transport.is_connected:
-            raise RuntimeError("64x64 LED panel not connected")
-        await present_program(
-            lambda **kw: build_gif_program_frames(
-                gif_bytes,
-                width=state.width,
-                height=state.height,
-                **kw,
-            ),
-            label=f"P7 {mid}",
-            persist=True,
-        )
-        return True
-
-    upload_fn = _ble_upload if (state.transport is not None and state.transport.is_connected) else None
-    res = await desk.pixel_orchestrator.sync_to_hardware(
-        {"mode_id": mode_id, "params": params, "reason": "studio_push"},
-        upload_fn,
-        force=force,
-    )
-    return web.json_response({"ok": bool(res.get("uploaded")), **res, "telemetry": desk.pixel_orchestrator.telemetry})
+    orch = desk.pixel_orchestrator
+    if state.transport is None or not state.transport.is_connected:
+        return web.json_response({"ok": False, "error": "64x64 LED panel not connected", "telemetry": orch.telemetry}, status=400)
+    try:
+        res = await orch.show_mode(mode_id, params, reason="studio_push", label=f"Studio: {PIXEL_MODE_CATALOG[mode_id].label}",
+                                   force=bool(data.get("force", True)))
+    except HardwareUnsupported as exc:
+        return web.json_response({"ok": False, "error": str(exc), "telemetry": orch.telemetry}, status=409)
+    except Exception as exc:
+        log.warning("Pixel Studio push of %s failed: %s", mode_id, exc)
+        return web.json_response({"ok": False, "error": str(exc), "telemetry": orch.telemetry}, status=500)
+    await _record_led_override(req, mode_id, f"Pixel: {PIXEL_MODE_CATALOG[mode_id].label}")
+    return web.json_response({"ok": True, **res, "telemetry": orch.telemetry})
 
 
 async def handle_desk_admin_pixel_import(req: web.Request) -> web.Response:

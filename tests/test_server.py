@@ -173,20 +173,96 @@ def test_slot_invariants_uploads_alerts_and_rules():
 
 def test_live_slots_are_always_flash_and_alerts_clear_slot3_first():
     """Hardware finding: RAM over a Flash live slot corrupts the panel's position-based program list."""
-    assert S.AUTO_REFRESH_PERSIST is True
+    import inspect
+    assert "persist" not in inspect.signature(S.present_program).parameters  # no RAM option for live slots
 
     async def body(c):
         panel = await _connect(c)
         await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
         await S._apply_schedule_rule(
             {"id": "a", "name": "auto", "kind": "gif", "target": "13_mode_coffee_break.gif"},
-            persist=S.AUTO_REFRESH_PERSIST,
         )
         assert all(not w["ram"] for w in panel.writes if w["prog"] in LIVE)
         before = len(panel.deleted)
         await c.post("/api/notify", json={"title": "X", "duration_s": 30})
         assert panel.deleted[before:] == [S.ALERT_SLOT]  # cleared before the RAM write
         assert [w for w in panel.writes if w["ram"]] and all(w["prog"] == S.ALERT_SLOT for w in panel.writes if w["ram"])
+        assert panel.violations == []
+    run(body)
+
+
+def _fake_weather(monkeypatch: pytest.MonkeyPatch, temp: List[int]) -> None:
+    monkeypatch.setattr(S, "fetch_open_meteo_weather", lambda city: {"city": city, "temp_c": temp[0], "kind": "cloudy"})
+
+
+def _program_writes(panel: PanelMock) -> List[int]:
+    return [w["prog"] for w in panel.writes if w["prog"] in LIVE]
+
+
+def test_auto_refresh_skips_unchanged_rtc_clock(monkeypatch: pytest.MonkeyPatch):
+    """B1: three identical automatic weather refreshes write Flash once; a change uploads again."""
+    temp = [7]
+    _fake_weather(monkeypatch, temp)
+
+    async def body(c):
+        panel = await _connect(c)
+        results = [await S._upload_weather_clock("Berlin", source="Auto", dedupe=True) for _ in range(3)]
+        assert [r.get("skipped", False) for r in results] == [False, True, True]
+        assert len(_program_writes(panel)) == 1
+        assert results[1]["slot"] == results[0]["slot"] == S.state.active_slot == panel.visible
+        temp[0] = 8
+        r = await S._upload_weather_clock("Berlin", source="Auto", dedupe=True)
+        assert not r.get("skipped") and len(_program_writes(panel)) == 2
+        assert panel.violations == []
+    run(body)
+
+
+def test_skip_still_syncs_rtc_and_updates_mirror(monkeypatch: pytest.MonkeyPatch):
+    _fake_weather(monkeypatch, [7])
+
+    async def body(c):
+        panel = await _connect(c)
+        await S._upload_weather_clock("Berlin", source="App", dedupe=True)
+        sent: List[bytes] = []
+        orig = panel.send_frame
+
+        async def spy(frame: bytes, **kw: Any):
+            sent.append(frame)
+            return await orig(frame, **kw)
+        panel.send_frame = spy  # type: ignore[method-assign]
+        r = await S._upload_weather_clock("Berlin", source="Auto", dedupe=True)
+        assert r["skipped"] and len(sent) == 1  # only the RTC time sync, no program frames
+        assert S.state.now_playing["subtitle"].endswith("via Auto")
+    run(body)
+
+
+def test_manual_upload_and_interruptions_never_skip(monkeypatch: pytest.MonkeyPatch):
+    """Manual clicks always upload; an alert, other content, manual control or a reconnect invalidate the key."""
+    _fake_weather(monkeypatch, [7])
+
+    async def body(c):
+        panel = await _connect(c)
+        auto = lambda: S._upload_weather_clock("Berlin", source="Auto", dedupe=True)  # noqa: E731
+        await auto()
+        assert not (await S._upload_weather_clock("Berlin", source="App")).get("skipped")
+        n = len(_program_writes(panel))
+        assert not (await auto()).get("skipped")  # manual upload carried no key
+        assert len(_program_writes(panel)) == n + 1
+
+        # An alert on screen must be replaced, not skipped
+        await c.post("/api/notify", json={"title": "X", "duration_s": 30})
+        assert not (await auto()).get("skipped") and not S.state.temp_alert_active
+
+        # Other content in between
+        await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
+        assert not (await auto()).get("skipped")
+
+        # Manual control (e.g. delete_slots) and a reconnect drop the fingerprint
+        assert (await auto())["skipped"]
+        await c.post("/api/control", json={"action": "sync_time"})
+        assert not (await auto()).get("skipped")
+        await _connect(c)
+        assert not (await auto()).get("skipped")
         assert panel.violations == []
     run(body)
 
@@ -625,11 +701,13 @@ def test_desk_mac_meeting_turns_the_day_into_an_agenda(monkeypatch):
 
 
 def test_led_shows_the_desk_scene_it_missed_while_disconnected(monkeypatch):
-    monkeypatch.setattr(S, "_desk_led_missed", {})
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
 
     async def body(c):
+        S._DESK_REF["desk"].scene = "meeting"  # DeskOS sets its scene, then tells the LED
         await S.desk_led_scene("meeting", "coding")  # a rule switched scenes while the LED was away
-        assert S._desk_led_missed == {"prev": "coding", "scene": "meeting"}
+        pending = S._desk_led_pending.take()
+        assert (pending["prev"], pending["scene"]) == ("coding", "meeting")
         await _connect(c)
         for _ in range(50):
             if S.state.now_playing.get("preview_url"):
@@ -637,12 +715,12 @@ def test_led_shows_the_desk_scene_it_missed_while_disconnected(monkeypatch):
             await asyncio.sleep(0.05)
         gif = S.DESK_MODE_GIFS["on_air"]
         assert S.state.now_playing.get("preview_url", "").endswith(gif)
-        assert S._desk_led_missed == {}
+        assert not S._desk_led_pending.active
     run(body)
 
 
 def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
-    monkeypatch.setattr(S, "_desk_led_missed", {})
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
 
     async def body(c):
         await S.desk_led_scene("meeting", "coding")
@@ -650,11 +728,403 @@ def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
         await _connect(c)
         await asyncio.sleep(0.3)
         assert not S.state.now_playing.get("preview_url")  # the panel keeps what it showed
-        assert S._desk_led_missed == {}
+        assert not S._desk_led_pending.active
         await asyncio.sleep(0)
         await _connect(c)  # nothing missed at all
         await asyncio.sleep(0.3)
         assert not S.state.now_playing.get("preview_url")
+    run(body)
+
+
+def test_failed_desk_scene_upload_is_retried(monkeypatch):
+    """B2: a scene upload that fails while connected stays pending and is retried, not dropped."""
+    now = [100.0]
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending(clock=lambda: now[0]))
+
+    async def body(c):
+        panel = await _connect(c)
+        orig = panel.send_frames
+        fail = [True]
+
+        async def flaky(frames, **kw):
+            if fail[0]:
+                raise TimeoutError("BLE write timed out")
+            return await orig(frames, **kw)
+        panel.send_frames = flaky  # type: ignore[method-assign]
+        S._DESK_REF["desk"].scene = "meeting"
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("meeting", "coding")
+        assert S._desk_led_pending.active and not S._desk_led_pending.due()  # backing off
+        fail[0] = False
+        now[0] += 16
+        assert S._desk_led_pending.due()
+        await S._desk_led_retry()
+        assert S.state.now_playing.get("preview_url", "").endswith(S.DESK_MODE_GIFS["on_air"])
+        assert not S._desk_led_pending.active and panel.violations == []
+    run(body)
+
+
+def _flaky_panel(panel):
+    """Make the panel's program uploads fail while `fail[0]` is True."""
+    orig = panel.send_frames
+    fail = [True]
+
+    async def flaky(frames, **kw):
+        if fail[0]:
+            raise TimeoutError("BLE write timed out")
+        return await orig(frames, **kw)
+    panel.send_frames = flaky  # type: ignore[method-assign]
+    return fail
+
+
+def _showing(gif_name: str) -> bool:
+    return S.state.now_playing.get("preview_url", "").endswith(gif_name)
+
+
+def test_scene_retry_never_overwrites_a_newer_scene(monkeypatch):
+    """PR 17 review: overlapping scene changes during backoff; the newest scene wins."""
+    now = [100.0]
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending(clock=lambda: now[0]))
+
+    async def body(c):
+        panel = await _connect(c)
+        fail = _flaky_panel(panel)
+        desk = S._DESK_REF["desk"]
+        desk.scene = "meeting"
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("meeting", "coding")
+        fail[0] = False
+        desk.scene = "focus"  # a newer scene while the meeting retry backs off
+        await S.desk_led_scene("focus", "meeting")
+        assert _showing(S.DESK_MODE_GIFS["focus"])
+        now[0] += 400
+        await S._desk_led_retry()  # nothing stale left to paint
+        assert _showing(S.DESK_MODE_GIFS["focus"]) and not S._desk_led_pending.active
+
+        # Both fail: the pending entry follows the newest scene, never the older one.
+        fail[0] = True
+        desk.scene = "meeting"
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("meeting", "focus")
+        desk.scene = "away"
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("away", "meeting")
+        fail[0] = False
+        now[0] += 400
+        await S._desk_led_retry()
+        assert _showing(S.DESK_MODE_GIFS["away"]) and not S._desk_led_pending.active
+        assert panel.violations == []
+    run(body)
+
+
+def test_manual_upload_during_backoff_drops_the_pending_scene(monkeypatch):
+    """PR 17 review: a manual selection during backoff stays on the panel."""
+    now = [100.0]
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending(clock=lambda: now[0]))
+
+    async def body(c):
+        panel = await _connect(c)
+        fail = _flaky_panel(panel)
+        desk = S._DESK_REF["desk"]
+        desk.scene = "meeting"
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("meeting", "coding")
+        fail[0] = False
+        r = await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
+        assert r.status == 200, await r.text()
+        assert desk.led_override is not None
+        now[0] += 400
+        await S._desk_led_retry()
+        assert _showing("10_mode_coding.gif") and not S._desk_led_pending.active
+    run(body)
+
+
+def test_manual_upload_wins_while_a_scene_retry_waits_for_the_lock(monkeypatch):
+    """The ownership check runs again under state.lock: a retry queued behind a manual upload gives up."""
+    now = [100.0]
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending(clock=lambda: now[0]))
+
+    async def body(c):
+        panel = await _connect(c)
+        fail = _flaky_panel(panel)
+        S._DESK_REF["desk"].scene = "meeting"
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("meeting", "coding")
+        fail[0] = False
+        now[0] += 400
+        await S.state.lock.acquire()
+        retry = asyncio.create_task(S._desk_led_retry())
+        await asyncio.sleep(0.05)  # the retry passed its first check and waits for the lock
+        S._desk_led_pending.bump()  # what a manual upload does under the lock
+        S.state.lock.release()
+        await retry
+        assert not _showing(S.DESK_MODE_GIFS["on_air"]) and not S._desk_led_pending.active
+    run(body)
+
+
+def test_reconnect_shows_only_the_newest_missed_scene(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        desk = S._DESK_REF["desk"]
+        desk.scene = "meeting"
+        await S.desk_led_scene("meeting", "coding")  # missed while disconnected
+        desk.scene = "focus"
+        await S.desk_led_scene("focus", "meeting")  # newer, also missed
+        await _connect(c)
+        for _ in range(50):
+            if S.state.now_playing.get("preview_url"):
+                break
+            await asyncio.sleep(0.05)
+        assert _showing(S.DESK_MODE_GIFS["focus"]) and not S._desk_led_pending.active
+    run(body)
+
+
+def test_reconnect_keeps_a_manual_selection(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        desk = S._DESK_REF["desk"]
+        desk.scene = "meeting"
+        await S.desk_led_scene("meeting", "coding")  # missed while disconnected
+        await desk.set_led_override("10_mode_coding.gif", "Coding", by="you")  # e.g. pinned from the phone
+        await _connect(c)
+        await asyncio.sleep(0.3)
+        assert not _showing(S.DESK_MODE_GIFS["on_air"]) and not S._desk_led_pending.active
+    run(body)
+
+
+def _capture_alert_gifs(monkeypatch):
+    calls = []
+    real_text = S.render_notification_gif
+
+    def text_gif(*a, **kw):
+        calls.append(("text", kw.get("title"), kw.get("subtitle")))
+        return real_text(*a, **kw)
+    monkeypatch.setattr(S, "render_notification_gif", text_gif)
+    import app.pixel_display as P7
+    real_mode = P7.render_mode_gif
+
+    def mode_gif(mode_id, **kw):
+        calls.append(("pixel", mode_id, kw.get("params")))
+        return real_mode(mode_id, **kw)
+    monkeypatch.setattr(P7, "render_mode_gif", mode_gif)
+    return calls
+
+
+DEV_ALERTS = [
+    {"id": "dev:1:run", "title": "TESTS", "detail": "RUNNING", "style": "info", "pixel": "dev.running", "params": {"passed": 0, "total": 0}},
+    {"id": "dev:1:ok", "title": "PASS", "detail": "12 OK", "style": "success", "pixel": "dev.passed", "params": {"passed": 12}},
+    {"id": "dev:1:fail", "title": "FAIL", "detail": "3 ERR", "style": "error", "pixel": "dev.failed", "params": {"failed": 3}},
+    {"id": "dev:1:cancel", "title": "STOP", "detail": "CANCELLED", "style": "info", "pixel": "dev.cancelled"},
+]
+
+
+def test_developer_alerts_reach_the_led_with_their_own_text(monkeypatch):
+    """PR 17 review: desk_os sends title/detail; the LED used to show a generic ALERT."""
+    calls = _capture_alert_gifs(monkeypatch)
+
+    async def body(c):
+        await _connect(c)
+        for a in DEV_ALERTS:
+            await S.desk_led_alert(a)
+        await S.desk_led_alert({"id": "claude:x", "kind": "claude", "led": ["CLAUDE", "NEEDS YOU"], "style": "warning"})
+    run(body)
+    assert calls == [("text", "TESTS", "RUNNING"), ("text", "PASS", "12 OK"), ("text", "FAIL", "3 ERR"),
+                     ("text", "STOP", "CANCELLED"), ("text", "CLAUDE", "NEEDS YOU")]
+
+
+def test_alerts_use_pixel_modes_with_the_pixel_display_on(monkeypatch):
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+    calls = _capture_alert_gifs(monkeypatch)
+
+    async def body(c):
+        panel = await _connect(c)
+        assert S._DESK_REF["desk"].pixel_orchestrator is not None
+        for a in DEV_ALERTS:
+            await S.desk_led_alert(a)
+        await S.desk_led_alert({"id": "claude:x", "kind": "claude", "led": ["CLAUDE", "NEEDS YOU"], "style": "warning"})
+        await S.desk_led_alert({"id": "m", "kind": "meeting_soon", "led": ["MEETING", "IN 3 MIN"], "style": "meeting", "minutes": 3})
+        await S.desk_led_alert({"id": "notif:1", "title": "ALERT", "detail": "NEW", "style": "info", "pixel": "notif.new"})
+        assert S.state.temp_alert_active and panel.violations == []
+    run(body)
+    assert [c[:2] for c in calls] == [("pixel", "dev.running"), ("pixel", "dev.passed"), ("pixel", "dev.failed"),
+                                      ("pixel", "dev.cancelled"), ("pixel", "agent.review_required"),
+                                      ("pixel", "notif.meeting_soon"), ("pixel", "notif.new")]
+    assert calls[1][2] == {"passed": 12} and calls[5][2] == {"in_minutes": 3}
+
+
+def test_every_pixel_mode_is_classified():
+    """PR 17 review: all 37 Pixel Studio modes are automatic (with a trigger), manual or preview-only."""
+    from app.pixel_display.renderer import PIXEL_MODE_CATALOG, TIME_BAKED_MODES
+    roles = S.led_policy.PIXEL_MODE_ROLES
+    assert set(roles) == set(PIXEL_MODE_CATALOG) and len(roles) == 37
+    assert {m for m, r in roles.items() if r["role"] == "preview"} == set(TIME_BAKED_MODES)
+    auto = {m for m, r in roles.items() if r["role"] == "automatic"}
+    assert all(roles[m]["trigger"] for m in auto)
+    assert {"dev.running", "dev.passed", "dev.failed", "dev.cancelled", "agent.review_required",
+            "notif.meeting_soon", "notif.new", "mode.recording", "mode.meeting", "mode.away_night"} == auto
+    assert not auto & set(TIME_BAKED_MODES)
+
+
+def test_recording_indicator_is_held_and_restored(monkeypatch):
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+    calls = _capture_alert_gifs(monkeypatch)
+
+    async def body(c):
+        panel = await _connect(c)
+        await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
+        await S._led_recording(True)
+        assert S.state.temp_alert_active and S.state.notify_restore_task is None  # held, no timer
+        await S._led_recording(False)
+        assert not S.state.temp_alert_active and panel.violations == []
+        assert _showing("10_mode_coding.gif")
+    run(body)
+    assert ("pixel", "mode.recording", None) in calls
+
+
+# --- Unified LED policy (PR 17 review item 4) -------------------------------------------------
+
+def test_night_turns_the_screen_off_and_leaving_it_turns_it_on(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        await _connect(c)
+        desk = S._DESK_REF["desk"]
+        await desk.set_scene("night", manual=True)
+        assert S.state.power_on is False
+        await desk.set_scene("focus", manual=True)
+        assert S.state.power_on is True and _showing(S.DESK_MODE_GIFS["focus"])
+    run(body)
+
+
+def test_desk_alerts_stay_quiet_at_night_and_other_alerts_keep_it_dark(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        panel = await _connect(c)
+        desk = S._DESK_REF["desk"]
+        await desk.set_scene("night", manual=True)
+        await S.desk_led_alert(DEV_ALERTS[1])
+        assert not S.state.temp_alert_active and S.state.power_on is False
+        # A non-desk alert (e.g. hydration) may light the panel briefly, then it goes dark again.
+        await S._flash_temporary_gif(S.render_hydration_gif(size=64), label="Hydration", duration_s=1.0)
+        assert S.state.power_on is True
+        await asyncio.sleep(1.3)
+        assert not S.state.temp_alert_active and S.state.power_on is False and panel.violations == []
+    run(body)
+
+
+def test_meeting_shows_on_air_and_focus_shows_its_gif(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        await _connect(c)
+        desk = S._DESK_REF["desk"]
+        await desk.set_scene("meeting", manual=True)
+        assert _showing(S.DESK_MODE_GIFS["on_air"])
+        await desk.set_scene("focus", manual=True)
+        assert _showing(S.DESK_MODE_GIFS["focus"])
+    run(body)
+
+
+def test_meeting_shows_pixel_on_air_with_the_pixel_display_on(monkeypatch):
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        await _connect(c)
+        desk = S._DESK_REF["desk"]
+        desk.pixel_orchestrator.min_push_interval_s = 0
+        await desk.set_scene("meeting", manual=True)
+        assert desk.pixel_orchestrator.confirmed_hardware_state["mode_id"] == "mode.meeting"
+    run(body)
+
+
+def test_alert_during_a_scene_restores_the_scene(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        panel = await _connect(c)
+        desk = S._DESK_REF["desk"]
+        await desk.set_scene("focus", manual=True)
+        slot = S.state.active_slot
+        await S._flash_temporary_gif(S.render_hydration_gif(size=64), label="Alert", duration_s=1.0)
+        assert S.state.temp_alert_active
+        await asyncio.sleep(1.3)
+        assert not S.state.temp_alert_active and S.state.active_slot == slot
+        assert _showing(S.DESK_MODE_GIFS["focus"]) and panel.violations == []
+    run(body)
+
+
+def test_manual_pin_survives_auto_clocks_until_the_next_scene(monkeypatch):
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        await _connect(c)
+        desk = S._DESK_REF["desk"]
+        desk.rules_settings["enabled"] = True
+        await desk.set_scene("focus", manual=True)
+        r = await c.post("/api/gif_pack/send", json={"filename": "10_mode_coding.gif"})
+        assert r.status == 200 and desk.led_override is not None
+        gate = S._auto_clock_gate()
+        assert not gate("weather") and not gate("calendar") and not gate("transit")
+        await desk.set_scene("meeting", manual=True)
+        assert desk.led_override is None and _showing(S.DESK_MODE_GIFS["on_air"])
+    run(body)
+
+
+def test_scene_policy_one_outcome_per_scene():
+    """B3: every scene has exactly one LED outcome, written in app/led_policy.py."""
+    P = S.led_policy
+    t = lambda scene, mode=None, custom=None, base=None: P.scene_target(scene, mode, custom or {}, pixel_base_clock=base)  # noqa: E731
+    assert t("night").screen_off and t("night", base="clock.minimal").screen_off
+    assert t("meeting", "on_air").content == "11_mode_on_air_meeting.gif"
+    assert t("meeting", "on_air", base="clock.minimal").pixel_mode == "mode.meeting"
+    assert t("coding", "coding", base="clock.retro").pixel_mode == "clock.retro"
+    assert t("focus", "focus", base="clock.minimal").content == "09_mode_deep_focus.gif"  # countdown would freeze
+    assert t("away", None, base="clock.minimal").pixel_mode == "mode.away_night"
+    assert t("coding", "coding", {"coding": "my.gif"}, base="clock.minimal").content == "my.gif"  # custom GIF wins
+    assert t(None).content is None and t(None).pixel_mode is None
+    from app.pixel_display.renderer import hardware_supported
+    assert all(hardware_supported(m) for m in P.SCENE_PIXEL_MODES.values() if m != P.BASE_CLOCK)
+
+
+def test_auto_clocks_yield_to_desk_scene_and_manual_pin():
+    g = S.led_policy.auto_clock_may_show
+    assert g("weather", active_pin="", desk_owns_panel=False, manual_pin=False)  # nothing above: may show
+    assert not g("weather", active_pin="pinOnAir", desk_owns_panel=True, manual_pin=False)
+    assert not g("calendar", active_pin="pinCoding", desk_owns_panel=False, manual_pin=True)
+    assert g("weather", active_pin="pinWxClock", desk_owns_panel=True, manual_pin=True)  # keep its own clock right
+
+
+def test_pixel_display_drives_the_panel_with_rtc_clocks(monkeypatch):
+    """B2: with the Pixel Display on, the desk scene goes through the orchestrator to the real upload path."""
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        panel = await _connect(c)
+        desk = S._DESK_REF["desk"]
+        orch = desk.pixel_orchestrator
+        assert orch is not None
+        orch.min_push_interval_s = 0.2
+        await S.desk_led_scene("coding", None)
+        assert orch.confirmed_hardware_state["mode_id"] == "clock.minimal" and orch.confirmed_hardware_state["rtc"]
+        assert S.state.now_playing["overlay_clock"] is True and panel.visible == S.state.active_slot
+        n = len(panel.writes)
+        await S.desk_led_scene("coding", "coding")  # same scene again: skipped, no Flash write
+        assert len(panel.writes) == n and orch.telemetry["deduplicated_skips"] == 1
+        await S.desk_led_scene("meeting", "coding")
+        assert orch.confirmed_hardware_state["mode_id"] == "mode.meeting"
+
+        r = await c.post("/api/desk/admin/pixel/push", json={"mode_id": "clock.analog"})
+        assert r.status == 409 and "digital clock" in (await r.json())["error"]
+        r = await c.post("/api/desk/admin/pixel/push", json={"mode_id": "clock.retro"})
+        body_ = await r.json()
+        assert r.status == 200 and body_["rtc"] and body_["uploaded"]
+        assert desk.led_override and desk.led_override["content"] == "clock.retro"
+        assert all(not w["ram"] for w in panel.writes if w["prog"] in LIVE) and panel.violations == []
     run(body)
 
 
@@ -889,3 +1359,19 @@ def test_24h_schedule_waits_while_a_desk_rule_is_active_and_records_an_override(
         assert desk.led_override["by"] == "Schedule"
 
     asyncio.run(body())
+
+
+def test_update_token_never_borrows_user_credentials(monkeypatch: pytest.MonkeyPatch):
+    """B9: no `gh auth token` subprocess and no shell-wide GITHUB_TOKEN; only the saved token or LOY_GITHUB_TOKEN."""
+    monkeypatch.delenv("LOY_GITHUB_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_shell_wide")
+
+    def boom(*a: Any, **kw: Any) -> Any:
+        raise AssertionError("must not run a subprocess for the update token")
+    monkeypatch.setattr(S.subprocess, "check_output", boom)
+    S.GH_TOKEN_FILE.unlink(missing_ok=True)
+    assert S._get_github_token() == ""
+    monkeypatch.setenv("LOY_GITHUB_TOKEN", "ghp_env")
+    assert S._get_github_token() == "ghp_env"
+    S.atomic_write_text_private(S.GH_TOKEN_FILE, "ghp_saved")
+    assert S._get_github_token() == "ghp_saved"
