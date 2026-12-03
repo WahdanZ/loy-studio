@@ -24,6 +24,8 @@ cmd = [
     f"{ROOT / 'app' / 'static'}{SEP}app/static",
     "--add-data",
     f"{ROOT / 'gifs'}{SEP}gifs",
+    "--add-data",
+    f"{ROOT / 'VERSION'}{SEP}.",
     "--hidden-import",
     "bleak",
     "--hidden-import",
@@ -71,14 +73,19 @@ if sys.platform == "darwin":
     import plistlib
     import re
 
-    app_ver = "4.3.3"
+    app_ver = "5.0.0-rc.2"
     try:
-        srv_txt = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
-        m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', srv_txt)
-        if m:
-            app_ver = m.group(1)
+        v_txt = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        if v_txt:
+            app_ver = v_txt
     except Exception:
-        pass
+        try:
+            srv_txt = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+            m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', srv_txt)
+            if m:
+                app_ver = m.group(1)
+        except Exception:
+            pass
 
     app_bundle = ROOT / "dist" / "LOY Studio.app"
     plist_path = app_bundle / "Contents" / "Info.plist"

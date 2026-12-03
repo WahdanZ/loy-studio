@@ -469,6 +469,8 @@ def main() -> None:
     port = _find_free_port(args.port, host)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from app.release_config import apply_release_profile_to_env
+    apply_release_profile_to_env()
     ready_evt = threading.Event()
     stop_evt = threading.Event()
     tls_info: dict = {}
