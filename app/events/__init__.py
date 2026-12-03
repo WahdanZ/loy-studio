@@ -1,7 +1,7 @@
 """
 LOY Studio Next-Generation Unified Event Engine (PR 2A / ADR-002).
 
-Feature-flagged behind `LOY_NEXTGEN_EVENTS=1` (OFF by default).
+On in the standard release profile (`LOY_NEXTGEN_EVENTS`; see app/release_config.py).
 """
 from __future__ import annotations
 

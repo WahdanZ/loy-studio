@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# LOY Next — Isolated Daily Testing Launcher (P1–P5 Next-Gen Stack)
+# LOY Next — the isolated development build of LOY Studio
 #
-# Runs completely side-by-side with production LOY Studio:
+# Same features as the release build (app/release_config.py), plus local intelligence. Runs
+# side-by-side with production LOY Studio and never shares its data:
 #   - Isolated data directory: ~/Library/Application Support/LOY Studio Next
 #   - Isolated TLS identity, SQLite event store, workspaces & Deck Studio state
 #   - Isolated port: 18429 (production stays on 18420)
 #   - Isolated hub name: "LOY Next (Mac)"
-#   - All P1–P5 next-generation flags enabled strictly for this process
+#   - Local intelligence (audio, meeting notes, assistant) on for this process only
 #   - Experimental Native macOS Touch Bar mirror is OFF by default (pass --native-touchbar to opt in)
 #
 # Usage:
@@ -15,6 +16,8 @@
 #   ./scripts/loy-next.sh --headless             # Start LAN TLS server without desktop window
 #   ./scripts/loy-next.sh stop                   # Cleanly stop LOY Next + any Touch Bar helper
 #   ./scripts/loy-next.sh status                 # Show running status and isolated data paths
+#   ./scripts/loy-next.sh import                 # Copy settings, layouts and art from production LOY Studio
+#                                                #   (backs up LOY Next data first; production is never changed)
 #   ./scripts/loy-next.sh rebuild-android [ADDR] # Rebuild & install isolated LOY Next Android APK
 #   ./scripts/loy-next.sh rebuild-bridge         # Recompile macos/loy_touchbar_bridge
 
@@ -33,7 +36,7 @@ ANDROID_TARGET=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    start|stop|status|rebuild-android|rebuild-bridge)
+    start|stop|status|import|rebuild-android|rebuild-bridge)
       CMD="$1"
       shift
       if [[ "$CMD" == "rebuild-android" && $# -gt 0 && "$1" != --* ]]; then
@@ -50,7 +53,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -86,6 +89,16 @@ case "$CMD" in
     fi
     exit 0
     ;;
+  import)
+    PROD_DATA="${LOY_PROD_DATA_DIR:-$HOME/Library/Application Support/LOY Studio}"
+    if pgrep -f "(desktop_app.py|app/server.py).*--port $PORT" >/dev/null 2>&1; then
+      echo "LOY Next is running; stop it first: $0 stop" >&2
+      exit 1
+    fi
+    echo "▣ Importing from LOY Studio ($PROD_DATA) into LOY Next ($LOY_DATA_DIR)…"
+    echo "  Paired displays and developer workspaces must be approved again; secrets are not copied."
+    exec "$ROOT/.venv/bin/python" -m app.migration --from "$PROD_DATA" --to "$LOY_DATA_DIR"
+    ;;
   rebuild-bridge)
     echo "▣ Rebuilding macos/loy_touchbar_bridge…"
     clang -O2 -fobjc-arc \
@@ -111,13 +124,12 @@ case "$CMD" in
     ;;
 esac
 
-export LOY_RELEASE_PROFILE=nextgen_rc
 export LOY_ENABLE_LOCAL_INTELLIGENCE=1
 export LOY_EXPERIMENTAL_NATIVE_TOUCHBAR="$NATIVE_TB"
 
 mkdir -p "$LOY_DATA_DIR"
 
-echo "▣ Starting LOY Next (Isolated P1–P5 Environment)"
+echo "▣ Starting LOY Next (isolated development build)"
 echo "  Data dir        : $LOY_DATA_DIR"
 echo "  Hub name        : $LOY_HUB_NAME"
 echo "  Port            : https://127.0.0.1:$PORT"

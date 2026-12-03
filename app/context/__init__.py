@@ -1,7 +1,7 @@
 """
 LOY Studio Next-Generation Intelligent Context Engine & Adaptive Touch Bar (PR 2B / ADR-003).
 
-Feature-flagged behind `LOY_NEXTGEN_CONTEXT=1` (OFF by default).
+On in the standard release profile (`LOY_NEXTGEN_CONTEXT`; see app/release_config.py).
 """
 from __future__ import annotations
 

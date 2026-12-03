@@ -68,6 +68,7 @@ from app.security_core.tls import build_pairing_qr_uri, compute_spki_sas
 from app.events.adapters import DeskEventBridge
 from app.events.models import EventInput, EventRecord, project_event_for_privacy
 from app.context.models import AppContextSnapshot
+from app.release_config import Features
 
 log = logging.getLogger("loy.desk")
 
@@ -145,21 +146,19 @@ class DeskOS:
         led_status_fn: Optional[Callable[[], Dict[str, Any]]] = None,
         led_ctrl_fn: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None,
         weather_fn: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
-        security_enabled: Optional[bool] = None,
-        actions_enabled: Optional[bool] = None,
+        features: Optional[Features] = None,
         command_router: Optional[Any] = None,
         tls_spki: Optional[str] = None,
-        events_enabled: Optional[bool] = None,
         event_store: Optional[Any] = None,
-        context_enabled: Optional[bool] = None,
         context_engine: Optional[Any] = None,
-        dev_tasks_enabled: Optional[bool] = None,
         workspace_registry: Optional[Any] = None,
         dev_runner: Optional[Any] = None,
-        notifications_enabled: Optional[bool] = None,
         notification_engine: Optional[Any] = None,
-        deck_studio_enabled: Optional[bool] = None,
     ) -> None:
+        """`features` decides which next-generation parts run (default: `Features.from_env()`); the
+        engines passed in are only used when their feature is on."""
+        feats = (Features.from_env() if features is None else features).normalized()
+        self.features = feats
         self.store_path = store_path
         self.hub_name = hub_name
         self.led = led
@@ -173,17 +172,11 @@ class DeskOS:
         self.led_status_fn = led_status_fn
         self.led_ctrl_fn = led_ctrl_fn
         self.weather_fn = weather_fn
-        self.security_enabled = (
-            os.environ.get("LOY_NEXTGEN_SECURITY") == "1" if security_enabled is None else bool(security_enabled)
-        )
-        self.actions_enabled = (
-            os.environ.get("LOY_NEXTGEN_ACTIONS") == "1" if actions_enabled is None else bool(actions_enabled)
-        )
+        self.security_enabled = feats.security
+        self.actions_enabled = feats.actions
         self.command_router = command_router
         self.tls_spki = tls_spki
-        self.events_enabled = (
-            os.environ.get("LOY_NEXTGEN_EVENTS") == "1" if events_enabled is None else bool(events_enabled)
-        )
+        self.events_enabled = feats.events
         self.event_store = event_store if self.events_enabled else None
         self.event_bridge: Optional[DeskEventBridge] = (
             DeskEventBridge(
@@ -196,42 +189,26 @@ class DeskOS:
         )
         self._event_subs: Dict[str, Dict[str, Any]] = {}  # display_id -> {privacy_class, queue, overflow, task}
         self._ws_versions: Dict[str, int] = {}  # display_id -> negotiated protocol version (0 or 1)
-        self.context_enabled = (
-            os.environ.get("LOY_NEXTGEN_CONTEXT") == "1" if context_enabled is None else bool(context_enabled)
-        )
+        self.context_enabled = feats.context
         self.context_engine = context_engine if self.context_enabled else None
         self._last_recorded_profile: Optional[str] = None
         if self.context_engine is not None:
             self.context_engine._on_change = self._on_context_changed
-        self.dev_tasks_enabled = (
-            os.environ.get("LOY_NEXTGEN_DEV_TASKS") == "1" if dev_tasks_enabled is None else bool(dev_tasks_enabled)
-        )
+        self.dev_tasks_enabled = feats.dev_tasks
         self.workspace_registry = workspace_registry if self.dev_tasks_enabled else None
         self.dev_runner = dev_runner if self.dev_tasks_enabled else None
         if self.dev_runner is not None:
             self.dev_runner._on_update = self._on_dev_task_update
         self._last_dev_event_key: Optional[str] = None
-        self.notifications_enabled = (
-            os.environ.get("LOY_NEXTGEN_NOTIFICATIONS") == "1"
-            if notifications_enabled is None
-            else bool(notifications_enabled)
-        )
+        self.notifications_enabled = feats.notifications
         self.notification_engine = notification_engine if self.notifications_enabled else None
-        self.deck_studio_enabled = (
-            os.environ.get("LOY_NEXTGEN_DECK_STUDIO") == "1"
-            if deck_studio_enabled is None
-            else bool(deck_studio_enabled)
-        )
+        self.deck_studio_enabled = feats.deck_studio
         if self.deck_studio_enabled:
             from app.desk_deck_studio import DeckStudioStore
             self.deck_studio: Optional[Any] = DeckStudioStore(self.store_path.parent / "deck_studio.json", clock=self.clock)
         else:
             self.deck_studio = None
-        self.native_touchbar_enabled = (
-            os.environ.get("LOY_EXPERIMENTAL_NATIVE_TOUCHBAR") == "1"
-            and self.security_enabled
-            and bool(self.tls_spki)
-        )
+        self.native_touchbar_enabled = feats.native_touchbar and bool(self.tls_spki)
         self.native_touchbar: Optional[Any] = None
         self._conn_is_tls: Dict[str, bool] = {}
         self._touchbar_rate: Dict[str, deque] = {}
@@ -241,15 +218,9 @@ class DeskOS:
                 on_frame=self._broadcast_touchbar_frame,
                 on_unavailable=self._broadcast_touchbar_unavailable,
             )
-        self.audio_intelligence_enabled = (
-            os.environ.get("LOY_NEXTGEN_AUDIO_INTELLIGENCE") == "1"
-            and self.security_enabled
-        )
+        self.audio_intelligence_enabled = feats.audio_intelligence
         self.audio_engine: Optional[Any] = None
-        self.meeting_intelligence_enabled = (
-            os.environ.get("LOY_NEXTGEN_MEETING_INTELLIGENCE") == "1"
-            and self.audio_intelligence_enabled
-        )
+        self.meeting_intelligence_enabled = feats.meeting_intelligence
         self.meeting_pipeline: Optional[Any] = None
         if self.audio_intelligence_enabled:
             from app.audio_intelligence import LocalAudioIntelligenceEngine, LocalMeetingIntelligencePipeline
@@ -262,18 +233,14 @@ class DeskOS:
                     self.audio_engine.store,
                     on_summary_ready=self.broadcast_meeting_summary,
                 )
-        self.assistant_enabled = (
-            os.environ.get("LOY_NEXTGEN_ASSISTANT") == "1"
-            and self.security_enabled
-            and self.actions_enabled
-        )
+        self.assistant_enabled = feats.assistant
         self.assistant: Optional[Any] = None
         self.suggestions: Optional[Any] = None
         if self.assistant_enabled:
             from app.assistant import ContextualAssistantEngine, ContextualSuggestionEngine
             self.assistant = ContextualAssistantEngine(self)
             self.suggestions = ContextualSuggestionEngine()
-        self.pixel_display_enabled = os.environ.get("LOY_NEXTGEN_PIXEL_DISPLAY") == "1"
+        self.pixel_display_enabled = feats.pixel_display
         self.pixel_orchestrator: Optional[Any] = None
         if self.pixel_display_enabled:
             from app.pixel_display import PixelDisplayOrchestrator

@@ -59,9 +59,14 @@ When reviewing code or proposing improvements, keep these real hardware limits i
 .venv/bin/python -m py_compile app/server.py app/smart_features.py desktop_app.py build_portable.py
 node --check app/static/app.js
 
-# Run local web server (dev mode)
+# Run local web server (same features as the desktop app; HTTPS)
 .venv/bin/python app/server.py --port 18420
+
+# Isolated development build (own data dir, port 18429, local intelligence on)
+./scripts/loy-next.sh            # start;  ./scripts/loy-next.sh import  copies production settings in
 ```
+
+**Features and profiles** (`app/release_config.py`): the desktop app and the headless server start with the same `standard` feature set (security, TLS, actions, events, context, dev tasks, notifications, Deck Studio, Pixel Display). Code reads features from one `Features` object (`Features.from_env()`, fail-closed dependencies in one place); `DeskOS` takes it as `features=`. Opt-in only: `LOY_ENABLE_LOCAL_INTELLIGENCE=1` (audio, meeting notes, assistant, macOS banners), `LOY_EXPERIMENTAL_NATIVE_TOUCHBAR=1`, `LOY_EXPERIMENTAL_DEVICE_SCHEDULE=1`. Any `LOY_NEXTGEN_*=0` turns one feature off; `LOY_RELEASE_PROFILE=legacy` turns them all off (`nextgen_rc` is an old name for `standard`). Tests call `create_app()` without a profile, so features there are off unless a test sets them.
 
 ---
 

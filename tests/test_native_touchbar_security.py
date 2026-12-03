@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict, List
 
+from app.release_config import Features
 from app.desk_os import DeskOS
 from app.security_core.scopes import (
     PRIVACY_PERSONAL,
@@ -55,7 +56,7 @@ def _make_desk(tmp_path) -> DeskOS:
         tmp_path / "desk_os.json",
         "Test Mac",
         _noop_led,
-        security_enabled=True,
+        features=Features(security=True),
         tls_spki="sha256/TESTPIN",
     )
     desk.native_touchbar_enabled = True

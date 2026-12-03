@@ -231,7 +231,7 @@ DEVICE_SCHEDULE_DISABLED_MSG = (
     "On-device schedules are turned off: on this display firmware they show the startup logo and "
     "disturb normal switching. Use the Mac schedule instead (it runs while LOY Studio is open)."
 )
-from app.release_config import RELEASE_VERSION, apply_release_profile_to_env
+from app.release_config import RELEASE_VERSION, Features, apply_release_profile_to_env
 
 APP_VERSION = RELEASE_VERSION
 GITHUB_REPO = "WahdanZ/loy-studio"
@@ -5708,37 +5708,10 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
-    sec_flag = os.environ.get("LOY_NEXTGEN_SECURITY") == "1"
-    act_flag = os.environ.get("LOY_NEXTGEN_ACTIONS") == "1"
-    tls_flag = os.environ.get("LOY_NEXTGEN_TLS") == "1"
-    events_flag = os.environ.get("LOY_NEXTGEN_EVENTS") == "1"
-    ctx_flag = os.environ.get("LOY_NEXTGEN_CONTEXT") == "1"
-    dev_flag = os.environ.get("LOY_NEXTGEN_DEV_TASKS") == "1"
-    notif_flag = os.environ.get("LOY_NEXTGEN_NOTIFICATIONS") == "1"
-
-    # Fail closed: developer tasks require secure transport, auth, and actions when enabled.
-    if dev_flag and not (sec_flag and tls_flag and act_flag):
-        log.error(
-            "Unsafe feature-flag configuration: LOY_NEXTGEN_DEV_TASKS=1 requires "
-            "LOY_NEXTGEN_SECURITY=1, LOY_NEXTGEN_TLS=1, and LOY_NEXTGEN_ACTIONS=1; disabling dev tasks."
-        )
-        dev_flag = False
-    if notif_flag and not events_flag:
-        log.error(
-            "Invalid feature-flag configuration: LOY_NEXTGEN_NOTIFICATIONS=1 requires "
-            "LOY_NEXTGEN_EVENTS=1; disabling notifications engine."
-        )
-        notif_flag = False
-
-    # Fail closed on unsafe flag combinations: typed remote actions REQUIRE both
-    # LOY_NEXTGEN_SECURITY=1 and LOY_NEXTGEN_TLS=1; never allow privileged actions
-    # without authentication, scope enforcement, and TLS guarantees.
-    if act_flag and not (sec_flag and tls_flag):
-        log.error(
-            "Unsafe feature-flag configuration: LOY_NEXTGEN_ACTIONS=1 requires "
-            "LOY_NEXTGEN_SECURITY=1 and LOY_NEXTGEN_TLS=1; disabling actions."
-        )
-        act_flag = False
+    # One feature set, fail-closed dependencies applied in app/release_config.py.
+    features = Features.from_env()
+    sec_flag, act_flag, tls_flag = features.security, features.actions, features.tls
+    events_flag, ctx_flag, dev_flag, notif_flag = features.events, features.context, features.dev_tasks, features.notifications
 
     tls_spki: Optional[str] = None
     if tls_flag:
@@ -5750,7 +5723,6 @@ def create_app() -> web.Application:
     app[DESK_PAIR_LIMITER_KEY] = PairingRateLimiter()
     event_store = EventStore(DATA_DIR / "desk_events.db") if events_flag else None
     notif_engine = NotificationEngine(event_store) if (notif_flag and event_store is not None) else None
-    deck_studio_flag = os.environ.get("LOY_NEXTGEN_DECK_STUDIO") == "1" and sec_flag and tls_flag and act_flag and ctx_flag
     ws_registry = WorkspaceRegistry(DATA_DIR / "workspaces.json") if dev_flag else None
     dev_runner = DeveloperTaskRunner(ws_registry) if (dev_flag and ws_registry is not None) else None
     context_engine = ContextEngine() if ctx_flag else None
@@ -5758,19 +5730,13 @@ def create_app() -> web.Application:
                   signals_fn=desk_signals, led_alert=desk_led_alert,
                   led_status_fn=desk_led_status, led_ctrl_fn=desk_led_control,
                   weather_fn=desk_weather,
-                  security_enabled=sec_flag,
-                  actions_enabled=act_flag,
+                  features=features,
                   tls_spki=tls_spki,
-                  events_enabled=events_flag,
                   event_store=event_store,
-                  context_enabled=ctx_flag,
                   context_engine=context_engine,
-                  dev_tasks_enabled=dev_flag,
                   workspace_registry=ws_registry,
                   dev_runner=dev_runner,
-                  notifications_enabled=notif_flag,
-                  notification_engine=notif_engine,
-                  deck_studio_enabled=deck_studio_flag)
+                  notification_engine=notif_engine)
     if context_engine is not None and dev_flag:
         for prov in context_engine.resolver.providers:
             if isinstance(prov, IntegrationActionProvider):
