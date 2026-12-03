@@ -5,5 +5,5 @@ qrcode>=7.4.0
 certifi>=2024.0.0
 truststore>=0.9.0
 pytest>=8.0.0
-rumps>=0.4.0; sys_platform == "darwin"
 pyobjc-framework-EventKit>=10.0; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"  # native menu bar (desktop_app.py)

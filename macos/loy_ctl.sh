@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # LOY Studio 2.0 — macOS Host Control, Webhook CLI & Login Auto-Start Helper
-# Usage: ./macos/loy_ctl.sh {start|start-lan|stop|status|open|menubar|notify|install-login|uninstall-login}
+# Usage: ./macos/loy_ctl.sh {start|start-lan|stop|status|open|matter|matter-stop|notify|install-login|uninstall-login}
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,10 +61,6 @@ case "${1:-status}" in
   open)
     open "$URL"  # HTTPS: the browser asks once to trust the hub's own certificate
     ;;
-  menubar)
-    nohup "$PY" "$ROOT/macos/menubar_app.py" >/dev/null 2>&1 &
-    echo "Launched LOY Studio macOS Menu Bar app (PID $!)."
-    ;;
   matter)
     nohup node "$ROOT/matter/bridge.mjs" > "$ROOT/matter/matter.log" 2>&1 &
     echo $! > "$ROOT/matter/.matter.pid"
@@ -100,7 +96,7 @@ case "${1:-status}" in
     echo "Removed login service."
     ;;
   *)
-    echo "Usage: $0 {start|start-lan|stop|status|open|menubar|notify <TITLE> [SUB] [STYLE]|install-login|uninstall-login}"
+    echo "Usage: $0 {start|start-lan|stop|status|open|matter|matter-stop|notify <TITLE> [SUB] [STYLE]|install-login|uninstall-login}"
     exit 1
     ;;
 esac
