@@ -273,6 +273,7 @@ def test_p5_full_15_step_e2e_deck_studio_sync_ack_dev_progress_and_rollback(
                         assert cx["context"]["profile_id"] == "android_studio"
 
                     # Execute dev.tests.run from Flip5 -> confirm progress arrives on A17 Info display!
+                    now_run = desk.clock()
                     await ws_ctrl.send_json({
                         "type": "command.request",
                         "v": 1,
@@ -280,8 +281,8 @@ def test_p5_full_15_step_e2e_deck_studio_sync_ack_dev_progress_and_rollback(
                         "action_id": "dev.tests.run",
                         "args": {"workspace_id": ws_id},
                         "context_revision": desk.current_context_revision(),
-                        "issued_at": desk.clock(),
-                        "expires_at": desk.clock() + 15,
+                        "issued_at": now_run,
+                        "expires_at": now_run + 10,
                     })
                     info_got_dev = False
                     deadline = asyncio.get_running_loop().time() + 10.0

@@ -85,12 +85,16 @@ jobs:
           failed=$(cat *.xml | grep -o '<failure ' | wc -l)
           echo "Desk unit tests: $tests run, $failed failed" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Name the APK
-        run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk LOY-Studio-Android-debug.apk
+        run: |
+          cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-debug.apk LOY-Studio-Android-debug.apk
+          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-debug.apk LOY-Next-Android-debug.apk
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: LOY-Studio-Android-debug
-          path: LOY-Studio-Android-debug.apk
+          path: |
+            LOY-Studio-Android-debug.apk
+            LOY-Next-Android-debug.apk
           if-no-files-found: error
 
   build:
