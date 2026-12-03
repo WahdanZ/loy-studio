@@ -7,8 +7,8 @@ Turn your Mac, Android phones, and a 64×64 LED pixel display into a unified, lo
 </p>
 
 <p align="center">
-  <a href="https://github.com/WahdanZ/loy-studio/releases"><strong>Download Latest Release</strong></a> ·
-  <a href="https://github.com/WahdanZ/loy-studio/releases/tag/v5.0.0-rc.2"><strong>v5.0.0 RC2 Pre-Release</strong></a> ·
+  <a href="https://github.com/WahdanZ/loy-studio/releases/latest"><strong>Download v5.0.0</strong></a> ·
+  <a href="https://github.com/WahdanZ/loy-studio/releases"><strong>All Releases</strong></a> ·
   <a href="docs/"><strong>Documentation</strong></a>
 </p>
 

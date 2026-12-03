@@ -27,7 +27,7 @@ def _load_version() -> str:
                 return v
         except OSError:
             pass
-    return "5.0.0-rc.2"
+    return "5.0.0"
 
 
 RELEASE_VERSION: str = _load_version()

@@ -8,8 +8,8 @@ android {
         applicationId "io.github.wahdanz.loystudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 50002
-        versionName file("${rootDir}/../../VERSION").exists() ? file("${rootDir}/../../VERSION").text.trim() : "5.0.0-rc.2"
+        versionCode 50010
+        versionName file("${rootDir}/../../VERSION").exists() ? file("${rootDir}/../../VERSION").text.trim() : "5.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -52,7 +52,7 @@ android {
     }
 }
 
-def baseVersionCode = 50002
+def baseVersionCode = 50010
 def abiVersionCodes = ['arm64-v8a': 4]
 android.applicationVariants.all { variant ->
     variant.outputs.each { output ->
