@@ -1,0 +1,108 @@
+"""P8 Release Stabilization — RB-07 backup exclusions, release flag profiles, migration/rollback & JS syntax tests."""
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from app.migration import migrate_data_dir, rollback_data_dir
+from app.release_config import (
+    EXPERIMENTAL_FLAGS,
+    OPTIONAL_INTELLIGENCE_FLAGS,
+    RELEASE_VERSION,
+    STANDARD_RELEASE_FLAGS,
+    resolve_release_flags,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_rb07_android_backup_exclusions_cover_stable_and_nextgen_vaults():
+    """RB-07: Both data_extraction_rules.xml and full_backup_content.xml MUST exclude Next-Gen prefs & vaults."""
+    required = {"desk_panel_secrets.xml", "desk_panel_secrets_next.xml", "desk_panel_next.xml"}
+
+    der_path = REPO_ROOT / "mobile/android/app/src/main/res/xml/data_extraction_rules.xml"
+    der = ET.parse(der_path).getroot()
+    for section in ("cloud-backup", "device-transfer"):
+        node = der.find(section)
+        assert node is not None
+        excluded = {el.attrib.get("path") for el in node.findall("exclude") if el.attrib.get("domain") == "sharedpref"}
+        assert required.issubset(excluded), f"Missing exclusions in {section}: {required - excluded}"
+
+    fbc_path = REPO_ROOT / "mobile/android/app/src/main/res/xml/full_backup_content.xml"
+    fbc = ET.parse(fbc_path).getroot()
+    excluded_fbc = {el.attrib.get("path") for el in fbc.findall("exclude") if el.attrib.get("domain") == "sharedpref"}
+    assert required.issubset(excluded_fbc), f"Missing exclusions in full_backup_content.xml: {required - excluded_fbc}"
+
+
+def test_release_config_defaults_legacy_and_never_auto_enables_experimental():
+    assert RELEASE_VERSION == "5.0.0-rc.1"
+
+    # Default 'legacy' profile keeps ALL flags OFF
+    legacy = resolve_release_flags("legacy", env={})
+    assert all(v == "0" for v in legacy.values())
+
+    # 'nextgen_rc' enables standard release flags only; optional intelligence OFF unless requested; experimental ALWAYS OFF
+    rc = resolve_release_flags("nextgen_rc", enable_local_intelligence=False, env={})
+    for f in STANDARD_RELEASE_FLAGS:
+        assert rc[f] == "1", f"Expected {f}=1 in nextgen_rc"
+    for f in OPTIONAL_INTELLIGENCE_FLAGS:
+        assert rc[f] == "0", f"Expected optional {f}=0 when intelligence disabled"
+    for f in EXPERIMENTAL_FLAGS:
+        assert rc[f] == "0", f"Experimental flag {f} MUST NEVER auto-enable"
+
+    rc_ai = resolve_release_flags("nextgen_rc", enable_local_intelligence=True, env={})
+    for f in OPTIONAL_INTELLIGENCE_FLAGS:
+        assert rc_ai[f] == "1"
+    for f in EXPERIMENTAL_FLAGS:
+        assert rc_ai[f] == "0"
+
+
+def test_safe_migration_preserves_user_content_strips_tokens_and_rolls_back(tmp_path):
+    src = tmp_path / "loy_v46"
+    dst = tmp_path / "loy_v50"
+    src.mkdir()
+    (src / "user_gifs").mkdir()
+    (src / "user_gifs" / "custom_wave.gif").write_bytes(b"GIF89a_CUSTOM_ART")
+    (src / "deck_studio.json").write_text(json.dumps({"revision": 3, "profiles": {"vscode": {}}}), encoding="utf-8")
+    (src / "workspaces.json").write_text(json.dumps({"workspaces": [{"id": "ws_1", "trusted": True}]}), encoding="utf-8")
+    (src / "desk_os.json").write_text(json.dumps({
+        "schemaVersion": 1,
+        "scene": "coding",
+        "password": "legacy_plaintext_pwd",
+        "customScenes": [{"id": "deep", "label": "Deep Work"}],
+        "displays": [
+            {"id": "d1", "name": "Flip5", "kind": "android", "token": "RAW_SECRET_TOKEN", "tokenHash": "OLD_HASH"},
+        ],
+    }), encoding="utf-8")
+
+    # Pre-populate target with a sentinel file to verify backup + rollback
+    dst.mkdir()
+    (dst / "sentinel.txt").write_text("original_target_state", encoding="utf-8")
+
+    # In-place migration MUST be refused
+    with pytest.raises(ValueError):
+        migrate_data_dir(src, src)
+
+    res = migrate_data_dir(src, dst)
+    assert res["ok"] is True
+    assert res["backup_dir"] is not None
+    assert res["displays_requiring_repairing"] == 1
+    assert (dst / "user_gifs" / "custom_wave.gif").read_bytes() == b"GIF89a_CUSTOM_ART"
+    assert json.loads((dst / "deck_studio.json").read_text())["revision"] == 3
+
+    migrated_desk = json.loads((dst / "desk_os.json").read_text())
+    assert migrated_desk["schemaVersion"] == 2
+    assert "password" not in migrated_desk
+    assert migrated_desk["customScenes"][0]["id"] == "deep"
+    d1 = migrated_desk["displays"][0]
+    assert "token" not in d1 and "tokenHash" not in d1
+    assert d1["requiresRepairing"] is True
+
+    # Rollback restores exact pre-migration target directory
+    rb = rollback_data_dir(dst, Path(res["backup_dir"]))
+    assert rb["ok"] is True
+    assert (dst / "sentinel.txt").read_text() == "original_target_state"
+    assert not (dst / "user_gifs").exists()

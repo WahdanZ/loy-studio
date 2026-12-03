@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LOY Studio P5 — Interactive Desktop & Deck Studio Prototype</title>
+<style>
+  :root { --bg:#08090d; --side:#101218; --card:#151821; --raised:#1c202b; --border:#2b303e; --fg:#f2f2f4; --muted:#9296a3; --green:#57D7A1; --blue:#66B9F1; --amber:#EFB066; --red:#FA574F; }
+  * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Roboto,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); display:flex; height:100vh; overflow:hidden; }
+  aside { width:210px; background:var(--side); border-right:1px solid var(--border); padding:16px 12px; display:flex; flex-direction:column; gap:6px; }
+  .nav-btn { background:transparent; border:1px solid transparent; color:var(--muted); text-align:left; padding:8px 12px; border-radius:9px; font-size:13px; cursor:pointer; }
+  .nav-btn.active { background:var(--raised); border-color:var(--border); color:var(--fg); font-weight:600; }
+  main { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+  header { padding:14px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+  .content { flex:1; padding:18px 20px; overflow:auto; }
+  .three-pane { display:grid; grid-template-columns:250px 1fr 260px; gap:14px; height:calc(100vh - 120px); }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+  .kicker { font-size:11px; text-transform:uppercase; letter-spacing:1.2px; color:var(--muted); font-weight:700; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--raised); border:1px solid var(--border); }
+  .btn { background:var(--raised); color:var(--fg); border:1px solid var(--border); border-radius:8px; padding:6px 11px; font-size:12px; cursor:pointer; }
+  .btn.primary { background:var(--blue); color:#050507; border-color:var(--blue); font-weight:600; }
+  .canvas-frame { margin:auto; background:#050507; border:2px solid #2f3545; border-radius:22px; padding:14px; transition:all .2s; }
+  .canvas-frame.landscape { width:460px; }
+  .canvas-frame.portrait { width:260px; }
+  .deck-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .canvas-frame.portrait .deck-grid { grid-template-columns:repeat(2,1fr); }
+  .slot { background:#181b23; border:1px solid var(--border); border-radius:10px; padding:10px; min-height:54px; cursor:pointer; }
+  .slot.sel { border-color:var(--blue); }
+  .act-item { padding:8px 10px; background:var(--raised); border:1px solid var(--border); border-radius:9px; font-size:12px; display:flex; justify-content:space-between; cursor:pointer; }
+</style>
+</head>
+<body>
+<aside>
+  <strong style="padding:4px 10px 12px;font-size:15px;">▣ LOY Studio</strong>
+  <button class="nav-btn active" onclick="show('deck',this)">Screens · Deck Studio</button>
+  <button class="nav-btn" onclick="show('home',this)">Home Overview</button>
+  <button class="nav-btn" onclick="show('integrations',this)">Integration Center</button>
+</aside>
+<main>
+  <header>
+    <div><strong id="title">Visual Deck Studio</strong> <span class="pill" style="color:var(--green);margin-left:8px;">● Flip5 · Synced rev #3</span></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn" onclick="toggleOrient()">Toggle Portrait / Landscape</button>
+      <button class="btn" onclick="alert('Draft saved locally')">Save Draft</button>
+      <button class="btn primary" onclick="alert('Published rev #4 -> Waiting for device ack…')">Publish</button>
+    </div>
+  </header>
+  <div class="content" id="view"></div>
+</main>
+<script>
+let orient = 'landscape', sel = 0;
+let slots = [
+  {id:'dev.tests.run', label:'Run Tests', cat:'Developer', ok:true},
+  {id:'scene.focus', label:'Focus', cat:'Focus', ok:true},
+  {id:'notifications.open', label:'Inbox', cat:'Notifications', ok:true},
+  {id:'dev.tests.cancel', label:'Cancel Task', cat:'Developer', ok:true},
+  {id:'media.play_pause', label:'Play / Pause', cat:'Media', ok:true},
+  {id:'dev.hot_reload', label:'Hot Reload', cat:'Developer', ok:false}
+];
+function toggleOrient(){ orient = orient==='landscape'?'portrait':'landscape'; renderDeck(); }
+function renderDeck(){
+  document.getElementById('title').textContent = 'Visual Deck Studio — Android Studio Profile';
+  document.getElementById('view').innerHTML = `<div class="three-pane">
+    <div class="panel"><div class="kicker">Semantic Action Library</div>
+      ${slots.map(s=>`<div class="act-item" onclick="slots[sel]={...s};renderDeck()"><span>${s.label}</span><span style="color:${s.ok?'var(--green)':'var(--muted)'}">${s.ok?'Ready':'Planned'}</span></div>`).join('')}
+    </div>
+    <div class="panel"><div class="kicker">Device Canvas (${orient}) · Stream Deck Grid</div>
+      <div class="canvas-frame ${orient}">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);"><span>Android Studio · Auto</span><span style="color:var(--amber)">Inbox (2)</span></div>
+        <div class="deck-grid">${slots.map((s,i)=>`<div class="slot ${i===sel?'sel':''}" onclick="sel=${i};renderDeck()"><div style="font-size:12px;font-weight:600">${s.label}</div><div style="font-size:10px;color:${s.ok?'var(--green)':'var(--muted)'}">${s.ok?s.cat:'Not supported yet'}</div></div>`).join('')}</div>
+      </div>
+    </div>
+    <div class="panel"><div class="kicker">Selected Action Inspector</div>
+      <div style="font-size:13px;"><strong>${slots[sel].label}</strong><div style="color:var(--muted);font-size:11px;margin-top:4px;">ID: ${slots[sel].id}</div></div>
+      <label style="font-size:12px;color:var(--muted)">Display Label<input style="width:100%;margin-top:4px;padding:6px;background:var(--raised);color:var(--fg);border:1px solid var(--border);border-radius:7px;" value="${slots[sel].label}" oninput="slots[sel].label=this.value;renderDeck()"/></label>
+      <div class="pill" style="color:${slots[sel].ok?'var(--green)':'var(--amber)'}">${slots[sel].ok?'Authorized · Implemented':'Disabled · Not supported yet'}</div>
+    </div>
+  </div>`;
+}
+function show(mode, btn){
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  if(mode==='deck') return renderDeck();
+  if(mode==='home') {
+    document.getElementById('title').textContent = 'Home — Desk Overview';
+    document.getElementById('view').innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+      <div class="panel"><div class="kicker">Active Scene & App</div><strong>Coding · Android Studio</strong><span style="color:var(--green);font-size:12px;">Context Engine Live</span></div>
+      <div class="panel"><div class="kicker">Connected Displays</div><strong>Galaxy A17 (Info) · Flip5 (Control)</strong><span style="color:var(--muted);font-size:12px;">TLS Pinned · Synced</span></div>
+      <div class="panel"><div class="kicker">Developer & Attention</div><strong>flutter test · 42 passed</strong><span style="color:var(--amber);font-size:12px;">2 unread alerts</span></div>
+    </div>`;
+  } else {
+    document.getElementById('title').textContent = 'Integration Center';
+    document.getElementById('view').innerHTML = `<div class="panel"><div class="kicker">Real Integrations Health</div>
+      <div class="act-item"><span>macOS App Context (NSWorkspace)</span><span style="color:var(--green)">Connected</span></div>
+      <div class="act-item"><span>Flutter / FVM Trusted Workspaces</span><span style="color:var(--green)">Ready</span></div>
+      <div class="act-item"><span>Android Notification Bridge</span><span style="color:var(--amber)">Opt-in OFF by default</span></div>
+      <div class="act-item"><span>BLE 64×64 LED Panel</span><span style="color:var(--muted)">Disconnected</span></div>
+    </div>`;
+  }
+}
+renderDeck();
+</script>
+</body>
+</html>

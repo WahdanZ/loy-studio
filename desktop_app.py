@@ -14,8 +14,10 @@ import asyncio
 import atexit
 import json
 import logging
+import os
 import socket
 import sys
+import secrets
 import threading
 import time
 import urllib.error
@@ -35,7 +37,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from aiohttp import web
-from app.server import create_app, shutdown_ble, state
+from app.security_core.tls import build_local_client_ssl_context
+from app.server import DESK_TLS_CTX_KEY, DESK_TLS_ID_KEY, WEBVIEW_LOOPBACK_KEY, create_app, shutdown_ble, state
 
 # Long enough for an in-flight frame + graceful BLE disconnect (see shutdown_ble lock_timeout)
 SERVER_STOP_TIMEOUT_S = 12.0
@@ -83,7 +86,13 @@ def _find_free_port(preferred: int = 18420, host: str = "127.0.0.1",
     return preferred
 
 
-def _run_server_thread(host: str, port: int, ready_evt: threading.Event, stop_evt: threading.Event) -> None:
+def _run_server_thread(
+    host: str,
+    port: int,
+    ready_evt: threading.Event,
+    stop_evt: threading.Event,
+    tls_info: dict | None = None,
+) -> None:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
@@ -93,8 +102,29 @@ def _run_server_thread(host: str, port: int, ready_evt: threading.Event, stop_ev
         app = create_app()
         app_runner = web.AppRunner(app)
         await app_runner.setup()
-        site = web.TCPSite(app_runner, host=host, port=port)
+        ssl_ctx = app.get(DESK_TLS_CTX_KEY)
+        if tls_info is not None and ssl_ctx is not None:
+            tls_id = app.get(DESK_TLS_ID_KEY)
+            if tls_id is not None:
+                tls_info["cert_path"] = tls_id.cert_path
+                tls_info["ssl_ctx"] = build_local_client_ssl_context(tls_id.cert_path)
+        site = web.TCPSite(app_runner, host=host, port=port, ssl_context=ssl_ctx)
         await site.start()
+        # When LAN TLS is active with a self-signed hub cert, macOS WKWebView refuses to load
+        # https://127.0.0.1 without weakening SSL verification globally. Bind a strictly loopback-only
+        # ephemeral HTTP site for the embedded desktop webview while keeping LAN 100% TLS-only and
+        # keeping the menu bar on verified HTTPS (build_local_client_ssl_context).
+        if ssl_ctx is not None and tls_info is not None:
+            ui_site = web.TCPSite(app_runner, host="127.0.0.1", port=0)
+            await ui_site.start()
+            ui_port = ui_site._server.sockets[0].getsockname()[1]
+            ui_token = secrets.token_urlsafe(32)
+            app[WEBVIEW_LOOPBACK_KEY].update({
+                "port": ui_port,
+                "token": ui_token,
+                "boot_consumed": False,
+            })
+            tls_info["webview_url"] = f"http://127.0.0.1:{ui_port}/?_loy_ui_boot={ui_token}"
         ready_evt.set()
         while not stop_evt.is_set():
             await asyncio.sleep(0.25)
@@ -118,7 +148,7 @@ _MACOS_MENU_HANDLER = None
 _MENU_FEEDBACK = None
 
 
-def _post_local_async(base_url: str, endpoint: str, payload: dict) -> None:
+def _post_local_async(base_url: str, endpoint: str, payload: dict, ssl_ctx=None) -> None:
     def _worker() -> None:
         try:
             data = json.dumps(payload).encode("utf-8")
@@ -129,7 +159,7 @@ def _post_local_async(base_url: str, endpoint: str, payload: dict) -> None:
                 method="POST",
             )
             # GIF/clock uploads over BLE can take ~10-30 s
-            with urllib.request.urlopen(req, timeout=60):
+            with urllib.request.urlopen(req, timeout=60, context=ssl_ctx):
                 pass
         except urllib.error.HTTPError as exc:
             try:
@@ -147,20 +177,48 @@ def _post_local_async(base_url: str, endpoint: str, payload: dict) -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def _status_line(base_url: str) -> str:
+def _status_line(base_url: str, ssl_ctx=None) -> str:
     try:
-        with urllib.request.urlopen(f"{base_url}/api/status", timeout=3) as resp:
+        with urllib.request.urlopen(f"{base_url}/api/status", timeout=3, context=ssl_ctx) as resp:
             st = json.loads(resp.read().decode("utf-8"))
     except Exception:
         return "○ LOY Studio server not responding"
+    ctx_suffix = ""
+    if os.environ.get("LOY_NEXTGEN_CONTEXT") == "1":
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/desk/admin/context", timeout=2, context=ssl_ctx) as cresp:
+                cx = json.loads(cresp.read().decode("utf-8"))
+                if cx.get("enabled") and isinstance(cx.get("context"), dict):
+                    c = cx["context"]
+                    ctx_suffix = f" · {c.get('app_name', '')} [{c.get('profile_id', '')}]"
+        except Exception:
+            pass
+    if os.environ.get("LOY_NEXTGEN_NOTIFICATIONS") == "1":
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/desk/admin/notifications?include_history=0", timeout=2, context=ssl_ctx) as nresp:
+                nx = json.loads(nresp.read().decode("utf-8"))
+                unread = int(nx.get("unread_count") or 0)
+                if nx.get("enabled") and unread > 0:
+                    ctx_suffix += f" · 🔔 {unread}"
+        except Exception:
+            pass
+    if os.environ.get("LOY_NEXTGEN_DEV_TASKS") == "1":
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/desk/admin/dev/state", timeout=2, context=ssl_ctx) as dresp:
+                dx = json.loads(dresp.read().decode("utf-8"))
+                task = dx.get("task")
+                if isinstance(task, dict) and task.get("status") in ("running", "queued"):
+                    ctx_suffix += f" · ⚙ {task.get('progress_pct', 0)}%"
+        except Exception:
+            pass
     if not st.get("connected"):
-        return "○ Display not connected"
+        return f"○ Display not connected{ctx_suffix}"
     title = (st.get("now_playing") or {}).get("title") or "Ready"
     power = "" if st.get("power_on", True) else " · screen off"
-    return f"● {st.get('device_name') or 'Display'} · {title[:40]}{power} · ☀ {st.get('brightness', '?')}/15"
+    return f"● {st.get('device_name') or 'Display'} · {title[:40]}{power} · ☀ {st.get('brightness', '?')}/15{ctx_suffix}"
 
 
-def _install_macos_menubar(base_url: str, win, on_quit=None) -> None:
+def _install_macos_menubar(base_url: str, win, on_quit=None, ssl_ctx=None) -> None:
     """Attach a native macOS top Menu Bar icon (`▣ LOY`) directly inside LOY Studio.app."""
     if sys.platform != "darwin":
         return
@@ -221,7 +279,7 @@ def _install_macos_menubar(base_url: str, win, on_quit=None) -> None:
             """The one place that writes the status line, so the two pollers never disagree (no flicker)."""
             if time.monotonic() < feedback_until[0]:
                 return  # an error message is showing for a few seconds
-            line = _status_line(base_url)
+            line = _status_line(base_url, ssl_ctx=ssl_ctx)
             joins = join_count[0]
             if joins > 0:
                 noun = "screen" if joins == 1 else "screens"
@@ -299,22 +357,24 @@ def _install_macos_menubar(base_url: str, win, on_quit=None) -> None:
         ]:
             t_id = tag_counter[0]
             tag_counter[0] += 1
-            actions[t_id] = lambda s=sid: _post_local_async(base_url, "/api/desk/admin/scene", {"scene": s, "until": "next"})
+            actions[t_id] = lambda s=sid: _post_local_async(base_url, "/api/desk/admin/scene", {"scene": s, "until": "next"}, ssl_ctx=ssl_ctx)
             mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(f"   {slabel}", "handleItem:", "")
             mi.setTarget_(handler)
             mi.setTag_(t_id)
             menu.addItem_(mi)
             scene_items[sid] = (mi, slabel)
 
-        add_action(menu, "Resume Automatic", lambda: _post_local_async(base_url, "/api/desk/admin/resume", {}))
-        add_action(menu, "Start Focus (25m)", lambda: _post_local_async(base_url, "/api/desk/admin/timer", {"action": "start"}))
+        add_action(menu, "Resume Automatic", lambda: _post_local_async(base_url, "/api/desk/admin/resume", {}, ssl_ctx=ssl_ctx))
+        add_action(menu, "Start Focus (25m)", lambda: _post_local_async(base_url, "/api/desk/admin/timer", {"action": "start"}, ssl_ctx=ssl_ctx))
+        add_action(menu, "Pause Desk Automation", lambda: _post_local_async(base_url, "/api/desk/admin/pause", {"automation_paused": True}, ssl_ctx=ssl_ctx))
+        add_action(menu, "Pause Notification Routing", lambda: _post_local_async(base_url, "/api/desk/admin/pause", {"notifications_paused": True}, ssl_ctx=ssl_ctx))
         menu.addItem_(NSMenuItem.separatorItem())
 
         def _sync_scene_checks() -> None:
             while True:
                 try:
                     req = urllib.request.Request(f"{base_url}/api/desk/admin/state", headers={"X-LOY-Source": "Menu Bar"})
-                    with urllib.request.urlopen(req, timeout=2) as resp:
+                    with urllib.request.urlopen(req, timeout=2, context=ssl_ctx) as resp:
                         d = json.loads(resp.read().decode("utf-8"))
                     cur = d.get("scene")
                     joins = len(d.get("joins") or [])
@@ -332,22 +392,22 @@ def _install_macos_menubar(base_url: str, win, on_quit=None) -> None:
 
         # LED-only Clocks & Overrides submenu
         clocks_menu = add_submenu(menu, "LED Only · Clocks & Widgets")
-        add_action(clocks_menu, "Workday Calendar Clock", lambda: _post_local_async(base_url, "/api/calendar_clock", {}))
-        add_action(clocks_menu, "Weather Clock", lambda: _post_local_async(base_url, "/api/weather_clock", {}))
-        add_action(clocks_menu, "Synthwave Sun Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_synthwave_sun", "color": "#38bdf8", "accent": "#ec4899"}))
-        add_action(clocks_menu, "Hacker Terminal Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_matrix_terminal", "color": "#10b981", "accent": "#34d399"}))
-        add_action(clocks_menu, "Starlight Night Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_galaxy_stars", "color": "#fde047", "accent": "#38bdf8"}))
-        add_action(clocks_menu, "Drink Water Alert", lambda: _post_local_async(base_url, "/api/hydration_now", {"duration_s": 10}))
-        add_action(clocks_menu, "Clear LED Override", lambda: _post_local_async(base_url, "/api/desk/admin/led/override/clear", {}))
+        add_action(clocks_menu, "Workday Calendar Clock", lambda: _post_local_async(base_url, "/api/calendar_clock", {}, ssl_ctx=ssl_ctx))
+        add_action(clocks_menu, "Weather Clock", lambda: _post_local_async(base_url, "/api/weather_clock", {}, ssl_ctx=ssl_ctx))
+        add_action(clocks_menu, "Synthwave Sun Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_synthwave_sun", "color": "#38bdf8", "accent": "#ec4899"}, ssl_ctx=ssl_ctx))
+        add_action(clocks_menu, "Hacker Terminal Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_matrix_terminal", "color": "#10b981", "accent": "#34d399"}, ssl_ctx=ssl_ctx))
+        add_action(clocks_menu, "Starlight Night Clock", lambda: _post_local_async(base_url, "/api/hw_text_clock", {"shape": "hw_galaxy_stars", "color": "#fde047", "accent": "#38bdf8"}, ssl_ctx=ssl_ctx))
+        add_action(clocks_menu, "Drink Water Alert", lambda: _post_local_async(base_url, "/api/hydration_now", {"duration_s": 10}, ssl_ctx=ssl_ctx))
+        add_action(clocks_menu, "Clear LED Override", lambda: _post_local_async(base_url, "/api/desk/admin/led/override/clear", {}, ssl_ctx=ssl_ctx))
         menu.addItem_(NSMenuItem.separatorItem())
 
         # Brightness submenu
         bri_menu = add_submenu(menu, "LED Brightness")
         for b_lbl, b_val in [("Night (2)", 2), ("Low (5)", 5), ("Medium (9)", 9), ("High (12)", 12), ("Max (15)", 15)]:
-            add_action(bri_menu, b_lbl, lambda v=b_val: _post_local_async(base_url, "/api/control", {"action": "brightness", "level": v}))
+            add_action(bri_menu, b_lbl, lambda v=b_val: _post_local_async(base_url, "/api/control", {"action": "brightness", "level": v}, ssl_ctx=ssl_ctx))
 
-        add_action(menu, "LED Power On", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": True}))
-        add_action(menu, "LED Power Off", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": False}))
+        add_action(menu, "LED Power On", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": True}, ssl_ctx=ssl_ctx))
+        add_action(menu, "LED Power Off", lambda: _post_local_async(base_url, "/api/control", {"action": "power", "on": False}, ssl_ctx=ssl_ctx))
         menu.addItem_(NSMenuItem.separatorItem())
         def quit_app() -> None:
             # NSApp.terminate_ calls exit() without returning to our code, so disconnect BLE
@@ -407,14 +467,19 @@ def main() -> None:
     # Wi-Fi password on this Mac (no default password). --no-lan binds to this Mac only.
     host = "127.0.0.1" if args.no_lan else "0.0.0.0"
     port = _find_free_port(args.port, host)
-    url = f"http://127.0.0.1:{port}"
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     ready_evt = threading.Event()
     stop_evt = threading.Event()
-    t = threading.Thread(target=_run_server_thread, args=(host, port, ready_evt, stop_evt), daemon=True)
+    tls_info: dict = {}
+    t = threading.Thread(target=_run_server_thread, args=(host, port, ready_evt, stop_evt, tls_info), daemon=True)
     t.start()
     ready_evt.wait(timeout=10.0)
+    local_ssl_ctx = tls_info.get("ssl_ctx")
+    scheme = "https" if local_ssl_ctx is not None else "http"
+    url = f"{scheme}://127.0.0.1:{port}"
+    webview_url = tls_info.get("webview_url") or url
+    win_title = os.environ.get("LOY_HUB_NAME", "").strip() or "LOY Studio — 64×64 LED Display"
     stop_server = lambda: _stop_server(stop_evt, t)  # noqa: E731
     # Last line of defence: any normal interpreter exit still disconnects BLE gracefully
     atexit.register(stop_server)
@@ -424,14 +489,14 @@ def main() -> None:
             import webview  # type: ignore
 
             win = webview.create_window(
-                "LOY Studio — 64×64 LED Display",
-                url,
+                win_title,
+                webview_url,
                 width=1240,
                 height=840,
                 min_size=(400, 640),
                 background_color="#08090d",
             )
-            webview.start(func=lambda: _install_macos_menubar(url, win, on_quit=stop_server))
+            webview.start(func=lambda: _install_macos_menubar(url, win, on_quit=stop_server, ssl_ctx=local_ssl_ctx))
             stop_server()
             return
         except Exception:

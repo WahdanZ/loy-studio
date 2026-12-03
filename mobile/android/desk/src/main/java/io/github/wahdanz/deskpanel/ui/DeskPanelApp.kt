@@ -49,7 +49,10 @@ import io.github.wahdanz.deskpanel.WeatherState
 import io.github.wahdanz.deskpanel.data.Pomodoro
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.Meeting
+import io.github.wahdanz.deskpanel.standby.ClockStyle
+import io.github.wahdanz.deskpanel.standby.DisplayRole
 import io.github.wahdanz.deskpanel.standby.MomentEvent
+import io.github.wahdanz.deskpanel.standby.TouchBarLayoutMode
 import io.github.wahdanz.deskpanel.standby.MomentPolicy
 import io.github.wahdanz.deskpanel.standby.MomentQueueState
 import io.github.wahdanz.deskpanel.standby.MomentSeverity
@@ -204,13 +207,14 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
 
     val waitingForRemote = settings.role == "remote" && hubDesk != null && !isRemote
 
-    // Track 03: StandBy activation (landscape + charging/always) with manual-exit suppression.
+    // Track 03 / P4: StandBy activation (supports portrait when premiumDisplayUi is enabled and orientationMode != landscape).
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isCharging by ctl.charging.collectAsState()
     val standbyTrigger = StandByTriggerMode.fromKey(settings.standbyMode)
+    val allowPortraitStandBy = settings.premiumDisplayUi && settings.orientationMode != "landscape"
     var standbyState by remember { mutableStateOf(StandByActivationState()) }
-    LaunchedEffect(standbyTrigger, isLandscape, isCharging) {
-        standbyState = StandByPolicy.step(standbyState, standbyTrigger, isLandscape, isCharging)
+    LaunchedEffect(standbyTrigger, isLandscape, isCharging, allowPortraitStandBy) {
+        standbyState = StandByPolicy.step(standbyState, standbyTrigger, isLandscape, isCharging, allowPortrait = allowPortraitStandBy)
     }
     var momentQueue by remember { mutableStateOf(MomentQueueState()) }
     val hubAlerts = hubDesk?.alerts.orEmpty()
@@ -329,6 +333,22 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             }
         }
         val joiningCode = (link as? HubClient.Link.Joining)?.code
+        val adaptiveContext by ctl.hubClient.adaptiveContext.collectAsState()
+        val eventTimeline by ctl.hubClient.eventTimeline.collectAsState()
+        val commandFeedback by ctl.hubClient.commandFeedback.collectAsState()
+        val devState by ctl.hubClient.devState.collectAsState()
+        val notificationInbox by ctl.hubClient.notificationInbox.collectAsState()
+        val syncedDeckLayout by ctl.hubClient.syncedDeckLayout.collectAsState()
+        val nativeTouchBarPng by ctl.hubClient.nativeTouchBarPng.collectAsState()
+        val hubCaps by ctl.hubClient.capabilities.collectAsState()
+        val displayRole = remember(settings.displayRole) { DisplayRole.fromKey(settings.displayRole) }
+        val resolvedPages = remember(settings.standbyPages, settings.premiumDisplayUi, displayRole) {
+            if (settings.premiumDisplayUi && settings.standbyPages == "clock,today,deck") {
+                displayRole.defaultPages
+            } else {
+                StandByPage.parseList(settings.standbyPages)
+            }
+        }
         StandByScreen(
             model = uiModel,
             initialClockFace = settings.standbyClockFace,
@@ -345,7 +365,40 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             onSwitchDevice = { addr -> scope.launch { ctl.hubClient.switchTo(addr, settings.deviceName) } },
             onCancelJoin = { ctl.hubClient.cancelJoin() },
             onDeckVisible = { visible -> ctl.setMacListOpen(visible) },
-            pages = StandByPage.parseList(settings.standbyPages),
+            pages = resolvedPages,
+            adaptiveContext = adaptiveContext,
+            hubLink = link,
+            eventTimeline = eventTimeline,
+            commandFeedback = commandFeedback,
+            devState = devState,
+            notificationInbox = notificationInbox,
+            hubCapabilities = hubCaps,
+            onExecuteSemanticAction = { act -> ctl.hubClient.sendSemanticAction(act) },
+            onSelectProfileOverride = { pid -> ctl.hubClient.sendContextOverride(pid) },
+            onSelectWorkspace = { wid -> ctl.hubClient.selectDevWorkspace(wid) },
+            onNotificationAction = { nid, action -> ctl.hubClient.sendNotificationAction(nid, action) },
+            displayRole = displayRole,
+            clockStyle = ClockStyle.fromKey(settings.clockStyle),
+            onClockStyleChange = { st -> ctl.prefs.update { it.copy(clockStyle = st.key) } },
+            touchBarLayout = TouchBarLayoutMode.fromKey(settings.touchBarLayout),
+            onTouchBarLayoutChange = { lm -> ctl.prefs.update { it.copy(touchBarLayout = lm.key) } },
+            syncedDeckLayout = syncedDeckLayout,
+            nativeTouchBarPng = nativeTouchBarPng,
+            onNativeTouchBarTouch = { phase, nx, ny -> ctl.hubClient.sendTouchBarTouch(phase, nx, ny) },
+            remoteCaption = ctl.hubClient.remoteCaption.collectAsState().value,
+            meetingSummary = ctl.hubClient.meetingSummary.collectAsState().value,
+            assistantIntent = ctl.hubClient.assistantIntent.collectAsState().value,
+            assistantResult = ctl.hubClient.assistantResult.collectAsState().value,
+            onAssistantQuery = { q -> ctl.hubClient.sendAssistantQuery(q, ctl.hubClient.meetingSummary.value?.sessionId) },
+            onAssistantExecute = { intent, confirmed -> ctl.hubClient.sendAssistantExecute(intent, confirmed) },
+            onAssistantClear = { ctl.hubClient.clearAssistantState() },
+            premiumUi = settings.premiumDisplayUi,
+            brightnessLabel = if (settings.screenBrightnessPct in 10..100) "${settings.screenBrightnessPct}%" else "System",
+            onCycleBrightness = {
+                val steps = listOf(-1, 25, 50, 75, 100)
+                val next = steps[(steps.indexOf(settings.screenBrightnessPct).coerceAtLeast(0) + 1) % steps.size]
+                ctl.prefs.update { it.copy(screenBrightnessPct = next) }
+            },
         )
         return
     }

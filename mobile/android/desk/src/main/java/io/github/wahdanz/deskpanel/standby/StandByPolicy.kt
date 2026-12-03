@@ -27,20 +27,28 @@ data class StandByActivationState(
 )
 
 object StandByPolicy {
-    fun shouldTrigger(mode: StandByTriggerMode, landscape: Boolean, charging: Boolean): Boolean =
-        when (mode) {
+    fun shouldTrigger(
+        mode: StandByTriggerMode,
+        landscape: Boolean,
+        charging: Boolean,
+        allowPortrait: Boolean = false,
+    ): Boolean {
+        val orientationOk = landscape || allowPortrait
+        return when (mode) {
             StandByTriggerMode.OFF -> false
-            StandByTriggerMode.ALWAYS -> landscape
-            StandByTriggerMode.CHARGING -> landscape && charging
+            StandByTriggerMode.ALWAYS -> orientationOk
+            StandByTriggerMode.CHARGING -> orientationOk && charging
         }
+    }
 
     fun step(
         current: StandByActivationState,
         mode: StandByTriggerMode,
         landscape: Boolean,
         charging: Boolean,
+        allowPortrait: Boolean = false,
     ): StandByActivationState {
-        val triggered = shouldTrigger(mode, landscape, charging)
+        val triggered = shouldTrigger(mode, landscape, charging, allowPortrait)
         if (!triggered) {
             // Reset manual-exit suppression once the trigger condition clears
             return StandByActivationState(active = false, manuallyExited = false)

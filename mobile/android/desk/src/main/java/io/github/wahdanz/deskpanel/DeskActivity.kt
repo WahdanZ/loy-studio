@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.Sensor
@@ -127,8 +128,13 @@ class DeskActivity : ComponentActivity() {
                     pixelLook = s.pixelLook,
                 )
                 applyKeepAwake()
+                applyOrientationPreference(s.orientationMode)
                 window.attributes = window.attributes.apply {
-                    screenBrightness = if (effectiveNight && s.nightDim) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    screenBrightness = when {
+                        s.screenBrightnessPct in 10..100 -> s.screenBrightnessPct / 100f
+                        schedNight && s.nightDim -> 0.08f
+                        else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
                 }
             }
         }
@@ -176,6 +182,17 @@ class DeskActivity : ComponentActivity() {
         val on = ctl.settings.value.keepAwake == "always" || charging
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun applyOrientationPreference(mode: String) {
+        val desired = when (mode) {
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+        if (requestedOrientation != desired) {
+            requestedOrientation = desired
+        }
     }
 
     private fun hideSystemBars() {

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOY Studio Next-Gen · Reconciled Phase Zero Prototype</title>
+<style>
+  /* Reconciled with LOY Studio Track 01 tokens (app/static/tokens.css) */
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d12;
+    --surface: #11141a;
+    --raised: #171a22;
+    --line: rgba(255,255,255,0.10);
+    --line-strong: rgba(255,255,255,0.18);
+    --text: #eef1f6;
+    --muted: #8b93a7;
+    --coding: #57d7a1;
+    --focus: #66b9f1;
+    --meeting: #fa574f;
+    --break: #efb066;
+    --away: #60717e;
+    --night: #a52b20;
+    --oled: #000000;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 1220px; margin: 0 auto; padding: 24px 28px 48px; }
+  h1, h2, h3, p { margin: 0; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .between { justify-content: space-between; }
+  .wrap { flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .eyebrow { font-size: 11px; font-weight: 650; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+  .badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--line-strong); color: var(--text); }
+  .badge.ok { color: var(--coding); border-color: rgba(87,215,161,0.4); background: rgba(87,215,161,0.12); }
+  .badge.warn { color: var(--break); border-color: rgba(239,176,102,0.4); background: rgba(239,176,102,0.12); }
+  .badge.err { color: var(--meeting); border-color: rgba(250,87,79,0.4); background: rgba(250,87,79,0.12); }
+  .badge.info { color: var(--focus); border-color: rgba(102,185,241,0.4); background: rgba(102,185,241,0.12); }
+  header { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+  button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 13px; cursor: pointer; min-height: 40px; }
+  button:hover:not(:disabled) { background: #1e222b; }
+  button.active { background: rgba(87,215,161,0.16); border-color: var(--coding); color: var(--coding); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; margin: 16px 0 12px; }
+  .stage { background: radial-gradient(ellipse at 50% 10%, #171e26, #0b0d12 72%); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-top: 14px; min-height: 520px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .clock { font-size: 64px; font-weight: 650; letter-spacing: -3px; line-height: 1.02; font-variant-numeric: tabular-nums; }
+  /* Verified SM-A175F 19.5:9 aspect ratio (891x411 dp landscape, 411x891 dp portrait) */
+  .bezel { background: linear-gradient(135deg, #525760, #23272e 45%, #464c56); border: 1px solid #6b7280; border-radius: 28px; padding: 7px; box-shadow: 0 20px 44px rgba(0,0,0,0.55); margin: 12px auto; }
+  .bezel.a17-land { width: 100%; max-width: 780px; aspect-ratio: 19.5 / 9; }
+  .bezel.a17-port { width: 320px; aspect-ratio: 9 / 19.5; }
+  /* Unfolded Galaxy Z Flip5 ~22:9 landscape */
+  .bezel.flip5 { width: 100%; max-width: 840px; aspect-ratio: 22 / 9; }
+  .glass { background: var(--oled); border-radius: 22px; width: 100%; height: 100%; padding: 18px 22px; display: flex; flex-direction: column; overflow: auto; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .a17-port .two { grid-template-columns: 1fr; }
+  .keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 12px 0; }
+  .keys button { min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: #141820; border-radius: 10px; }
+  .keys button.pending { border-color: var(--break); color: var(--break); }
+  .keys button.ok { border-color: var(--coding); color: var(--coding); }
+  .keys button.err { border-color: var(--meeting); color: var(--meeting); }
+  .key-sym { font-size: 20px; }
+  .key-lbl { font-size: 11px; color: var(--text); }
+  .timeline { border-left: 2px solid var(--line-strong); margin: 10px 0 0 8px; padding-left: 16px; }
+  .evt { position: relative; margin-bottom: 12px; }
+  .evt::before { content: ''; position: absolute; left: -22px; top: 5px; width: 9px; height: 9px; border-radius: 999px; background: var(--coding); }
+  .evt.planned::before { background: var(--oled); border: 2px solid var(--focus); }
+  .evt.failed::before { background: var(--meeting); }
+  .desktop { display: grid; grid-template-columns: 200px 1fr; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; min-height: 460px; overflow: hidden; }
+  .sidebar { background: #0e1116; padding: 14px 10px; border-right: 1px solid var(--line); }
+  .sidebar button { width: 100%; text-align: left; border: none; background: transparent; margin: 2px 0; min-height: 36px; font-size: 13px; }
+  .sidebar button.active { background: rgba(37,99,235,0.18); color: var(--focus); }
+  .work { padding: 20px; }
+  .led { width: 192px; height: 192px; image-rendering: pixelated; background: #000; border: 6px solid #2b3038; border-radius: 10px; display: block; margin: 12px auto; }
+  .toast { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: rgba(87,215,161,0.12); border: 1px solid rgba(87,215,161,0.35); color: var(--coding); font-size: 13px; }
+  .toast.warn { background: rgba(239,176,102,0.12); border-color: rgba(239,176,102,0.4); color: var(--break); }
+  .toast.err { background: rgba(250,87,79,0.12); border-color: rgba(250,87,79,0.4); color: var(--meeting); }
+  .meta { font-size: 12px; color: var(--muted); }
+  .rule { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); gap: 8px; }
+  .rule:last-child { border-bottom: none; }
+</style>
+</head>
+<body>
+<main>
+  <header class="row between wrap">
+    <div>
+      <h1>LOY Studio · Next-Generation Reconciled Prototype</h1>
+      <p class="meta">Phase Zero baseline · Track 01 semantic tokens · Verified SM-A175F (19.5:9) &amp; Flip5 (~22:9) proportions · Simulated state</p>
+    </div>
+    <div id="topStatus" class="row wrap"></div>
+  </header>
+
+  <nav id="surfaceNav" aria-label="Surfaces"></nav>
+
+  <section class="row between wrap" style="gap:10px">
+    <div id="ctxBar" class="row wrap"></div>
+    <div id="stateBar" class="row wrap"></div>
+  </section>
+
+  <div id="stage" class="stage"></div>
+  <div id="toastArea" role="status" aria-live="polite"></div>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const profiles = {
+    'Android Studio': { bundle: 'com.google.android.studio', ws: 'loy-flutter-app · main', keys: [['▷','Run','dev.run'],['◇','Debug','dev.debug'],['ϟ','Hot reload','dev.reload'],['↻','Restart','dev.restart'],['✓','Run tests','dev.tests.run'],['■','Stop','dev.stop']] },
+    'VS Code': { bundle: 'com.microsoft.VSCode', ws: 'loy-studio · main', keys: [['▷','Run task','dev.task'],['◇','Debug','dev.debug'],['✓','Run tests','dev.tests.run'],['≡','Terminal','dev.term'],['↻','Refresh','dev.refresh'],['■','Stop','dev.stop']] },
+    'Safari': { bundle: 'com.apple.Safari', ws: 'Developer docs', keys: [['←','Back','nav.back'],['→','Forward','nav.fwd'],['↻','Refresh','nav.reload'],['＋','New tab','nav.new'],['⌕','Find','nav.find'],['☆','Bookmark','nav.mark']] },
+    'Meeting': { bundle: 'us.zoom.xos', ws: 'Engineering sync', keys: [['🎙','Mute mic','sys.mute_mic'],['◉','Camera','meet.cam'],['≡','Notes','meet.notes'],['↑','Hand','meet.hand'],['☾','Focus','scene.focus'],['×','Leave','meet.leave']] }
+  };
+
+  const s = {
+    surface: 'Flip5 (22:9)',
+    ctx: 'Android Studio',
+    ctxRev: 42,
+    online: true,
+    focus: false,
+    privacy: true,
+    locked: false,
+    staleSim: false,
+    portrait: false,
+    a17Tab: 'Today',
+    flipTab: 'Adaptive',
+    macTab: 'Home',
+    taskState: 'idle', // idle | pending | running | succeeded | failed
+    toast: null,
+    events: [
+      { t: '10:40', title: 'Tests passed (125/125)', sub: 'flutter.adapter · observed', kind: 'observed' },
+      { t: '10:34', title: 'Claude Code awaiting review', sub: 'loy-studio · observed', kind: 'observed' },
+      { t: '11:00', title: 'Engineering sync', sub: 'Calendar · planned', kind: 'planned' }
+    ],
+    inbox: [
+      { id: 1, app: 'Claude Code', title: 'Review required', body: 'Tool waiting in loy-studio', urgent: true, priv: false, ack: false },
+      { id: 2, app: 'WhatsApp', title: 'New message', body: 'Private message body', urgent: false, priv: true, ack: false },
+      { id: 3, app: 'Calendar', title: 'Engineering sync in 18 min', body: '11:00 – 11:30', urgent: true, priv: false, ack: false }
+    ]
+  };
+
+  const surfaces = ['Flip5 (22:9)', 'A17 (19.5:9)', 'Mac Studio (7-Tab IA)', 'LED (64×64)', 'TV (Room-Safe)'];
+  const btn = (label, act, cls = '', dis = false) => `<button data-act="${act}" class="${cls}" ${dis ? 'disabled' : ''}>${label}</button>`;
+
+  function renderFlip5() {
+    const p = profiles[s.ctx];
+    const reason = s.locked ? `Profile locked to ${s.ctx}` : `${s.ctx} (${p.bundle}) is foreground · rev ${s.ctxRev}`;
+    return `
+      <div class="row between wrap" style="margin-bottom:10px">
+        <div class="row wrap">
+          ${['Adaptive','System','Pinned','Inbox'].map(t => btn(t, 'flip:'+t, s.flipTab===t?'active':'')).join('')}
+        </div>
+        <div class="row wrap">
+          ${btn(s.locked ? 'Unlock profile' : 'Lock profile', 'lock', s.locked ? 'active' : '')}
+          ${btn(s.staleSim ? 'Stale-context test: ON' : 'Stale-context test: OFF', 'stale', s.staleSim ? 'active' : '')}
+        </div>
+      </div>
+      <div class="bezel flip5"><div class="glass">
+        <div class="row between">
+          <div class="row"><strong style="color:var(--coding)">${s.ctx}</strong><span class="meta">${p.ws}</span></div>
+          <div class="row">
+            <span class="badge ${s.online ? 'ok' : 'warn'}">${s.online ? 'WSS · Scoped Control' : 'Offline · Commands Disabled'}</span>
+            <span class="badge info">rev ${s.ctxRev}</span>
+          </div>
+        </div>
+        <p class="meta" style="margin-top:4px">${reason}</p>
+        ${s.flipTab === 'Adaptive' ? `
+          <div class="keys">
+            ${p.keys.map(([sym, lbl, id]) => {
+              const isRun = id === 'dev.tests.run';
+              const isStop = id === 'dev.stop';
+              const stCls = isRun && (s.taskState==='pending'||s.taskState==='running') ? 'pending' : isRun && s.taskState==='succeeded' ? 'ok' : isRun && s.taskState==='failed' ? 'err' : '';
+              const dis = !s.online || (isStop && s.taskState !== 'running' && s.taskState !== 'pending');
+              return `<button data-act="cmd:${id}" class="${stCls}" ${dis ? 'disabled' : ''}>
+                <span class="key-sym">${sym}</span>
+                <span class="key-lbl">${isRun && s.taskState==='running' ? 'Running…' : lbl}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          <div class="row between meta" style="margin-top:auto">
+            <span>Semantic provider (primary) · Native mirror: OS restricted</span>
+            <span>Unread inbox: ${s.inbox.filter(x=>!x.ack).length}</span>
+          </div>
+        ` : s.flipTab === 'Inbox' ? `
+          <div style="margin-top:10px">
+            ${s.inbox.filter(n => !s.focus || n.urgent).map(n => `
+              <div class="rule">
+                <div><strong>${n.app}</strong> · ${n.title}<br><span class="meta">${n.priv && s.privacy ? 'Private content redacted at source' : n.body} ${n.ack ? '· Ack (source unchanged)' : ''}</span></div>
+                ${btn(n.ack ? 'Unread' : 'Ack', 'ack:'+n.id)}
+              </div>`).join('')}
+          </div>
+        ` : `<p class="meta" style="margin:auto">Tab: ${s.flipTab} · Pinned &amp; System actions obey per-device scopes.</p>`}
+      </div></div>`;
+  }
+
+  function renderA17() {
+    return `
+      <div class="row between wrap" style="margin-bottom:10px">
+        <div class="row wrap">${['Today','Timeline','Dev','Inbox'].map(t => btn(t, 'a17:'+t, s.a17Tab===t?'active':'')).join('')}</div>
+        ${btn(s.portrait ? 'Switch to Landscape (891×411 dp)' : 'Switch to Portrait (411×891 dp)', 'rotate')}
+      </div>
+      <div class="bezel ${s.portrait ? 'a17-port' : 'a17-land'}"><div class="glass">
+        <div class="row between">
+          <span class="eyebrow">LOY / STANDBY · SM-A175F</span>
+          <span class="badge ${s.online ? 'ok' : 'warn'}">${s.online ? 'WSS · Read-Only Info' : 'Offline · Local Fallback'}</span>
+        </div>
+        <div style="margin-top:14px;flex:1">
+          ${s.a17Tab === 'Today' ? `
+            <div class="two">
+              <div>
+                <div class="clock">10:42</div>
+                <p class="meta">Wednesday, December 2</p>
+                <p style="margin-top:12px;color:var(--coding)">● ${s.focus ? 'Focus active (alerts held)' : s.ctx + ' · ' + profiles[s.ctx].ws}</p>
+              </div>
+              <div class="panel">
+                <span class="eyebrow">Up next · 18 min</span>
+                <h3 style="margin-top:6px">Engineering sync</h3>
+                <p class="meta">11:00 – 11:30 · Phone + Mac</p>
+                <p style="margin-top:12px;color:var(--break)">${s.inbox.filter(x=>!x.ack).length} unread alerts</p>
+              </div>
+            </div>
+          ` : s.a17Tab === 'Dev' ? `
+            <div class="two">
+              <div class="panel"><span class="eyebrow">Flutter Tests</span><h2 style="margin-top:6px;color:${s.taskState==='failed'?'var(--meeting)':s.taskState==='running'?'var(--break)':'var(--coding)'}">${s.taskState.toUpperCase()}</h2><p class="meta">Registered workspace · no raw logs</p></div>
+              <div class="panel"><span class="eyebrow">Claude Code</span><h2 style="margin-top:6px;color:var(--break)">Needs review</h2><p class="meta">loy-studio · read-only indicator</p></div>
+            </div>
+          ` : s.a17Tab === 'Timeline' ? `
+            <div class="timeline">${s.events.map(e => `<div class="evt ${e.kind}"><span class="meta">${e.t} · ${e.kind}</span><br><strong>${e.title}</strong><br><span class="meta">${e.sub}</span></div>`).join('')}</div>
+          ` : `
+            ${s.inbox.filter(n => !s.focus || n.urgent).map(n => `<div class="rule"><div><strong>${n.app}</strong> · ${n.title}<br><span class="meta">${n.priv && s.privacy ? 'Private content hidden' : n.body}</span></div><span class="meta">Read-only</span></div>`).join('')}
+          `}
+        </div>
+      </div></div>`;
+  }
+
+  function renderMac() {
+    const tabs = ['Home','Screens','Timeline','Automations','Library','Studio','Settings'];
+    return `
+      <div class="desktop">
+        <aside class="sidebar">
+          <div class="eyebrow" style="padding:6px 10px 10px;color:var(--coding)">▣ LOY Studio (7-Tab IA)</div>
+          ${tabs.map(t => btn(t, 'mac:'+t, s.macTab===t?'active':'')).join('')}
+        </aside>
+        <section class="work">
+          <h2>${s.macTab}</h2>
+          <p class="meta" style="margin:4px 0 16px">Reconciled with ADR-001: preserves Library (15 clocks, 52 GIFs) and 64×64 Pixel Studio while adding Deck Studio, Timeline, Integrations &amp; Security.</p>
+          <div class="panel">
+            <div class="rule"><span>Active Context</span><strong>${s.ctx} (rev ${s.ctxRev})</strong></div>
+            <div class="rule"><span>Transport Security</span><span class="badge ok">Local TLS / WSS + SPKI Pinning (P1)</span></div>
+            <div class="rule"><span>Galaxy A17 (SM-A175F)</span><span class="badge info">read.personal, control.scene</span></div>
+            <div class="rule"><span>Galaxy Z Flip5</span><span class="badge ok">read.personal, control.deck, developer.task.run</span></div>
+            <div class="rule"><span>TV / Browser (/display)</span><span class="badge warn">read.room_safe (no private titles/controls)</span></div>
+          </div>
+        </section>
+      </div>`;
+  }
+
+  function renderLed() {
+    return `<div style="text-align:center"><span class="eyebrow">64×64 LED · Track 01 True-Black (#000000) · Slot 3 Alert</span><canvas id="ledCanvas" width="64" height="64" class="led"></canvas><p class="meta">State: ${s.taskState} · Zero private text · Restores Slot 1↔2 after 10s</p></div>`;
+  }
+
+  function renderTv() {
+    return `
+      <div class="panel" style="background:#000;padding:28px;min-height:360px">
+        <div class="row between"><span class="eyebrow">LOY / TV ROOM DISPLAY</span><span class="badge warn">room.safe projection enforced server-side</span></div>
+        <div class="two" style="margin-top:28px">
+          <div><div class="clock">10:42</div><p style="color:var(--coding);margin-top:12px">● ${s.focus ? 'Focus active' : 'Workspace ready'}</p></div>
+          <div class="panel"><span class="eyebrow">Up next (redacted)</span><h3 style="margin-top:8px">Scheduled event</h3><p class="meta">11:00 · Private titles &amp; messages excluded from wire payload</p></div>
+        </div>
+      </div>`;
+  }
+
+  function drawLed() {
+    const c = $('ledCanvas'); if (!c) return;
+    const x = c.getContext('2d');
+    x.fillStyle = '#000000'; x.fillRect(0, 0, 64, 64);
+    const col = s.taskState === 'failed' ? '#fa574f' : s.taskState === 'running' || s.taskState === 'pending' ? '#efb066' : '#57d7a1';
+    x.strokeStyle = col; x.lineWidth = 2; x.beginPath(); x.arc(32, 22, 12, 0, Math.PI * 2); x.stroke();
+    x.fillStyle = col; x.font = 'bold 10px monospace'; x.textAlign = 'center';
+    x.fillText(s.taskState === 'running' ? 'RUN' : s.taskState === 'failed' ? 'FAIL' : s.taskState === 'succeeded' ? 'PASS' : '10:42', 32, 46);
+    x.fillStyle = '#8b93a7'; x.font = '7px monospace';
+    x.fillText(s.focus ? 'FOCUS' : 'READY', 32, 57);
+  }
+
+  function render() {
+    $('topStatus').innerHTML = `<span class="badge ${s.online?'ok':'warn'}">${s.online?'Hub Online (WSS)':'Hub Offline'}</span>` + btn(s.online ? 'Simulate Offline' : 'Reconnect', 'online');
+    $('surfaceNav').innerHTML = surfaces.map(v => btn(v, 'surf:'+v, s.surface===v?'active':'')).join('');
+    $('ctxBar').innerHTML = `<span class="eyebrow">Mac Foreground:</span>` + Object.keys(profiles).map(k => btn(k, 'ctx:'+k, s.ctx===k?'active':'')).join('');
+    $('stateBar').innerHTML = btn(s.focus ? 'Focus: ON' : 'Focus: OFF', 'focus', s.focus?'active':'') + btn(s.privacy ? 'Source Redaction: ON' : 'Source Redaction: OFF', 'privacy', s.privacy?'active':'');
+    $('stage').innerHTML = s.surface.startsWith('Flip5') ? renderFlip5() : s.surface.startsWith('A17') ? renderA17() : s.surface.startsWith('Mac') ? renderMac() : s.surface.startsWith('LED') ? renderLed() : renderTv();
+    $('toastArea').innerHTML = s.toast ? `<div class="toast ${s.toast.lvl||''}">${s.toast.msg}</div>` : '';
+    drawLed();
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]');
+    if (!b || b.disabled) return;
+    const [k, ...rest] = b.dataset.act.split(':'), v = rest.join(':');
+    s.toast = null;
+    if (k === 'surf') s.surface = v;
+    else if (k === 'ctx') {
+      if (s.locked) { s.toast = { lvl: 'warn', msg: 'Profile locked — context switch held.' }; }
+      else { s.ctx = v; s.ctxRev++; s.toast = { msg: `Context switched to ${v} (rev ${s.ctxRev})` }; }
+    }
+    else if (k === 'online') s.online = !s.online;
+    else if (k === 'focus') s.focus = !s.focus;
+    else if (k === 'privacy') s.privacy = !s.privacy;
+    else if (k === 'lock') s.locked = !s.locked;
+    else if (k === 'stale') s.staleSim = !s.staleSim;
+    else if (k === 'rotate') s.portrait = !s.portrait;
+    else if (k === 'a17') s.a17Tab = v;
+    else if (k === 'flip') s.flipTab = v;
+    else if (k === 'mac') s.macTab = v;
+    else if (k === 'ack') { const n = s.inbox.find(x => x.id === +v); if (n) n.ack = !n.ack; s.toast = { msg: 'LOY inbox ack toggled; source phone notification unchanged.' }; }
+    else if (k === 'cmd') {
+      if (s.staleSim) { s.toast = { lvl: 'err', msg: `Rejected (stale_context): client sent rev ${s.ctxRev - 1}, hub at rev ${s.ctxRev}.` }; }
+      else if (v === 'dev.tests.run') {
+        s.taskState = 'running';
+        s.toast = { lvl: 'warn', msg: 'command.request accepted (idempotent) → running registered Flutter tests…' };
+        render();
+        setTimeout(() => {
+          s.taskState = 'succeeded';
+          s.events.unshift({ t: 'Now', title: 'Tests passed (125/125)', sub: 'flutter.adapter · observed', kind: 'observed' });
+          s.toast = { msg: 'command.result: succeeded (exit 0). Updated A17, LED Slot 3, Timeline & Inbox.' };
+          render();
+        }, 1200);
+        return;
+      } else if (v === 'dev.stop') {
+        s.taskState = 'idle';
+        s.toast = { lvl: 'warn', msg: 'Task cancelled via explicit cancel request.' };
+      } else {
+        s.toast = { msg: `Simulated typed action: ${v} (rev ${s.ctxRev})` };
+      }
+    }
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

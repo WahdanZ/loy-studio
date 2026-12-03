@@ -7,7 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.wahdanz.deskpanel.ui.LoyPageNavBar
+import io.github.wahdanz.deskpanel.ui.LoyStatusPill
+import io.github.wahdanz.deskpanel.ui.LoyViewport
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,6 +54,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.wahdanz.deskpanel.hub.AdaptiveContextState
+import io.github.wahdanz.deskpanel.hub.DevHubState
+import io.github.wahdanz.deskpanel.hub.EventTimelineState
+import io.github.wahdanz.deskpanel.hub.HubCapabilities
+import io.github.wahdanz.deskpanel.hub.HubClient
+import io.github.wahdanz.deskpanel.hub.NotificationInboxState
+import io.github.wahdanz.deskpanel.hub.SemanticActionItem
+import io.github.wahdanz.deskpanel.hub.SyncedDeckLayout
+import io.github.wahdanz.deskpanel.ui.AdaptiveTouchBarView
+import io.github.wahdanz.deskpanel.ui.UnifiedInboxView
 import io.github.wahdanz.deskpanel.ui.Desk
 import io.github.wahdanz.deskpanel.ui.Palettes
 import io.github.wahdanz.deskpanel.ui.PixelText
@@ -62,8 +82,10 @@ import kotlin.math.sin
 enum class StandByPage(val id: String, val label: String) {
     CLOCK("clock", "Clock"),
     TODAY("today", "Today"),
+    TIMELINE("timeline", "Timeline"),
     FOCUS("focus", "Focus"),
-    MUSIC("music", "Music"),
+    MUSIC("music", "Media"),
+    NOTIFICATIONS("notifications", "Inbox"),
     PIXEL("pixel", "Pixel"),
     CONTROL_DECK("deck", "Control Deck"),
     DEVELOPER("developer", "Developer");
@@ -147,37 +169,228 @@ fun StandByScreen(
     onCancelJoin: () -> Unit = {},
     onDeckVisible: (Boolean) -> Unit = {},
     pages: List<StandByPage> = listOf(StandByPage.CLOCK, StandByPage.TODAY, StandByPage.CONTROL_DECK),
+    adaptiveContext: AdaptiveContextState? = null,
+    hubLink: HubClient.Link = HubClient.Link.NotPaired,
+    eventTimeline: EventTimelineState = EventTimelineState(),
+    commandFeedback: String? = null,
+    devState: DevHubState = DevHubState(),
+    notificationInbox: NotificationInboxState = NotificationInboxState(),
+    hubCapabilities: HubCapabilities = HubCapabilities.LEGACY_DEFAULT,
+    onExecuteSemanticAction: (SemanticActionItem) -> Unit = {},
+    onSelectProfileOverride: (String?) -> Unit = {},
+    onSelectWorkspace: (String) -> Unit = {},
+    onNotificationAction: (String, String) -> Unit = { _, _ -> },
+    displayRole: DisplayRole = DisplayRole.HYBRID,
+    clockStyle: ClockStyle = ClockStyle.MINIMAL,
+    onClockStyleChange: (ClockStyle) -> Unit = {},
+    touchBarLayout: TouchBarLayoutMode = TouchBarLayoutMode.STREAM_DECK,
+    onTouchBarLayoutChange: (TouchBarLayoutMode) -> Unit = {},
+    syncedDeckLayout: SyncedDeckLayout? = null,
+    nativeTouchBarPng: ByteArray? = null,
+    onNativeTouchBarTouch: (String, Float, Float) -> Unit = { _, _, _ -> },
+    remoteCaption: HubClient.RemoteCaptionState? = null,
+    meetingSummary: HubClient.MeetingSummaryState? = null,
+    assistantIntent: HubClient.AssistantIntentState? = null,
+    assistantResult: HubClient.AssistantResultState? = null,
+    onAssistantQuery: (String) -> Unit = {},
+    onAssistantExecute: (HubClient.AssistantIntentState, Boolean) -> Unit = { _, _ -> },
+    onAssistantClear: () -> Unit = {},
+    premiumUi: Boolean = false,
+    brightnessLabel: String = "System",
+    onCycleBrightness: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val pager = rememberPagerState(pageCount = { pages.size })
+    val scope = rememberCoroutineScope()
     val faces = remember { listOf("digital", "pixel", "analog", "dual") }
     var faceIdx by remember(initialClockFace) {
         mutableIntStateOf(faces.indexOf(initialClockFace).coerceAtLeast(0))
     }
     var showDeviceBar by remember { mutableStateOf(false) }
+    var showInbox by remember { mutableStateOf(false) }
+    var showMeetingSummary by remember { mutableStateOf(false) }
+    var showAssistant by remember { mutableStateOf(false) }
+    var assistantText by remember { mutableStateOf("") }
+    var manualPageOverride by remember { mutableStateOf(false) }
+
+    // Adaptive scene coordination (manual user page picks take precedence)
+    LaunchedEffect(model.activeSceneId, displayRole, premiumUi) {
+        if (!premiumUi || manualPageOverride) return@LaunchedEffect
+        val suggested = DisplayCoordinator.suggestedPageForScene(displayRole, model.activeSceneId, pages)
+        val targetIdx = suggested?.let { pages.indexOf(it) } ?: -1
+        if (targetIdx >= 0 && targetIdx != pager.currentPage) {
+            pager.animateScrollToPage(targetIdx)
+        }
+    }
 
     DisposableEffect(showDeviceBar) {
         if (showDeviceBar) onDeckVisible(true)
         onDispose { if (showDeviceBar) onDeckVisible(false) }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(Desk.bg)) {
-        HorizontalPager(
-            state = pager,
-            modifier = Modifier.fillMaxSize().offset { IntOffset(model.driftPxX, model.driftPxY) },
-        ) { idx ->
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(Desk.bg)) {
+        val viewport = LoyViewport.resolve(maxWidth, maxHeight)
+        val currentPage = pages.getOrNull(pager.currentPage)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Docked non-overlapping top bar in Premium UI (hidden on pure OLED Clock page)
+            if (premiumUi && currentPage != StandByPage.CLOCK) {
+                val statusLabel = when (hubLink) {
+                    is HubClient.Link.Connected -> model.activeSceneId?.replaceFirstChar { it.uppercase() } ?: "Connected"
+                    is HubClient.Link.Connecting -> "Reconnecting…"
+                    is HubClient.Link.Offline -> "Offline · Local"
+                    is HubClient.Link.Revoked -> "Revoked"
+                    else -> "Local Mode"
+                }
+                val statusColor = when (hubLink) {
+                    is HubClient.Link.Connected -> Palettes.sceneColor(model.activeSceneId ?: "coding", Desk.palette)
+                    is HubClient.Link.Revoked -> Desk.danger
+                    else -> Desk.warn
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Desk.bg)
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Crisp LOY monogram badge
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Desk.accent.copy(alpha = 0.14f))
+                                .border(1.dp, Desk.accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Desk.accent),
+                            )
+                            Text(
+                                text = "LOY",
+                                color = Desk.text,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp,
+                            )
+                        }
+                        LoyStatusPill(label = statusLabel, color = statusColor)
+                        LoyStatusPill(label = "Brightness: $brightnessLabel", color = Desk.muted, onClick = onCycleBrightness)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!displayRole.roomSafeDefault) {
+                            LoyStatusPill(
+                                label = "✦ Assistant",
+                                color = Desk.accent,
+                                onClick = { showAssistant = true },
+                            )
+                        }
+                        if (!displayRole.roomSafeDefault && meetingSummary != null) {
+                            LoyStatusPill(
+                                label = if (meetingSummary.reviewed) "Summary ✓" else "Summary",
+                                color = Desk.ok,
+                                onClick = { showMeetingSummary = true },
+                            )
+                        }
+                        if (!displayRole.roomSafeDefault) {
+                            LoyStatusPill(
+                                label = if (remoteCaption != null) "CC · Live" else "CC",
+                                color = if (remoteCaption != null) Desk.ok else Desk.accent,
+                                onClick = onOpenCaptions,
+                            )
+                        }
+                        if (currentPage == StandByPage.CONTROL_DECK) {
+                            LoyStatusPill(label = "Exit StandBy", color = Desk.muted, onClick = onExitStandBy)
+                        }
+                    }
+                }
+            }
+
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .offset { IntOffset(model.driftPxX, model.driftPxY) },
+            ) { idx ->
             when (pages[idx]) {
-                StandByPage.CLOCK -> StandByClockPage(
+                StandByPage.CLOCK -> if (premiumUi) {
+                    PremiumClockPage(
+                        model = model,
+                        face = faces[faceIdx],
+                        clockStyle = clockStyle,
+                        viewport = viewport,
+                        onCycleFace = {
+                            faceIdx = (faceIdx + 1) % faces.size
+                            onClockFaceChange(faces[faceIdx])
+                        },
+                        onCycleStyle = {
+                            val all = ClockStyle.entries
+                            onClockStyleChange(all[(all.indexOf(clockStyle) + 1) % all.size])
+                        },
+                    )
+                } else {
+                    StandByClockPage(
+                        model = model,
+                        face = faces[faceIdx],
+                        onCycleFace = {
+                            faceIdx = (faceIdx + 1) % faces.size
+                            onClockFaceChange(faces[faceIdx])
+                        },
+                    )
+                }
+                StandByPage.TODAY -> if (premiumUi) {
+                    PremiumTodayPage(
+                        model = model,
+                        viewport = viewport,
+                        displayRole = displayRole,
+                        notificationInbox = notificationInbox,
+                        adaptiveContext = adaptiveContext,
+                        onOpenInbox = { showInbox = true },
+                    )
+                } else {
+                    StandByTodayPage(
+                        model = model,
+                        eventTimeline = eventTimeline,
+                        notificationInbox = notificationInbox,
+                        onOpenInbox = { showInbox = true },
+                    )
+                }
+                StandByPage.TIMELINE -> PremiumTimelinePage(
                     model = model,
-                    face = faces[faceIdx],
-                    onCycleFace = {
-                        faceIdx = (faceIdx + 1) % faces.size
-                        onClockFaceChange(faces[faceIdx])
-                    },
+                    viewport = viewport,
+                    displayRole = displayRole,
+                    eventTimeline = eventTimeline,
+                    hubLink = hubLink,
                 )
-                StandByPage.TODAY -> StandByTodayPage(model)
-                StandByPage.FOCUS -> StandByFocusPage(model, onToggleFocus)
-                StandByPage.MUSIC -> StandByMusicPage(model, onMediaAction)
+                StandByPage.FOCUS -> if (premiumUi) {
+                    PremiumFocusPage(model, viewport, onToggleFocus)
+                } else {
+                    StandByFocusPage(model, onToggleFocus)
+                }
+                StandByPage.MUSIC -> if (premiumUi) {
+                    PremiumMediaPage(model, viewport, onMediaAction)
+                } else {
+                    StandByMusicPage(model, onMediaAction)
+                }
+                StandByPage.NOTIFICATIONS -> PremiumNotificationsPage(
+                    displayRole = displayRole,
+                    notificationInbox = notificationInbox,
+                    onAck = { nid -> onNotificationAction(nid, "acknowledged") },
+                    onDismissLoy = { nid -> onNotificationAction(nid, "dismissed_loy") },
+                    onOpenInbox = { showInbox = true },
+                )
                 StandByPage.PIXEL -> StandByPixelPage(model)
                 StandByPage.CONTROL_DECK -> StandByControlDeckPage(
                     activeSceneId = model.activeSceneId,
@@ -189,8 +402,411 @@ fun StandByScreen(
                     onSwitchDevice = onSwitchDevice,
                     onCancelJoin = onCancelJoin,
                     onDeckVisible = onDeckVisible,
+                    adaptiveContext = adaptiveContext,
+                    hubLink = hubLink,
+                    eventTimeline = eventTimeline,
+                    commandFeedback = commandFeedback,
+                    devState = devState,
+                    onExecuteSemanticAction = onExecuteSemanticAction,
+                    onSelectProfileOverride = onSelectProfileOverride,
+                    onSelectWorkspace = onSelectWorkspace,
+                    onOpenInbox = { showInbox = true },
+                    touchBarLayout = touchBarLayout,
+                    onTouchBarLayoutChange = onTouchBarLayoutChange,
+                    syncedDeckLayout = syncedDeckLayout,
+                    nativeTouchBarPng = nativeTouchBarPng,
+                    onNativeTouchBarTouch = onNativeTouchBarTouch,
                 )
-                StandByPage.DEVELOPER -> StandByDeveloperPage(model)
+                StandByPage.DEVELOPER -> if (premiumUi) {
+                    PremiumDeveloperPage(model, viewport, devState, adaptiveContext)
+                } else {
+                    StandByDeveloperPage(model, devState)
+                }
+            }
+        }
+
+            // Optional live-caption widget (strictly personal displays only; never shown on room_safe/shared)
+            if (remoteCaption != null && remoteCaption.text.isNotBlank() && !displayRole.roomSafeDefault) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Desk.card)
+                        .border(1.dp, Desk.ok.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenCaptions)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LoyStatusPill(
+                        label = if (remoteCaption.state == "paused") "PAUSED" else "LIVE CC",
+                        color = if (remoteCaption.state == "paused") Desk.warn else Desk.ok,
+                    )
+                    Text(
+                        text = remoteCaption.text,
+                        color = Desk.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (remoteCaption.modelId.isNotBlank()) {
+                        Text(
+                            text = remoteCaption.modelId,
+                            color = Desk.muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            // Docked non-overlapping bottom page bar
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Desk.bg)
+                    .padding(top = 6.dp, bottom = 8.dp, start = 12.dp, end = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (premiumUi) {
+                    LoyPageNavBar(
+                        labels = remember(pages) { pages.map { it.label } },
+                        selectedIndex = pager.currentPage,
+                        unreadCount = if (displayRole.roomSafeDefault) 0 else notificationInbox.unreadCount,
+                        onSelectPage = { target ->
+                            manualPageOverride = true
+                            scope.launch { pager.animateScrollToPage(target) }
+                        },
+                        onOpenInbox = { showInbox = true },
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        repeat(pages.size) { i ->
+                            Box(
+                                Modifier
+                                    .size(if (pager.currentPage == i) 8.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (pager.currentPage == i) Desk.muted else Desk.dim.copy(alpha = 0.45f)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showAssistant && !displayRole.roomSafeDefault) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var pttListening by remember { mutableStateOf(false) }
+            var pttStatus by remember { mutableStateOf<String?>(null) }
+            var pttRecognizer by remember { mutableStateOf<android.speech.SpeechRecognizer?>(null) }
+
+            fun stopPtt(clearStatus: Boolean = false) {
+                pttListening = false
+                runCatching {
+                    pttRecognizer?.cancel()
+                    pttRecognizer?.destroy()
+                }
+                pttRecognizer = null
+                if (clearStatus) pttStatus = null
+            }
+
+            fun startIsolatedPtt() {
+                stopPtt(clearStatus = false)
+                val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                    ctx,
+                    android.Manifest.permission.RECORD_AUDIO,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!hasMic) {
+                    pttStatus = "Microphone permission not granted — type command below."
+                    return
+                }
+                if (!android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) {
+                    pttStatus = "On-device speech recognition unavailable — type command below."
+                    return
+                }
+                val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(ctx)
+                sr.setRecognitionListener(object : android.speech.RecognitionListener {
+                    override fun onReadyForSpeech(params: android.os.Bundle?) {
+                        pttListening = true
+                        pttStatus = "Listening (ephemeral voice command — never saved)…"
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { pttListening = false }
+                    override fun onError(error: Int) {
+                        stopPtt(clearStatus = false)
+                        pttStatus = "Voice capture cancelled or no speech detected."
+                    }
+                    override fun onResults(results: android.os.Bundle?) {
+                        val text = results
+                            ?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            ?.trim()
+                            .orEmpty()
+                        stopPtt(clearStatus = false)
+                        if (text.isNotBlank()) {
+                            // Editable recognition result only — NEVER auto-executes and NEVER saves as a meeting recording.
+                            assistantText = text.take(240)
+                            pttStatus = "Captured (review/edit before tapping Resolve)."
+                        } else {
+                            pttStatus = "No speech recognized."
+                        }
+                    }
+                    override fun onPartialResults(partialResults: android.os.Bundle?) {
+                        val partial = partialResults
+                            ?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            ?.trim()
+                            .orEmpty()
+                        if (partial.isNotBlank()) assistantText = partial.take(240)
+                    }
+                    override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                })
+                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                    )
+                    putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                pttRecognizer = sr
+                pttListening = true
+                pttStatus = "Starting ephemeral voice capture…"
+                runCatching { sr.startListening(intent) }.onFailure {
+                    stopPtt(clearStatus = false)
+                    pttStatus = "Could not start voice capture."
+                }
+            }
+
+            DisposableEffect(Unit) {
+                onDispose { stopPtt(clearStatus = true) }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Desk.bg.copy(alpha = 0.96f))
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("✦ LOY Assistant", color = Desk.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${adaptiveContext?.appName ?: "Mac"} · ${devState.activeWorkspace?.name ?: "No workspace"} · Rev #${adaptiveContext?.contextRevision ?: 1}",
+                                color = Desk.muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (pttListening) {
+                                LoyStatusPill(
+                                    label = "Cancel PTT",
+                                    color = Desk.danger,
+                                    onClick = { stopPtt(clearStatus = false); pttStatus = "Voice capture cancelled." },
+                                )
+                            } else {
+                                LoyStatusPill(
+                                    label = "Voice PTT",
+                                    color = Desk.ok,
+                                    onClick = { startIsolatedPtt() },
+                                )
+                            }
+                            LoyStatusPill(
+                                label = "Close",
+                                color = Desk.muted,
+                                onClick = { stopPtt(clearStatus = true); showAssistant = false; onAssistantClear() },
+                            )
+                        }
+                    }
+
+                    if (!pttStatus.isNullOrBlank()) {
+                        Text(
+                            pttStatus ?: "",
+                            color = if (pttListening) Desk.ok else Desk.muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+
+                    // Quick suggested commands (deterministic, zero background listening)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("Run my Flutter tests", "Start focus", "Show latest test result", "Show desk status", "Next meeting").forEach { q ->
+                            LoyStatusPill(
+                                label = q,
+                                color = Desk.accent,
+                                onClick = {
+                                    assistantText = q
+                                    onAssistantQuery(q)
+                                },
+                            )
+                        }
+                    }
+
+                    // Text command input
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = assistantText,
+                            onValueChange = { assistantText = it.take(240) },
+                            placeholder = { Text("Ask LOY or type a command…", color = Desk.muted, fontSize = 13.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        LoyStatusPill(
+                            label = "Resolve",
+                            color = Desk.accent,
+                            onClick = { if (assistantText.isNotBlank()) onAssistantQuery(assistantText) },
+                        )
+                    }
+
+                    // Resolved intent preview + explicit confirmation
+                    if (assistantIntent != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Desk.card)
+                                .border(1.dp, Desk.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(assistantIntent.label, color = Desk.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                LoyStatusPill(
+                                    label = "${assistantIntent.resolutionPath} · ${assistantIntent.latencyMs}ms",
+                                    color = if (assistantIntent.supported) Desk.ok else Desk.danger,
+                                )
+                            }
+                            Text(
+                                assistantIntent.explanation.ifBlank { assistantIntent.clarification ?: "" },
+                                color = Desk.muted,
+                                fontSize = 12.sp,
+                            )
+                            if (assistantIntent.supported) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LoyStatusPill(
+                                        label = if (assistantIntent.requiresConfirmation) "Confirm & Execute" else "Execute",
+                                        color = Desk.ok,
+                                        onClick = { onAssistantExecute(assistantIntent, true) },
+                                    )
+                                    LoyStatusPill(label = "Cancel", color = Desk.muted, onClick = onAssistantClear)
+                                }
+                            }
+                        }
+                    }
+
+                    // Execution result feedback
+                    if (assistantResult != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Desk.card)
+                                .border(1.dp, if (assistantResult.ok) Desk.ok else Desk.danger, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            LoyStatusPill(
+                                label = if (assistantResult.ok) "SUCCEEDED · ${assistantResult.executionMs}ms" else "REJECTED (${assistantResult.error ?: assistantResult.status})",
+                                color = if (assistantResult.ok) Desk.ok else Desk.danger,
+                            )
+                            Text(
+                                assistantResult.summary.ifBlank { assistantResult.error ?: "" },
+                                color = Desk.text,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showMeetingSummary && meetingSummary != null && !displayRole.roomSafeDefault) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Desk.bg.copy(alpha = 0.96f))
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(meetingSummary.title, color = Desk.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${meetingSummary.modelId} · ${if (meetingSummary.reviewed) "Reviewed & Approved" else "Awaiting Review"}",
+                                color = Desk.muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        LoyStatusPill(label = "Close", color = Desk.muted, onClick = { showMeetingSummary = false })
+                    }
+                    if (meetingSummary.executiveSummary.isNotBlank()) {
+                        Text("SUMMARY", color = Desk.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+                        Text(meetingSummary.executiveSummary, color = Desk.text, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
+                    if (meetingSummary.decisions.isNotEmpty()) {
+                        Text("DECISIONS", color = Desk.ok, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+                        meetingSummary.decisions.forEach { dec ->
+                            Text("• $dec", color = Desk.text, fontSize = 13.sp)
+                        }
+                    }
+                    if (meetingSummary.confirmedActions.isNotEmpty()) {
+                        Text("CONFIRMED ACTION ITEMS", color = Desk.warn, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+                        meetingSummary.confirmedActions.forEach { act ->
+                            val meta = listOfNotNull(act.owner, act.deadline).joinToString(" · ")
+                            val prefix = if (act.completed) "☑" else "☐"
+                            Text(
+                                "$prefix ${act.description}" + (if (meta.isNotBlank()) " ($meta)" else ""),
+                                color = Desk.text,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showInbox) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Desk.bg.copy(alpha = 0.94f))
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                UnifiedInboxView(
+                    inbox = notificationInbox,
+                    link = hubLink,
+                    capabilities = hubCapabilities,
+                    onAck = { nid -> onNotificationAction(nid, "acknowledged") },
+                    onDismissLoy = { nid -> onNotificationAction(nid, "dismissed_loy") },
+                    onDismissSource = { nid -> onNotificationAction(nid, "dismiss_source") },
+                    onClose = { showInbox = false },
+                )
             }
         }
 
@@ -305,21 +921,6 @@ fun StandByScreen(
             }
         }
 
-        // Subtle bottom page dots (dim against OLED burn-in)
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            repeat(pages.size) { i ->
-                Box(
-                    Modifier
-                        .size(if (pager.currentPage == i) 8.dp else 6.dp)
-                        .clip(CircleShape)
-                        .background(if (pager.currentPage == i) Desk.muted else Desk.dim.copy(alpha = 0.45f)),
-                )
-            }
-        }
-
         if (activeMoment != null) {
             StandByMomentOverlay(moment = activeMoment, onDismiss = onDismissMoment)
         }
@@ -404,7 +1005,12 @@ private fun AnalogClockDial(hour24: Int, minute: Int, modifier: Modifier = Modif
 }
 
 @Composable
-private fun StandByTodayPage(model: StandByUiModel) {
+private fun StandByTodayPage(
+    model: StandByUiModel,
+    eventTimeline: EventTimelineState = EventTimelineState(),
+    notificationInbox: NotificationInboxState = NotificationInboxState(),
+    onOpenInbox: () -> Unit = {},
+) {
     val weekLetters = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
     val nowMin = model.hour24 * 60 + model.minute
     val leftPager = rememberPagerState(pageCount = { 2 })
@@ -448,11 +1054,68 @@ private fun StandByTodayPage(model: StandByUiModel) {
                             Spacer(Modifier.height(6.dp))
                             Text(model.weatherSummary, color = Desk.warn, fontSize = 18.sp)
                         }
+                        if (notificationInbox.unreadCount > 0 || notificationInbox.highestPriority != null) {
+                            Spacer(Modifier.height(8.dp))
+                            val top = notificationInbox.highestPriority
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFEFB066).copy(alpha = 0.16f))
+                                    .clickable(onClick = onOpenInbox)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = top?.title?.ifBlank { "New alert" } ?: "Notifications",
+                                    color = Desk.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${notificationInbox.unreadCount} unread",
+                                    color = Color(0xFFEFB066),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
                 } else {
-                    Text("WEATHER & FOCUS", color = Desk.warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                    Text(
+                        if (eventTimeline.completed.isNotEmpty()) "HUB TIMELINE" else "WEATHER & FOCUS",
+                        color = Desk.warn,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.5.sp,
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(model.weatherSummary ?: "Weather off", color = Desk.text, fontSize = 28.sp)
+                        if (eventTimeline.completed.isNotEmpty()) {
+                            eventTimeline.completed.take(3).forEach { ev ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = ev.title,
+                                        color = Desk.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(ev.category, color = Desk.muted, fontSize = 11.sp)
+                                }
+                            }
+                        } else {
+                            Text(model.weatherSummary ?: "Weather off", color = Desk.text, fontSize = 28.sp)
+                        }
                         Text(
                             text = if (model.focusRunning) "Focus · ${model.focusRemainingText ?: ""}" else "Focus ready",
                             color = Desk.accent,
@@ -623,19 +1286,65 @@ private fun StandByPixelPage(model: StandByUiModel) {
 }
 
 @Composable
-private fun StandByDeveloperPage(model: StandByUiModel) {
+private fun StandByDeveloperPage(
+    model: StandByUiModel,
+    devState: DevHubState = DevHubState(),
+) {
+    val task = devState.task
+    val ws = devState.activeWorkspace
     Row(modifier = Modifier.fillMaxSize().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(
             modifier = Modifier.weight(1.5f).fillMaxHeight().clip(RoundedCornerShape(18.dp))
                 .background(Desk.card).border(1.dp, Desk.border, RoundedCornerShape(18.dp)).padding(20.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("CLAUDE CODE", color = Desk.warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(model.devProject ?: "No active sessions", color = Desk.text, fontSize = 28.sp, maxLines = 1)
-            if (!model.devStatus.isNullOrBlank()) {
+            if (task != null || ws != null) {
+                val statusColor = when (task?.status) {
+                    "succeeded" -> Color(0xFF57D7A1)
+                    "failed", "error", "timed_out" -> Color(0xFFFA574F)
+                    "running", "queued" -> Color(0xFF66B9F1)
+                    else -> Desk.warn
+                }
+                Text(
+                    text = (task?.status?.uppercase() ?: "TRUSTED WORKSPACE"),
+                    color = statusColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.6.sp,
+                )
                 Spacer(Modifier.height(6.dp))
-                Text(model.devStatus, color = Desk.muted, fontSize = 16.sp)
+                Text(
+                    text = task?.workspaceName?.ifBlank { ws?.name } ?: ws?.name ?: "Developer Workspace",
+                    color = Desk.text,
+                    fontSize = 26.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (task != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (task.isRunning) {
+                            "${task.progressPct}% · ${task.passed} passed · ${task.failed} failed"
+                        } else {
+                            "${task.passed} passed · ${task.failed} failed · ${"%.1f".format(task.durationMs / 1000.0)}s"
+                        },
+                        color = statusColor,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (task.summary.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(task.summary, color = Desk.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else {
+                Text("CLAUDE CODE", color = Desk.warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(model.devProject ?: "No active sessions", color = Desk.text, fontSize = 28.sp, maxLines = 1)
+                if (!model.devStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(model.devStatus, color = Desk.muted, fontSize = 16.sp)
+                }
             }
         }
         Column(
@@ -663,10 +1372,51 @@ private fun StandByControlDeckPage(
     onSwitchDevice: (String) -> Unit = {},
     onCancelJoin: () -> Unit = {},
     onDeckVisible: (Boolean) -> Unit = {},
+    adaptiveContext: AdaptiveContextState? = null,
+    hubLink: HubClient.Link = HubClient.Link.NotPaired,
+    eventTimeline: EventTimelineState = EventTimelineState(),
+    commandFeedback: String? = null,
+    devState: DevHubState = DevHubState(),
+    onExecuteSemanticAction: (SemanticActionItem) -> Unit = {},
+    onSelectProfileOverride: (String?) -> Unit = {},
+    onSelectWorkspace: (String) -> Unit = {},
+    onOpenInbox: () -> Unit = {},
+    touchBarLayout: TouchBarLayoutMode = TouchBarLayoutMode.STREAM_DECK,
+    onTouchBarLayoutChange: (TouchBarLayoutMode) -> Unit = {},
+    syncedDeckLayout: SyncedDeckLayout? = null,
+    nativeTouchBarPng: ByteArray? = null,
+    onNativeTouchBarTouch: (String, Float, Float) -> Unit = { _, _, _ -> },
 ) {
     DisposableEffect(Unit) {
         onDeckVisible(true)
         onDispose { onDeckVisible(false) }
+    }
+    if (adaptiveContext != null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AdaptiveTouchBarView(
+                context = adaptiveContext,
+                link = hubLink,
+                timeline = eventTimeline,
+                commandFeedback = commandFeedback,
+                onExecuteAction = onExecuteSemanticAction,
+                onSelectProfileOverride = onSelectProfileOverride,
+                onOpenNotifications = onOpenInbox,
+                devState = devState,
+                onSelectWorkspace = onSelectWorkspace,
+                layoutMode = touchBarLayout,
+                onLayoutModeChange = onTouchBarLayoutChange,
+                syncedDeckLayout = syncedDeckLayout,
+                nativeTouchBarPng = nativeTouchBarPng,
+                onNativeTouchBarTouch = onNativeTouchBarTouch,
+            )
+        }
+        return
     }
     val rows = remember { DEFAULT_STANDBY_SCENES.chunked(3) }
     Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LOY Studio P4 — Interactive Multi-Display Prototype</title>
+<style>
+  :root {
+    --bg: #050507; --surface: #15171C; --raised: #1B1C21; --border: #31343A;
+    --fg: #F2F2F4; --fg2: #B6B8C0; --muted: #92939A;
+    --green: #57D7A1; --blue: #66B9F1; --amber: #EFB066; --red: #FA574F;
+  }
+  [data-theme="light"] {
+    --bg: #F0F0EC; --surface: #FFFFFF; --raised: #F7F7F4; --border: #D1D2D5;
+    --fg: #17191D; --fg2: #43464D; --muted: #63656C;
+    --green: #1E6F4B; --blue: #235EA7; --amber: #995516; --red: #B42321;
+  }
+  [data-theme="red_night"] {
+    --bg: #070000; --surface: #160403; --raised: #1B0504; --border: #37100D;
+    --fg: #BD352E; --fg2: #9E2B24; --muted: #83251E;
+    --green: #A32C23; --blue: #B42D25; --amber: #B52D24; --red: #C7372C;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; background: #0B0C0F; color: #F2F2F4; padding: 20px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; background: #15171C; padding: 12px 16px; border-radius: 14px; border: 1px solid #31343A; }
+  .toolbar label { font-size: 12px; color: #92939A; display: flex; align-items: center; gap: 6px; }
+  .toolbar select, .toolbar button { background: #1B1C21; color: #F2F2F4; border: 1px solid #31343A; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  .stage { display: flex; justify-content: center; padding: 12px 0; }
+  .device { background: var(--bg); color: var(--fg); border: 2px solid #2A2D35; border-radius: 28px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; transition: width 0.2s, height 0.2s; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.55); }
+  .device.landscape { width: 820px; height: 390px; }
+  .device.portrait { width: 380px; height: 740px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 11px; font-weight: 600; color: var(--fg2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .main { flex: 1; display: flex; gap: 14px; margin: 12px 0; overflow: hidden; }
+  .device.portrait .main { flex-direction: column; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+  .kicker { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; color: var(--muted); text-transform: uppercase; }
+  .hero-time { font-size: 92px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -2px; line-height: 1; }
+  .device.portrait .hero-time { font-size: 68px; }
+  .nav { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  .nav button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .nav button.active { background: var(--surface); border-color: var(--border); color: var(--fg); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .device.portrait .grid { grid-template-columns: repeat(2, 1fr); }
+  .key { min-height: 54px; background: var(--raised); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; justify-content: center; cursor: pointer; }
+  .key.accent { border-color: var(--green); }
+  .key.disabled { opacity: 0.48; }
+  .bar { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: var(--blue); width: 68%; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <strong style="font-size:14px;">LOY Studio P4 Interactive Prototype</strong>
+  <label>Role
+    <select id="role">
+      <option value="information">Information Display (A17)</option>
+      <option value="interactive_control">Interactive Control (Flip5)</option>
+      <option value="hybrid">Hybrid Display</option>
+      <option value="shared_room">Shared Room (room_safe)</option>
+    </select>
+  </label>
+  <label>Orientation
+    <select id="orient">
+      <option value="landscape">Landscape</option>
+      <option value="portrait">Portrait</option>
+    </select>
+  </label>
+  <label>Appearance
+    <select id="theme">
+      <option value="dark">OLED Dark</option>
+      <option value="light">Light (Day)</option>
+      <option value="red_night">Red Night</option>
+    </select>
+  </label>
+  <label>Page
+    <select id="page">
+      <option value="clock">Clock</option>
+      <option value="today">Today</option>
+      <option value="timeline">Timeline (Planned vs Observed)</option>
+      <option value="developer">Developer</option>
+      <option value="deck">Adaptive Touch Bar 2.0</option>
+      <option value="media">Media</option>
+      <option value="notifications">Notifications</option>
+      <option value="focus">Focus</option>
+    </select>
+  </label>
+</div>
+<div class="stage">
+  <div id="device" class="device landscape" data-theme="dark">
+    <div class="topbar">
+      <span class="pill"><span class="dot"></span><span id="statusText">Mac Studio · Coding</span></span>
+      <span class="pill" id="roleBadge">Information Display</span>
+    </div>
+    <div class="main" id="main"></div>
+    <div class="nav" id="nav"></div>
+  </div>
+</div>
+<script>
+const pages = ['clock','today','timeline','developer','deck','media','notifications','focus'];
+const labels = {clock:'Clock',today:'Today',timeline:'Timeline',developer:'Developer',deck:'Touch Bar',media:'Media',notifications:'Inbox (2)',focus:'Focus'};
+const el = id => document.getElementById(id);
+function render() {
+  const role = el('role').value, orient = el('orient').value, theme = el('theme').value, page = el('page').value;
+  const dev = el('device');
+  dev.className = 'device ' + orient;
+  dev.setAttribute('data-theme', theme);
+  el('roleBadge').textContent = el('role').selectedOptions[0].text;
+  const roomSafe = role === 'shared_room';
+  const main = el('main');
+  if (page === 'clock') {
+    main.innerHTML = `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">
+      <div class="hero-time">13:42</div>
+      <div class="kicker">WEDNESDAY · DECEMBER 2 · 14° CLEAR</div>
+      <div class="pill" style="color:var(--blue)">Focus · 18:20 remaining</div>
+    </div>`;
+  } else if (page === 'today') {
+    main.innerHTML = `
+      <div class="card">
+        <div><div class="kicker">TODAY</div><div style="font-size:48px;font-weight:300;font-variant-numeric:tabular-nums">13:42</div><div style="color:var(--fg2);font-size:13px;">Wednesday · Dec 2 · 14° Clear</div></div>
+        <div class="pill" style="color:var(--amber)">${roomSafe ? 'Personal alerts hidden (room_safe)' : 'Slack · 2 unread · High priority'}</div>
+      </div>
+      <div class="card">
+        <div><div class="kicker" style="color:var(--blue)">UP NEXT</div><div style="font-size:26px;font-weight:600;margin-top:4px;">In 18 min</div><div style="color:var(--fg2);font-size:14px;">${roomSafe ? 'Busy (14:00–14:30)' : 'P4 Design Review · Meet'}</div></div>
+        <div><div class="kicker">WORKDAY 08:00 — 20:00</div><div class="bar"><div style="width:52%;background:var(--green)"></div></div></div>
+      </div>`;
+  } else if (page === 'timeline') {
+    main.innerHTML = `
+      <div class="card"><div class="kicker" style="color:var(--blue)">PLANNED (CALENDAR)</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;font-size:13px;">
+          <div class="row"><span>${roomSafe ? 'Scheduled block' : 'P4 Design Review'}</span><span style="color:var(--muted)">14:00</span></div>
+          <div class="row"><span>${roomSafe ? 'Scheduled block' : 'Android Build Sync'}</span><span style="color:var(--muted)">16:30</span></div>
+        </div>
+      </div>
+      <div class="card"><div class="kicker" style="color:var(--green)">OBSERVED (ACTIVITY & DEV)</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;font-size:13px;">
+          <div class="row"><span>flutter test · 42 passed</span><span style="color:var(--green)">13:24</span></div>
+          <div class="row"><span>Scene → Coding</span><span style="color:var(--muted)">13:05</span></div>
+        </div>
+      </div>`;
+  } else if (page === 'developer') {
+    main.innerHTML = `
+      <div class="card" style="flex:1.4">
+        <div><div class="kicker" style="color:var(--blue)">RUNNING · ANDROID STUDIO · LOY-STUDIO</div>
+        <div style="font-size:22px;font-weight:600;margin-top:4px;">flutter test --machine</div>
+        <div class="bar"><div></div></div>
+        <div style="font-size:13px;color:var(--green);margin-top:8px;">68% · 28 passed · 0 failed</div></div>
+        <div class="pill" style="color:var(--amber)">AI Agent · Waiting for review</div>
+      </div>
+      <div class="card"><div class="kicker">MAC TELEMETRY</div>
+        <div><div style="font-size:28px;font-variant-numeric:tabular-nums">34% <span style="font-size:13px;color:var(--muted)">CPU</span></div>
+        <div style="font-size:20px;color:var(--fg2);margin-top:6px;">61% <span style="font-size:12px;color:var(--muted)">RAM</span></div></div>
+      </div>`;
+  } else if (page === 'deck') {
+    main.innerHTML = `<div class="card">
+      <div class="row"><div><strong>Android Studio</strong> <span class="pill" style="color:var(--green)">Auto · Rev #14</span></div><span class="pill">Stream Deck Grid</span></div>
+      <div class="grid">
+        <div class="key accent"><strong>Run Tests</strong><span style="font-size:11px;color:var(--green)">Trusted</span></div>
+        <div class="key"><strong>Cancel Task</strong><span style="font-size:11px;color:var(--muted)">Idle</span></div>
+        <div class="key"><strong>Coding Scene</strong><span style="font-size:11px;color:var(--green)">Active</span></div>
+        <div class="key disabled"><strong>Hot Reload</strong><span style="font-size:10px;color:var(--muted)">Not available</span></div>
+      </div>
+      <div class="row"><span class="pill">Pinned: Focus · Mute</span><span class="pill" style="color:var(--amber)">Inbox (2)</span></div>
+    </div>`;
+  } else if (page === 'media') {
+    main.innerHTML = `<div class="card"><div class="row" style="gap:16px;">
+      <div style="width:96px;height:96px;border-radius:14px;background:var(--raised);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;">ART</div>
+      <div style="flex:1"><div class="kicker">PLAYING ON MAC</div><div style="font-size:22px;font-weight:600;margin-top:4px;">Midnight Focus</div><div style="color:var(--fg2);font-size:14px;">LOY Ambient Sessions</div><div class="bar"><div style="width:45%"></div></div></div>
+    </div><div class="row" style="justify-content:flex-start;gap:10px;"><div class="key" style="min-width:72px;align-items:center;">Prev</div><div class="key accent" style="min-width:96px;align-items:center;">Pause</div><div class="key" style="min-width:72px;align-items:center;">Next</div></div></div>`;
+  } else if (page === 'notifications') {
+    main.innerHTML = `<div class="card"><div class="row"><div class="kicker" style="color:var(--amber)">NOTIFICATIONS</div><span class="pill">Open Unified Inbox</span></div>
+      <div style="font-size:14px;color:var(--fg2);">${roomSafe ? 'Shared room display — personal notifications are suppressed.' : '<strong>Slack</strong> · New msg notification (metadata-only · 2 unread)'}</div>
+      <div class="row"><span class="pill">Ack</span><span class="pill">Dismiss in LOY</span></div></div>`;
+  } else {
+    main.innerHTML = `<div class="card" style="align-items:center;justify-content:center;gap:10px;">
+      <div class="kicker" style="color:var(--blue)">FOCUS · CODING SCENE</div>
+      <div class="hero-time" style="font-size:64px;">18:20</div>
+      <div style="font-size:13px;color:var(--fg2);">Next: P4 Design Review in 18m</div>
+    </div>`;
+  }
+  el('nav').innerHTML = pages.map(p => `<button class="${p===page?'active':''}" onclick="document.getElementById('page').value='${p}';render()">${labels[p]}</button>`).join('');
+}
+['role','orient','theme','page'].forEach(id => el(id).addEventListener('change', render));
+render();
+</script>
+</body>
+</html>
