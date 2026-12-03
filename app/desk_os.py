@@ -1067,13 +1067,6 @@ class DeskOS:
         # Refresh adaptive context availability on running/terminal transitions
         if snap.status in ("running", "succeeded", "failed", "error", "cancelled", "timed_out"):
             await self.broadcast_context_update()
-            if self.pixel_display_enabled and self.pixel_orchestrator is not None:
-                if snap.status == "succeeded":
-                    self.pixel_orchestrator.trigger_transient("dev.passed", params={"passed": int(snap.passed or 0)})
-                elif snap.status in ("failed", "error", "timed_out"):
-                    self.pixel_orchestrator.trigger_transient("dev.failed", params={"failed": int(snap.failed or 0)})
-                elif snap.status == "cancelled":
-                    self.pixel_orchestrator.trigger_transient("dev.cancelled")
 
         # Coherent EventStore lifecycle (never persisting individual test lines or raw stdout)
         ev_key = f"{snap.task_id}:{snap.status}"
@@ -1137,7 +1130,8 @@ class DeskOS:
                 )
                 self._on_event_recorded(nrec)
 
-        # Ambient LED feedback (respects meeting/call holds; uses temporary alert slot so prior scene restores)
+        # Ambient LED feedback: the one transient path (app/led_policy.py layer 1). Respects meeting/call
+        # holds and uses the RAM alert slot, so whatever the panel showed comes back by itself.
         if self.led_alert is not None and self.scene != "meeting" and self.rule_now not in ("meeting", "call"):
             if snap.status == "running" and snap.passed == 0 and snap.failed == 0:
                 try:
@@ -2163,34 +2157,6 @@ class DeskOS:
             is_personal=is_personal,
         )
         return [s.to_dict() for s in sugs]
-
-    def get_pixel_desired_state(self) -> Optional[Dict[str, Any]]:
-        if not self.pixel_display_enabled or self.pixel_orchestrator is None:
-            return None
-        dev_task = self.dev_runner.current_snapshot().to_dict() if (self.dev_runner and self.dev_runner.current_snapshot()) else None
-        rec_active = bool(self.audio_engine and self.audio_engine.active_session is not None)
-        phase = str(self.timer.get("phase") or "idle")
-        ends_at = int(self.timer.get("endsAt") or 0)
-        rem_sec = max(0, int((ends_at - int(self.clock() * 1000)) / 1000)) if (phase != "idle" and ends_at > 0) else 0
-        agent_state = None
-        sessions = getattr(self, "claude", None) or []
-        if isinstance(sessions, list) and sessions:
-            states = {str(s.get("state") or s.get("status") or "").lower() for s in sessions if isinstance(s, dict)}
-            if any(x in states for x in ("permission", "review", "approval")):
-                agent_state = "review_required"
-            elif any(x in states for x in ("waiting", "idle_input", "needs_input")):
-                agent_state = "waiting_input"
-            elif any(x in states for x in ("working", "running", "active", "thinking")):
-                agent_state = "working"
-        return self.pixel_orchestrator.resolve_desired_state(
-            scene=str(self.scene or "coding"),
-            recording_active=rec_active,
-            focus_phase=phase,
-            focus_remaining_sec=rem_sec,
-            dev_task=dev_task,
-            agent_state=agent_state,
-            quiet_hours=self.scene == "night",
-        )
 
     async def handle_assistant_query(self, display: Dict[str, Any], msg: Dict[str, Any], *, is_tls: bool = True) -> None:
         if not self.assistant_enabled or self.assistant is None:

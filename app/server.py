@@ -89,7 +89,10 @@ from protocol import (
 )
 from app.catalog import CATEGORIES, gif_meta
 from app.desk_hub import claude_sessions
+from app import led_policy
 from app.desk_os import SCENES, DeskOS
+from app.led_policy import DESK_MODE_GIFS  # noqa: F401  (scene GIF table, used by tests and tools)
+from app.pixel_display.renderer import PIXEL_MODE_CATALOG
 from app.actions import ActionRegistry, CommandRouter, DeveloperTaskRunner, IdempotencyLedger, WorkspaceRegistry
 from app.context import AdaptiveActionResolver, ContextEngine, IntegrationActionProvider, list_profiles
 from app.events import EventStore, NotificationEngine
@@ -4310,6 +4313,16 @@ async def _end_context_override() -> None:
             await _apply_schedule_rule(matched, source="Schedule")
 
 
+def _auto_clock_gate() -> Callable[[str], bool]:
+    desk = _DESK_REF.get("desk")
+    desk_owns = bool(desk is not None and _desk_rules_own_led() and desk.scene)
+    manual = bool(desk is not None and desk.led_override is not None)
+    active_pin = str(state.now_playing.get("active_pin") or "")
+    return lambda clock: led_policy.auto_clock_may_show(
+        clock, active_pin=active_pin, desk_owns_panel=desk_owns, manual_pin=manual,
+    )
+
+
 async def _smart_watcher_loop() -> None:
     """Background watcher for Zero-Touch Mac Context, Hydration Reminders & Weather Refresh."""
     last_hydration_ts = time.monotonic()
@@ -4384,16 +4397,22 @@ async def _smart_watcher_loop() -> None:
                     last_hydration_ts = now_mono
                     await ticker.run("hydration", _flash_temporary_gif(render_hydration_gif(size=state.width), label="Hydration Reminder", duration_s=12.0))
 
-            # Periodic re-renders never override an explicit auto mode or the on-device schedule
+            # 2b. A desk scene the panel still owes (failed upload while connected): retry with backoff
+            if _desk_led_pending.due():
+                await _desk_led_retry()
+
+            # Periodic re-renders never override an explicit auto mode or the on-device schedule,
+            # and yield to a desk scene or a manual pin unless their own clock is on screen.
             idle_for_refresh = not state.context_override and not device_mode
+            clock_ok = _auto_clock_gate()
 
             # 3. Periodic Weather Clock Auto-Refresh (every 30 min)
-            if cfg.get("weather_enabled") and idle_for_refresh and now_mono - last_weather_ts >= 1800.0:
+            if cfg.get("weather_enabled") and idle_for_refresh and clock_ok("weather") and now_mono - last_weather_ts >= 1800.0:
                 last_weather_ts = now_mono
                 await ticker.run("weather", _upload_weather_clock(str(cfg.get("weather_city", "Berlin")), source="Auto", dedupe=True))
 
             # 4. Workday Calendar + RTC Clock Auto-Refresh (Mon-Fri 08:00-19:00, every 5 min)
-            if cfg.get("calendar_clock_enabled") and not cfg.get("auto_cycle_enabled") and idle_for_refresh:
+            if cfg.get("calendar_clock_enabled") and not cfg.get("auto_cycle_enabled") and idle_for_refresh and clock_ok("calendar"):
                 now_dt = datetime.datetime.now()
                 if now_dt.weekday() < 5 and 8 <= now_dt.hour < 19 and now_mono - last_cal_clock_ts >= 300.0:
                     last_cal_clock_ts = now_mono
@@ -4413,7 +4432,7 @@ async def _smart_watcher_loop() -> None:
 
             # 5. One-Tap Auto-Cycle (Calendar Clock -> Weather Clock -> Synthwave every 5 min).
             #    The Mac scheduler pauses while auto-cycle is on, so steps are not overridden.
-            if cfg.get("auto_cycle_enabled") and idle_for_refresh and now_mono - last_cycle_ts >= 300.0:
+            if cfg.get("auto_cycle_enabled") and idle_for_refresh and not _desk_rule_active() and now_mono - last_cycle_ts >= 300.0:
                 last_cycle_ts = now_mono
                 step = cycle_idx % 3
                 cycle_idx += 1
@@ -4469,13 +4488,6 @@ async def _shutdown_ble_hook(_app: web.Application) -> None:
 # Desk displays: Desk Panel phones next to the LED panel (app/desk_hub.py)
 # ---------------------------------------------------------------------------
 
-DESK_MODE_GIFS = {
-    "away": "17_mode_away_brb.gif",
-    "coding": "10_mode_coding.gif",
-    "on_air": "11_mode_on_air_meeting.gif",
-    "focus": "09_mode_deep_focus.gif",
-    "break": "13_mode_coffee_break.gif",
-}
 DESK_KEY = web.AppKey("desk", DeskOS)
 DESK_MDNS_KEY = web.AppKey("desk_mdns", subprocess.Popen)
 DESK_PAIR_LIMITER_KEY = web.AppKey("desk_pair_limiter", PairingRateLimiter)
@@ -4553,51 +4565,94 @@ async def desk_led_control(action: str, msg: Dict[str, Any]) -> None:
         state.broadcast_soon("status_update", state.status_dict())
 
 
-# A desk scene change the LED missed while it was disconnected: {"scene", "prev"} (prev = what the
-# LED last showed). Replayed once when it connects again; empty when the LED is up to date.
-_desk_led_missed: Dict[str, Any] = {}
+# A desk scene the panel still has to show (missed while disconnected, or a failed upload).
+# Replayed on reconnect and retried by the smart watcher; see app/led_policy.py.
+_desk_led_pending = led_policy.ScenePending()
 _desk_led_tasks: set = set()
 
 
 async def desk_led_scene(scene: Optional[str], prev: Optional[str]) -> None:
-    """The LED panel follows the desk scene: the scene's mode GIF, screen off at Night."""
+    """Layer 3 of app/led_policy.py: the LED panel follows the desk scene. Raises if the upload failed
+    (DeskOS logs it); the scene then stays pending and is retried."""
     if not state.transport or not state.transport.is_connected:
-        _desk_led_missed.setdefault("prev", prev)
-        _desk_led_missed["scene"] = scene
+        _desk_led_pending.remember(scene, prev)
         return
-    _desk_led_missed.clear()
-    if scene == "night":
-        await _desk_led_power(False)
-        return
-    if prev == "night":
-        await _desk_led_power(True)
     desk_ref = _DESK_REF.get("desk")
-    custom_gif = desk_ref.scene_led_map.get(scene or "") if desk_ref else None
     mode = next((s["mode"] for s in SCENES if s["id"] == scene), None)
-    gif = custom_gif or DESK_MODE_GIFS.get(mode or scene or "")
-    if gif:
-        await present_gif(gif, "Desk")
-
-
-async def _desk_led_catch_up() -> None:
-    """Show the desk scene the LED missed while away. Runs after connecting, outside `state.lock`."""
-    if not _desk_led_missed:
-        return
-    missed = dict(_desk_led_missed)
-    _desk_led_missed.clear()
-    if missed.get("scene") == missed.get("prev"):
-        return  # changed and changed back: the panel still shows the right thing
+    orch = _pixel_orchestrator()
+    target = led_policy.scene_target(
+        scene, mode, desk_ref.scene_led_map if desk_ref else {},
+        pixel_base_clock=orch.config.base_clock_mode if orch is not None else None,
+    )
     try:
-        await desk_led_scene(missed.get("scene"), missed.get("prev"))
+        if target.screen_off:
+            await _desk_led_power(False)
+        else:
+            if prev == "night":
+                await _desk_led_power(True)
+            if target.pixel_mode and orch is not None:
+                await orch.show_mode(target.pixel_mode, reason=f"scene_{scene}", label=f"Desk: {scene}")
+            elif target.content:
+                resp = await present_gif(target.content, "Desk")
+                if resp.status >= 400:
+                    raise RuntimeError(f"Desk scene upload failed ({resp.status}): {resp.text}")
     except Exception:
-        log.exception("LED catch-up after reconnect failed")
+        _desk_led_pending.remember(scene, prev)
+        _desk_led_pending.failed()
+        raise
+    _desk_led_pending.clear()
+
+
+async def _desk_led_retry() -> None:
+    """Show the desk scene the panel still owes (after a reconnect, or retrying a failed upload)."""
+    pending = _desk_led_pending.take()
+    if pending is None:
+        return
+    if pending["scene"] == pending["prev"]:
+        _desk_led_pending.clear()  # changed and changed back: the panel still shows the right thing
+        return
+    try:
+        await desk_led_scene(pending["scene"], pending["prev"])
+    except Exception:
+        log.warning("Desk scene '%s' still not on the LED panel; will retry", pending["scene"])
+
+
+def _pixel_orchestrator() -> Any:
+    desk = _DESK_REF.get("desk")
+    return desk.pixel_orchestrator if desk is not None and desk.pixel_display_enabled else None
+
+
+async def _pixel_upload(program: Any, label: str, content_key: Optional[str]) -> Dict[str, Any]:
+    """Bridge from the Pixel Display executor to present_program(): RTC clock or GIF, always Flash Slots 1/2."""
+    if program.is_rtc:
+        builder = functools.partial(
+            build_multi_region_hw_clock_frames, program.regions, state.width, state.height,
+            background_resource=program.gif, bg_mode="behind",
+        )
+    else:
+        builder = functools.partial(build_gif_program_frames, program.gif, state.width, state.height)
+    spec = PIXEL_MODE_CATALOG.get(program.mode_id)
+    return await present_program(
+        builder,
+        label=label,
+        sync_time=program.is_rtc,
+        content_key=content_key,
+        now_playing=dict(
+            kind="clock" if program.is_rtc else "gif",
+            title=spec.label if spec else program.mode_id,
+            subtitle=f"Pixel Display · {label}",
+            preview_url="data:image/gif;base64," + base64.b64encode(program.gif).decode("ascii"),
+            overlay_clock=program.is_rtc,
+            source="Pixel Display",
+        ),
+    )
 
 
 def _schedule_desk_led_catch_up() -> None:
-    """Called while holding `state.lock` (connect paths); the catch-up takes the lock itself."""
-    if not _desk_led_missed:
+    """Called while holding `state.lock` (connect paths); the retry takes the lock itself."""
+    if not _desk_led_pending.active:
         return
-    task = asyncio.get_running_loop().create_task(_desk_led_catch_up())
+    task = asyncio.get_running_loop().create_task(_desk_led_retry())
     _desk_led_tasks.add(task)
     task.add_done_callback(_desk_led_tasks.discard)
 
@@ -5605,6 +5660,8 @@ def create_app() -> web.Application:
     app[DESK_KEY] = desk
     app[WEBVIEW_LOOPBACK_KEY] = {}
     _DESK_REF["desk"] = desk
+    if desk.pixel_orchestrator is not None:
+        desk.pixel_orchestrator.attach_hardware(_pixel_upload)
     app.router.add_get("/", handle_index)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/static", STATIC_DIR)
@@ -6087,7 +6144,6 @@ async def handle_desk_admin_pixel_state(req: web.Request) -> web.Response:
         "enabled": True,
         "catalog": [s.to_dict() for s in PIXEL_MODE_CATALOG.values()],
         "orchestrator": desk.pixel_orchestrator.snapshot(),
-        "desired": desk.get_pixel_desired_state(),
         "hardware": {
             "connected": ble_connected,
             "device_name": state.device_name or "",
@@ -6107,7 +6163,7 @@ async def handle_desk_admin_pixel_config(req: web.Request) -> web.Response:
         cfg = desk.pixel_orchestrator.restore_defaults()
     else:
         cfg = desk.pixel_orchestrator.update_config(data)
-    return web.json_response({"ok": True, "config": cfg, "desired": desk.get_pixel_desired_state()})
+    return web.json_response({"ok": True, "config": cfg})
 
 
 async def handle_desk_admin_pixel_preview(req: web.Request) -> web.Response:
@@ -6138,38 +6194,30 @@ async def handle_desk_admin_pixel_preview(req: web.Request) -> web.Response:
 
 
 async def handle_desk_admin_pixel_push(req: web.Request) -> web.Response:
+    """Pixel Studio push (manual pin, layer 2 of app/led_policy.py)."""
     desk = req.app[DESK_KEY]
     if not desk.pixel_display_enabled or desk.pixel_orchestrator is None:
         return web.json_response({"error": "Pixel Display Studio is disabled"}, status=400)
     from app.pixel_display import PIXEL_MODE_CATALOG
+    from app.pixel_display.renderer import HardwareUnsupported
     data = await req.json() if req.can_read_body else {}
     mode_id = str(data.get("mode_id") or desk.pixel_orchestrator.config.base_clock_mode)
     if mode_id not in PIXEL_MODE_CATALOG:
         return web.json_response({"error": "Unknown pixel mode"}, status=404)
     params = data.get("params") if isinstance(data.get("params"), dict) else {}
-    force = bool(data.get("force", True))
-
-    async def _ble_upload(gif_bytes: bytes, mid: str) -> bool:
-        if state.transport is None or not state.transport.is_connected:
-            raise RuntimeError("64x64 LED panel not connected")
-        await present_program(
-            lambda **kw: build_gif_program_frames(
-                gif_bytes,
-                width=state.width,
-                height=state.height,
-                **kw,
-            ),
-            label=f"P7 {mid}",
-        )
-        return True
-
-    upload_fn = _ble_upload if (state.transport is not None and state.transport.is_connected) else None
-    res = await desk.pixel_orchestrator.sync_to_hardware(
-        {"mode_id": mode_id, "params": params, "reason": "studio_push"},
-        upload_fn,
-        force=force,
-    )
-    return web.json_response({"ok": bool(res.get("uploaded")), **res, "telemetry": desk.pixel_orchestrator.telemetry})
+    orch = desk.pixel_orchestrator
+    if state.transport is None or not state.transport.is_connected:
+        return web.json_response({"ok": False, "error": "64x64 LED panel not connected", "telemetry": orch.telemetry}, status=400)
+    try:
+        res = await orch.show_mode(mode_id, params, reason="studio_push", label=f"Studio: {PIXEL_MODE_CATALOG[mode_id].label}",
+                                   force=bool(data.get("force", True)))
+    except HardwareUnsupported as exc:
+        return web.json_response({"ok": False, "error": str(exc), "telemetry": orch.telemetry}, status=409)
+    except Exception as exc:
+        log.warning("Pixel Studio push of %s failed: %s", mode_id, exc)
+        return web.json_response({"ok": False, "error": str(exc), "telemetry": orch.telemetry}, status=500)
+    await _record_led_override(req, mode_id, f"Pixel: {PIXEL_MODE_CATALOG[mode_id].label}")
+    return web.json_response({"ok": True, **res, "telemetry": orch.telemetry})
 
 
 async def handle_desk_admin_pixel_import(req: web.Request) -> web.Response:

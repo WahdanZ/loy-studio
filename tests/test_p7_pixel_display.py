@@ -62,64 +62,86 @@ def test_dev_progress_never_fabricates_percentage_when_total_unknown():
     assert list(f_unknown[0].get_flattened_data()) != list(f_known[0].get_flattened_data())
 
 
-def test_orchestrator_priority_restoration_suppression_and_anti_flicker():
+def _recording_upload(calls, *, fail=False, skip=False):
+    async def _upload(program, label, content_key):
+        calls.append((program, label, content_key))
+        if fail:
+            raise RuntimeError("BLE write interrupted")
+        return {"ok": True, "slot": 1, "skipped": skip}
+    return _upload
+
+
+def test_digital_clocks_become_rtc_programs_and_time_baked_modes_are_refused():
+    from app.pixel_display.renderer import (
+        RTC_CLOCK_LAYOUTS, TIME_BAKED_MODES, HardwareUnsupported, render_mode_program,
+    )
+    for mid in RTC_CLOCK_LAYOUTS:
+        prog = render_mode_program(mid)
+        assert prog.is_rtc and prog.gif[:6] == b"GIF89a"
+        assert any("{hh}" in r["template"] for r in prog.regions)
+        # The background never carries a baked time: it is identical at any hour.
+        assert render_mode_program(mid, params={"hour": 1, "minute": 2}).gif == render_mode_program(mid, params={"hour": 23, "minute": 59}).gif
+        frames = build_gif_program_frames(prog.gif, 64, 64)
+        assert frames
+    assert not render_mode_program("mode.meeting").is_rtc
+    for mid in TIME_BAKED_MODES:
+        try:
+            render_mode_program(mid)
+        except HardwareUnsupported:
+            continue
+        raise AssertionError(f"{mid} must not be pushed to the panel")
+    night = render_mode_program("clock.night")
+    assert all(r["color"][2] <= 40 for r in night.regions)  # red night stays blue-free on the panel too
+
+
+def test_show_mode_waits_out_debounce_instead_of_dropping_and_serializes():
     now_t = [1000.0]
-    orch = PixelDisplayOrchestrator(min_push_interval_s=2.0, clock_fn=lambda: now_t[0])
+    slept = []
 
-    # 1. Base clock
-    s0 = orch.resolve_desired_state(scene="coding")
-    assert s0["mode_id"] == "clock.minimal"
+    async def _sleep(s):
+        slept.append(round(s, 2))
+        now_t[0] += s
 
-    # 2. Running Flutter task takes priority over base clock
-    s1 = orch.resolve_desired_state(scene="coding", dev_task={"status": "running", "passed": 1, "total_tests": 4})
-    assert s1["mode_id"] == "dev.running"
+    orch = PixelDisplayOrchestrator(min_push_interval_s=2.0, clock_fn=lambda: now_t[0], sleep_fn=_sleep)
+    calls = []
+    orch.attach_hardware(_recording_upload(calls))
 
-    # 3. Transient passed event shows briefly, then automatically restores base clock after expiry
-    orch.trigger_transient("dev.passed", params={"passed": 4}, duration_sec=6.0)
-    s2 = orch.resolve_desired_state(scene="coding")
-    assert s2["mode_id"] == "dev.passed"
-    now_t[0] += 7.0
-    s3 = orch.resolve_desired_state(scene="coding")
-    assert s3["mode_id"] == "clock.minimal"
+    async def _run():
+        r1 = await orch.show_mode("clock.minimal", reason="scene_coding")
+        assert r1["uploaded"] and r1["rtc"]
+        now_t[0] += 0.5
+        r2 = await orch.show_mode("mode.meeting", reason="scene_meeting")
+        assert r2["uploaded"] and slept == [1.5]  # waited, then delivered: the newest wish is never dropped
+        assert [c[0].mode_id for c in calls] == ["clock.minimal", "mode.meeting"]
+        assert all(c[2] for c in calls)  # content keys let present_program skip identical content
+        assert orch.confirmed_hardware_state["mode_id"] == "mode.meeting"
+        r3 = await orch.show_mode("mode.meeting", reason="manual", force=True)
+        assert calls[-1][2] is None and r3["uploaded"]
+    asyncio.run(_run())
 
-    # 4. Focus / Meeting suppresses low-priority notifications, but NOT critical dev failures
-    orch.trigger_transient("notif.new", duration_sec=6.0)
-    s_sup = orch.resolve_desired_state(scene="meeting")
-    assert s_sup["mode_id"] == "mode.meeting"
-    orch.trigger_transient("dev.failed", params={"failed": 1}, duration_sec=6.0)
-    s_crit = orch.resolve_desired_state(scene="meeting")
-    assert s_crit["mode_id"] == "dev.failed"
 
-    # 5. Recording indicator takes highest priority
-    s_rec = orch.resolve_desired_state(scene="meeting", recording_active=True)
-    assert s_rec["mode_id"] == "mode.recording"
+def test_show_mode_failures_and_skips_are_reported_honestly():
+    orch = PixelDisplayOrchestrator(min_push_interval_s=0.2)
 
-    # 6. Anti-flicker deduplication & debouncing during BLE sync
-    uploads = []
-
-    async def _fake_upload(gif_bytes: bytes, mid: str) -> bool:
-        uploads.append((mid, len(gif_bytes)))
-        return True
-
-    async def _run_sync():
-        r1 = await orch.sync_to_hardware({"mode_id": "clock.minimal", "params": {"hour": 10, "minute": 42}, "reason": "base"}, _fake_upload)
-        assert r1["uploaded"] is True
-        # Identical content -> deduplicated (zero extra BLE upload)
-        r2 = await orch.sync_to_hardware({"mode_id": "clock.minimal", "params": {"hour": 10, "minute": 42}, "reason": "base"}, _fake_upload)
-        assert r2["uploaded"] is False and r2["skipped"] == "deduplicated"
-        # Rapid different mode within min_push_interval_s -> debounced (no flicker)
-        r3 = await orch.sync_to_hardware({"mode_id": "dev.waiting", "params": {}, "reason": "dev"}, _fake_upload)
-        assert r3["uploaded"] is False and r3["skipped"] == "debounced"
-        # After debounce interval -> uploads cleanly
-        now_t[0] += 3.0
-        r4 = await orch.sync_to_hardware({"mode_id": "dev.waiting", "params": {}, "reason": "dev"}, _fake_upload)
-        assert r4["uploaded"] is True
-        assert len(uploads) == 2
-        assert orch.telemetry["total_uploads"] == 2
-        assert orch.telemetry["deduplicated_skips"] == 1
-        assert orch.telemetry["debounced_skips"] == 1
-
-    asyncio.run(_run_sync())
+    async def _run():
+        try:
+            await orch.show_mode("clock.minimal", reason="x")
+            raise AssertionError("no hardware attached must raise")
+        except RuntimeError:
+            pass
+        calls = []
+        orch.attach_hardware(_recording_upload(calls, fail=True))
+        try:
+            await orch.show_mode("clock.minimal", reason="x")
+            raise AssertionError("upload error must propagate")
+        except RuntimeError:
+            pass
+        assert orch.confirmed_hardware_state is None and orch.telemetry["failed_uploads"] == 1
+        orch.attach_hardware(_recording_upload(calls, skip=True))
+        r = await orch.show_mode("clock.minimal", reason="x")
+        assert r["uploaded"] is False and r["skipped"] == "deduplicated"
+        assert orch.telemetry["gif_renders"] == 1  # rendered once, reused
+    asyncio.run(_run())
 
 
 def test_pixel_display_flag_off_by_default(tmp_path, monkeypatch):
@@ -131,122 +153,3 @@ def test_pixel_display_flag_off_by_default(tmp_path, monkeypatch):
     desk = DeskOS(tmp_path / "desk_os.json", "Test", _noop)
     assert desk.pixel_display_enabled is False
     assert desk.pixel_orchestrator is None
-    assert desk.get_pixel_desired_state() is None
-
-
-def test_orchestrator_restores_user_content_after_overlapping_events_failures_and_reconnect():
-    """Gate Checks 3 & 4: overlapping events, failed transfers, manual override precedence, and BLE reconnect restore."""
-    now_t = [2000.0]
-    orch = PixelDisplayOrchestrator(min_push_interval_s=1.0, clock_fn=lambda: now_t[0])
-    orch.update_config({"base_clock_mode": "clock.editorial"})
-
-    # 1. Overlapping transient events: notif.new replaced by dev.failed -> expiry restores user's clock.editorial
-    orch.trigger_transient("notif.new", duration_sec=4.0)
-    assert orch.resolve_desired_state(scene="coding")["mode_id"] == "notif.new"
-    orch.trigger_transient("dev.failed", params={"failed": 1}, duration_sec=6.0)
-    assert orch.resolve_desired_state(scene="coding")["mode_id"] == "dev.failed"
-    now_t[0] += 7.0
-    restored = orch.resolve_desired_state(scene="coding")
-    assert restored["mode_id"] == "clock.editorial" and restored["reason"] == "base_clock"
-
-    # 2. Manual override takes precedence over scene/transient (unless recording is active)
-    orch.update_config({"manual_mode_id": "ambient.aurora"})
-    orch.trigger_transient("notif.new", duration_sec=5.0)
-    assert orch.resolve_desired_state(scene="coding")["mode_id"] == "ambient.aurora"
-    assert orch.resolve_desired_state(scene="coding", recording_active=True)["mode_id"] == "mode.recording"
-    orch.update_config({"manual_mode_id": None})
-
-    # 3. Failed BLE transfer does NOT poison dedup hash, and reconnect immediately restores desired state
-    should_fail = [True]
-    pushed = []
-
-    async def _flaky_upload(gif_bytes: bytes, mid: str) -> bool:
-        if should_fail[0]:
-            raise RuntimeError("BLE write interrupted")
-        pushed.append(mid)
-        return True
-
-    async def _run():
-        desired = {"mode_id": "clock.editorial", "params": {"hour": 10, "minute": 42}, "reason": "base_clock"}
-        r_fail = await orch.sync_to_hardware(desired, _flaky_upload)
-        assert r_fail["uploaded"] is False and "interrupted" in r_fail["error"]
-        assert orch.telemetry["failed_uploads"] == 1
-
-        # Retry immediately after failure -> succeeds without needing force=True
-        should_fail[0] = False
-        r_ok = await orch.sync_to_hardware(desired, _flaky_upload)
-        assert r_ok["uploaded"] is True
-        assert pushed == ["clock.editorial"]
-
-        # Simulate BLE disconnect + reconnect -> identical desired state is re-pushed immediately to restore panel
-        orch.on_hardware_disconnected()
-        assert orch.telemetry["hardware_connected"] is False
-        assert orch.confirmed_hardware_state is None
-        orch.on_hardware_reconnected()
-        r_reconn = await orch.sync_to_hardware(desired, _flaky_upload)
-        assert r_reconn["uploaded"] is True
-        assert orch.confirmed_hardware_state["mode_id"] == "clock.editorial"
-        assert pushed == ["clock.editorial", "clock.editorial"]
-
-    asyncio.run(_run())
-
-
-def test_orchestrator_separates_states_avoids_redundant_renders_and_serializes_uploads(monkeypatch):
-    """Post-release review #6: separate desired/rendered/confirmed states, avoid redundant GIF renders, serialize uploads."""
-    from app.pixel_display import renderer as _renderer
-
-    now_t = [3000.0]
-    orch = PixelDisplayOrchestrator(min_push_interval_s=0.5, clock_fn=lambda: now_t[0])
-    render_calls = [0]
-    orig_render = _renderer.render_mode_gif
-
-    def _counting_render(*a, **kw):
-        render_calls[0] += 1
-        return orig_render(*a, **kw)
-
-    monkeypatch.setattr(_renderer, "render_mode_gif", _counting_render)
-
-    in_flight = [0]
-    max_in_flight = [0]
-
-    async def _slow_upload(gif_bytes: bytes, mid: str) -> bool:
-        in_flight[0] += 1
-        max_in_flight[0] = max(max_in_flight[0], in_flight[0])
-        await asyncio.sleep(0.03)
-        in_flight[0] -= 1
-        return True
-
-    async def _failing_upload(gif_bytes: bytes, mid: str) -> bool:
-        return False
-
-    async def _run():
-        d_clock = {"mode_id": "clock.minimal", "params": {"hour": 10, "minute": 42}, "reason": "base_clock"}
-        # 1. First upload renders once and confirms hardware state
-        r1 = await orch.sync_to_hardware(d_clock, _slow_upload)
-        assert r1["uploaded"] is True
-        assert render_calls[0] == 1
-        assert orch.confirmed_hardware_state["mode_id"] == "clock.minimal"
-
-        # 2. Deduplicated sync MUST NOT re-render GIF
-        r2 = await orch.sync_to_hardware(d_clock, _slow_upload)
-        assert r2["uploaded"] is False and r2["skipped"] == "deduplicated"
-        assert render_calls[0] == 1
-
-        # 3. Failed upload updates desired & rendered state, but MUST NOT overwrite confirmed_hardware_state!
-        now_t[0] += 2.0
-        d_dev = {"mode_id": "dev.passed", "params": {"passed": 2}, "reason": "transient_event"}
-        r_fail = await orch.sync_to_hardware(d_dev, _failing_upload)
-        assert r_fail["uploaded"] is False
-        assert orch.desired_state["mode_id"] == "dev.passed"
-        assert orch.rendered_state["mode_id"] == "dev.passed"
-        assert orch.confirmed_hardware_state["mode_id"] == "clock.minimal"
-
-        # 4. Concurrent sync_to_hardware calls are strictly serialized (max_in_flight == 1)
-        now_t[0] += 2.0
-        await asyncio.gather(
-            orch.sync_to_hardware(d_dev, _slow_upload, force=True),
-            orch.sync_to_hardware({"mode_id": "dev.waiting", "params": {}, "reason": "dev"}, _slow_upload, force=True),
-        )
-        assert max_in_flight[0] == 1
-
-    asyncio.run(_run())

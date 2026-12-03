@@ -99,6 +99,9 @@
     const hw = pixelState.hardware || {};
     const cat = (pixelState.catalog || []).filter((m) => m.category === selectedCategory);
     const activeSpec = (pixelState.catalog || []).find((m) => m.mode_id === selectedMode);
+    const hwModes = pixelState.orchestrator?.hardware_modes || [];
+    const onPanel = hwModes.includes(selectedMode);
+    const ticks = (pixelState.orchestrator?.rtc_modes || []).includes(selectedMode);
     const pxSize = 64 * zoomScale;
 
     modalEl.innerHTML = `
@@ -126,10 +129,11 @@
             <div style="font-size:12px;text-align:center;">
               <strong>${esc(activeSpec?.label || selectedMode)}</strong>
               <div style="font-size:11px;opacity:.7;">${esc(activeSpec?.description || "")}</div>
+              <div style="font-size:11px;opacity:.7;">${ticks ? "Keeps time on the panel's own clock" : (onPanel ? "" : "Preview only on the panel")}</div>
             </div>
             <div class="inline" style="gap:6px;flex-wrap:wrap;justify-content:center;">
               <button id="p7ToggleGrid" type="button" class="btn sm ghost">${showGrid ? "Grid: ON" : "Grid: OFF"}</button>
-              <button id="p7Push" type="button" class="btn sm primary" ${hw.connected ? "" : "disabled"}>Push to 64×64 LED</button>
+              <button id="p7Push" type="button" class="btn sm primary" ${hw.connected && onPanel ? "" : "disabled"} title="${onPanel ? "" : "Preview only: this mode would freeze its time on the panel"}">Push to 64×64 LED</button>
             </div>
             <div style="width:100%;font-size:11px;">
               <label>Brightness Preview: <strong>${previewBrightness}%</strong></label>
@@ -167,7 +171,7 @@
                 <button type="button" class="btn sm ghost p7-sim" data-mid="mode.recording">Recording</button>
               </div>
               <div class="inline" style="gap:6px;flex-wrap:wrap;">
-                <button id="p7SetBase" type="button" class="btn sm ghost">Set as Base Clock</button>
+                <button id="p7SetBase" type="button" class="btn sm ghost" ${onPanel && selectedMode.startsWith("clock.") ? "" : "disabled"}>Set as Base Clock</button>
                 <button id="p7Restore" type="button" class="btn sm ghost">Restore Defaults</button>
                 <button id="p7Export" type="button" class="btn sm ghost">Export Config JSON</button>
               </div>
@@ -227,7 +231,7 @@
       renderModal();
       try {
         const r = await api("/api/desk/admin/pixel/push", { method: "POST", body: JSON.stringify({ mode_id: selectedMode, force: true }) });
-        statusMsg = r.uploaded ? `Uploaded ${r.bytes} B in ${r.upload_ms}ms` : `Skipped/Error: ${r.skipped || r.error}`;
+        statusMsg = r.uploaded ? `On the panel${r.rtc ? " · ticking on its own clock" : ""}` : (r.skipped ? "Already on the panel" : `Error: ${r.error}`);
       } catch (err) {
         statusMsg = `Upload failed: ${err.message}`;
       }

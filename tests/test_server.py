@@ -701,11 +701,11 @@ def test_desk_mac_meeting_turns_the_day_into_an_agenda(monkeypatch):
 
 
 def test_led_shows_the_desk_scene_it_missed_while_disconnected(monkeypatch):
-    monkeypatch.setattr(S, "_desk_led_missed", {})
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
 
     async def body(c):
         await S.desk_led_scene("meeting", "coding")  # a rule switched scenes while the LED was away
-        assert S._desk_led_missed == {"prev": "coding", "scene": "meeting"}
+        assert S._desk_led_pending.take() == {"prev": "coding", "scene": "meeting"}
         await _connect(c)
         for _ in range(50):
             if S.state.now_playing.get("preview_url"):
@@ -713,12 +713,12 @@ def test_led_shows_the_desk_scene_it_missed_while_disconnected(monkeypatch):
             await asyncio.sleep(0.05)
         gif = S.DESK_MODE_GIFS["on_air"]
         assert S.state.now_playing.get("preview_url", "").endswith(gif)
-        assert S._desk_led_missed == {}
+        assert not S._desk_led_pending.active
     run(body)
 
 
 def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
-    monkeypatch.setattr(S, "_desk_led_missed", {})
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
 
     async def body(c):
         await S.desk_led_scene("meeting", "coding")
@@ -726,11 +726,92 @@ def test_led_reconnect_without_a_missed_scene_changes_nothing(monkeypatch):
         await _connect(c)
         await asyncio.sleep(0.3)
         assert not S.state.now_playing.get("preview_url")  # the panel keeps what it showed
-        assert S._desk_led_missed == {}
+        assert not S._desk_led_pending.active
         await asyncio.sleep(0)
         await _connect(c)  # nothing missed at all
         await asyncio.sleep(0.3)
         assert not S.state.now_playing.get("preview_url")
+    run(body)
+
+
+def test_failed_desk_scene_upload_is_retried(monkeypatch):
+    """B2: a scene upload that fails while connected stays pending and is retried, not dropped."""
+    now = [100.0]
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending(clock=lambda: now[0]))
+
+    async def body(c):
+        panel = await _connect(c)
+        orig = panel.send_frames
+        fail = [True]
+
+        async def flaky(frames, **kw):
+            if fail[0]:
+                raise TimeoutError("BLE write timed out")
+            return await orig(frames, **kw)
+        panel.send_frames = flaky  # type: ignore[method-assign]
+        with pytest.raises(RuntimeError):
+            await S.desk_led_scene("meeting", "coding")
+        assert S._desk_led_pending.active and not S._desk_led_pending.due()  # backing off
+        fail[0] = False
+        now[0] += 16
+        assert S._desk_led_pending.due()
+        await S._desk_led_retry()
+        assert S.state.now_playing.get("preview_url", "").endswith(S.DESK_MODE_GIFS["on_air"])
+        assert not S._desk_led_pending.active and panel.violations == []
+    run(body)
+
+
+def test_scene_policy_one_outcome_per_scene():
+    """B3: every scene has exactly one LED outcome, written in app/led_policy.py."""
+    P = S.led_policy
+    t = lambda scene, mode=None, custom=None, base=None: P.scene_target(scene, mode, custom or {}, pixel_base_clock=base)  # noqa: E731
+    assert t("night").screen_off and t("night", base="clock.minimal").screen_off
+    assert t("meeting", "on_air").content == "11_mode_on_air_meeting.gif"
+    assert t("meeting", "on_air", base="clock.minimal").pixel_mode == "mode.meeting"
+    assert t("coding", "coding", base="clock.retro").pixel_mode == "clock.retro"
+    assert t("focus", "focus", base="clock.minimal").content == "09_mode_deep_focus.gif"  # countdown would freeze
+    assert t("away", None, base="clock.minimal").pixel_mode == "mode.away_night"
+    assert t("coding", "coding", {"coding": "my.gif"}, base="clock.minimal").content == "my.gif"  # custom GIF wins
+    assert t(None).content is None and t(None).pixel_mode is None
+    from app.pixel_display.renderer import hardware_supported
+    assert all(hardware_supported(m) for m in P.SCENE_PIXEL_MODES.values() if m != P.BASE_CLOCK)
+
+
+def test_auto_clocks_yield_to_desk_scene_and_manual_pin():
+    g = S.led_policy.auto_clock_may_show
+    assert g("weather", active_pin="", desk_owns_panel=False, manual_pin=False)  # nothing above: may show
+    assert not g("weather", active_pin="pinOnAir", desk_owns_panel=True, manual_pin=False)
+    assert not g("calendar", active_pin="pinCoding", desk_owns_panel=False, manual_pin=True)
+    assert g("weather", active_pin="pinWxClock", desk_owns_panel=True, manual_pin=True)  # keep its own clock right
+
+
+def test_pixel_display_drives_the_panel_with_rtc_clocks(monkeypatch):
+    """B2: with the Pixel Display on, the desk scene goes through the orchestrator to the real upload path."""
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+    monkeypatch.setattr(S, "_desk_led_pending", S.led_policy.ScenePending())
+
+    async def body(c):
+        panel = await _connect(c)
+        desk = S._DESK_REF["desk"]
+        orch = desk.pixel_orchestrator
+        assert orch is not None
+        orch.min_push_interval_s = 0.2
+        await S.desk_led_scene("coding", None)
+        assert orch.confirmed_hardware_state["mode_id"] == "clock.minimal" and orch.confirmed_hardware_state["rtc"]
+        assert S.state.now_playing["overlay_clock"] is True and panel.visible == S.state.active_slot
+        n = len(panel.writes)
+        await S.desk_led_scene("coding", "coding")  # same scene again: skipped, no Flash write
+        assert len(panel.writes) == n and orch.telemetry["deduplicated_skips"] == 1
+        await S.desk_led_scene("meeting", "coding")
+        assert orch.confirmed_hardware_state["mode_id"] == "mode.meeting"
+
+        r = await c.post("/api/desk/admin/pixel/push", json={"mode_id": "clock.analog"})
+        assert r.status == 409 and "digital clock" in (await r.json())["error"]
+        r = await c.post("/api/desk/admin/pixel/push", json={"mode_id": "clock.retro"})
+        body_ = await r.json()
+        assert r.status == 200 and body_["rtc"] and body_["uploaded"]
+        assert desk.led_override and desk.led_override["content"] == "clock.retro"
+        assert all(not w["ram"] for w in panel.writes if w["prog"] in LIVE) and panel.violations == []
     run(body)
 
 

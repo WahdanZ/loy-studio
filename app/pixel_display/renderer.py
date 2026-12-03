@@ -60,6 +60,38 @@ class PixelModeSpec:
         return asdict(self)
 
 
+# Hardware RTC layouts (CLAUDE.md: prefer programs that tick on the panel). Each entry lists the
+# live text regions the panel draws over the background rendered with `rtc=True`; colours are
+# palette keys. Positions follow the pixel-font layout of the preview; the panel's own font
+# differs slightly, which needs checking on hardware.
+RTC_CLOCK_LAYOUTS: Dict[str, List[Dict[str, Any]]] = {
+    "clock.minimal": [
+        {"template": "{hh}:{mm}", "x": 0, "y": 12, "w": 64, "h": 20, "color": "fg", "font_size": 16},
+        {"template": "{MM}/{DD}", "x": 0, "y": 33, "w": 64, "h": 12, "color": "fg_secondary", "font_size": 12},
+    ],
+    "clock.editorial": [
+        {"template": "{hh}", "x": 13, "y": 8, "w": 44, "h": 17, "color": "fg", "font_size": 16, "align_h": "left"},
+        {"template": "{mm}", "x": 13, "y": 25, "w": 44, "h": 17, "color": "fg_secondary", "font_size": 16, "align_h": "left"},
+        {"template": "{MM}/{DD}", "x": 13, "y": 43, "w": 44, "h": 12, "color": "muted", "font_size": 12, "align_h": "left"},
+    ],
+    "clock.retro": [
+        {"template": "{hh}:{mm}", "x": 6, "y": 17, "w": 52, "h": 20, "color": "green", "font_size": 16},
+        {"template": "{MM}/{DD}", "x": 6, "y": 38, "w": 52, "h": 12, "color": "fg_secondary", "font_size": 12},
+    ],
+    "clock.weather": [
+        {"template": "{hh}:{mm}", "x": 0, "y": 21, "w": 64, "h": 20, "color": "fg", "font_size": 16},
+    ],
+    "clock.night": [
+        {"template": "{hh}:{mm}", "x": 0, "y": 16, "w": 64, "h": 20, "color": "fg", "font_size": 16},
+        {"template": "{MM}/{DD}", "x": 0, "y": 37, "w": 64, "h": 12, "color": "fg_secondary", "font_size": 12},
+    ],
+}
+
+# Modes whose picture is only right at the moment it was drawn (a hand-drawn time or a countdown)
+# and that have no RTC layout: they would freeze on the panel, so they stay preview-only.
+TIME_BAKED_MODES = frozenset({"clock.analog", "clock.binary", "clock.focus", "mode.focus", "mode.break"})
+
+
 PIXEL_MODE_CATALOG: Dict[str, PixelModeSpec] = {
     # 1. Clocks (8)
     "clock.minimal": PixelModeSpec("clock.minimal", "Minimal Digital", "clock", True, 500, True, None, "Clean 7x11 hero time with subtle date and scene accent."),
@@ -176,8 +208,15 @@ def render_mode_frames(
     accent_hex: Optional[str] = None,
     brightness_pct: int = 100,
     size: int = 64,
+    rtc: bool = False,
 ) -> Tuple[List[Image.Image], int]:
-    """Render deterministic native 64x64 RGB frames and recommended frame delay (ms)."""
+    """Render deterministic native 64x64 RGB frames and recommended frame delay (ms).
+
+    `rtc=True` (only for modes in RTC_CLOCK_LAYOUTS) leaves the time and date out: the panel
+    draws them itself from its RTC on top of this background (see `render_mode_program`).
+    """
+    if rtc and mode_id not in RTC_CLOCK_LAYOUTS:
+        raise ValueError(f"{mode_id} has no hardware RTC layout")
     spec = PIXEL_MODE_CATALOG.get(mode_id, PIXEL_MODE_CATALOG["clock.minimal"])
     p = dict(params or {})
     pal_name = "red_night" if (mode_id == "clock.night" or appearance == "red_night") else appearance
@@ -194,9 +233,10 @@ def render_mode_frames(
     if mode_id == "clock.minimal":
         for f in range(4):
             img = _new()
-            t_disp = time_str if f % 2 == 0 else f"{hh:02d} {mm:02d}"
-            draw_text_7x11(img, t_disp, 18, pal["fg"], center=True)
-            draw_text_3x5(img, date_label, 36, pal["fg_secondary"], center=True)
+            if not rtc:
+                t_disp = time_str if f % 2 == 0 else f"{hh:02d} {mm:02d}"
+                draw_text_7x11(img, t_disp, 18, pal["fg"], center=True)
+                draw_text_3x5(img, date_label, 36, pal["fg_secondary"], center=True)
             # Subtle semantic scene accent bar (6 px wide, calm)
             draw_pixel_line(img, 29, 48, 35, 48, accent, width=2)
             frames.append(img)
@@ -206,9 +246,10 @@ def render_mode_frames(
             img = _new()
             # Left vertical semantic editorial rule
             draw_pixel_line(img, 8, 10, 8, 52, accent, width=2)
-            draw_text_7x11(img, f"{hh:02d}", 12, pal["fg"], center=False, x=15)
-            draw_text_7x11(img, f"{mm:02d}", 27, pal["fg_secondary"], center=False, x=15)
-            draw_text_3x5(img, date_label[:6].strip(), 46, pal["muted"], center=False, x=15)
+            if not rtc:
+                draw_text_7x11(img, f"{hh:02d}", 12, pal["fg"], center=False, x=15)
+                draw_text_7x11(img, f"{mm:02d}", 27, pal["fg_secondary"], center=False, x=15)
+                draw_text_3x5(img, date_label[:6].strip(), 46, pal["muted"], center=False, x=15)
             if f % 2 == 0:
                 draw_pixel_circle(img, 54, 15, 2, accent)
             frames.append(img)
@@ -241,9 +282,10 @@ def render_mode_frames(
             d.rectangle([2, 4, 61, 59], outline=pal["track"])
             d.rectangle([4, 6, 59, 57], outline=dim_rgb(accent, 0.55))
             draw_text_3x5(img, "LOY OS", 10, accent, center=True)
-            t_disp = time_str if f % 2 == 0 else f"{hh:02d} {mm:02d}"
-            draw_text_7x11(img, t_disp, 22, pal["green"], center=True)
-            draw_text_3x5(img, date_label, 42, pal["fg_secondary"], center=True)
+            if not rtc:
+                t_disp = time_str if f % 2 == 0 else f"{hh:02d} {mm:02d}"
+                draw_text_7x11(img, t_disp, 22, pal["green"], center=True)
+                draw_text_3x5(img, date_label, 42, pal["fg_secondary"], center=True)
             # Crisp bottom status ticks
             for i in range(6):
                 col = accent if i == (f % 6) else pal["track"]
@@ -274,15 +316,19 @@ def render_mode_frames(
         for f in range(6):
             img = _new()
             _draw_weather_scene(img, w_kind, f, pal, offset_y=-3)
-            draw_text_7x11(img, time_str, 26, pal["fg"], center=True)
-            draw_text_3x5(img, f"{temp_c}°C  {date_label[:6]}", 46, pal["fg_secondary"], center=True)
+            if rtc:
+                draw_text_3x5(img, f"{temp_c}°C", 46, pal["fg_secondary"], center=True)
+            else:
+                draw_text_7x11(img, time_str, 26, pal["fg"], center=True)
+                draw_text_3x5(img, f"{temp_c}°C  {date_label[:6]}", 46, pal["fg_secondary"], center=True)
             frames.append(img)
 
     elif mode_id == "clock.night":
         for f in range(2):
             img = _new()
-            draw_text_7x11(img, time_str if f == 0 else f"{hh:02d} {mm:02d}", 22, pal["fg"], center=True)
-            draw_text_3x5(img, date_label, 40, pal["fg_secondary"], center=True)
+            if not rtc:
+                draw_text_7x11(img, time_str if f == 0 else f"{hh:02d} {mm:02d}", 22, pal["fg"], center=True)
+                draw_text_3x5(img, date_label, 40, pal["fg_secondary"], center=True)
             frames.append(img)
 
     elif mode_id in ("clock.focus", "mode.focus"):
@@ -570,9 +616,10 @@ def render_mode_gif(
     accent_hex: Optional[str] = None,
     brightness_pct: int = 100,
     speed_multiplier: float = 1.0,
+    rtc: bool = False,
 ) -> bytes:
     frames, delay_ms = render_mode_frames(
-        mode_id, params=params, appearance=appearance, accent_hex=accent_hex, brightness_pct=brightness_pct,
+        mode_id, params=params, appearance=appearance, accent_hex=accent_hex, brightness_pct=brightness_pct, rtc=rtc,
     )
     eff_delay = max(60, min(1500, int(round(delay_ms / max(0.25, min(3.0, float(speed_multiplier)))))))
     buf = io.BytesIO()
@@ -608,3 +655,56 @@ def render_mode_png(
     buf = io.BytesIO()
     fr.save(buf, format="PNG")
     return buf.getvalue()
+
+
+@dataclass(frozen=True)
+class PixelProgram:
+    """What a Pixel Studio mode becomes on the panel: a GIF, or an RTC clock (background + live regions)."""
+
+    mode_id: str
+    gif: bytes
+    regions: Optional[List[Dict[str, Any]]] = None  # None: plain GIF program
+
+    @property
+    def is_rtc(self) -> bool:
+        return self.regions is not None
+
+
+class HardwareUnsupported(ValueError):
+    """The mode cannot stay correct on the panel (see TIME_BAKED_MODES)."""
+
+
+def hardware_supported(mode_id: str) -> bool:
+    return mode_id in PIXEL_MODE_CATALOG and mode_id not in TIME_BAKED_MODES
+
+
+def render_mode_program(
+    mode_id: str,
+    *,
+    params: Optional[Dict[str, Any]] = None,
+    appearance: str = "dark",
+    accent_hex: Optional[str] = None,
+    brightness_pct: int = 100,
+    speed_multiplier: float = 1.0,
+) -> PixelProgram:
+    """Render a mode for the panel. Digital clocks become hardware RTC programs that keep time on
+    their own; time-baked modes raise HardwareUnsupported instead of freezing on the panel."""
+    if not hardware_supported(mode_id):
+        raise HardwareUnsupported(f"{PIXEL_MODE_CATALOG[mode_id].label if mode_id in PIXEL_MODE_CATALOG else mode_id} "
+                                  "can't keep time on the panel; pick a digital clock")
+    layout = RTC_CLOCK_LAYOUTS.get(mode_id)
+    gif = render_mode_gif(
+        mode_id, params=params, appearance=appearance, accent_hex=accent_hex,
+        brightness_pct=brightness_pct, speed_multiplier=speed_multiplier, rtc=layout is not None,
+    )
+    if layout is None:
+        return PixelProgram(mode_id, gif)
+    pal = led_palette("red_night" if (mode_id == "clock.night" or appearance == "red_night") else appearance)
+    scale = max(10, min(100, int(brightness_pct))) / 100.0
+    regions = []
+    for reg in layout:
+        r = {k: v for k, v in reg.items() if k != "color"}
+        r["color"] = tuple(int(c * scale) for c in pal[reg["color"]])
+        r["bg_color"] = (0, 0, 0)
+        regions.append(r)
+    return PixelProgram(mode_id, gif, regions)
