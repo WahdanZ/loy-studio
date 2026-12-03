@@ -102,6 +102,10 @@
     const hwModes = pixelState.orchestrator?.hardware_modes || [];
     const onPanel = hwModes.includes(selectedMode);
     const ticks = (pixelState.orchestrator?.rtc_modes || []).includes(selectedMode);
+    const role = activeSpec?.role || (onPanel ? "manual" : "preview");
+    const roleLabel = role === "automatic" ? `Automatic · ${activeSpec?.trigger || "event"}`
+      : role === "preview" ? "Preview only"
+      : `Manual${activeSpec?.trigger ? ` · ${activeSpec.trigger}` : " · push from here"}`;
     const pxSize = 64 * zoomScale;
 
     modalEl.innerHTML = `
@@ -130,6 +134,7 @@
               <strong>${esc(activeSpec?.label || selectedMode)}</strong>
               <div style="font-size:11px;opacity:.7;">${esc(activeSpec?.description || "")}</div>
               <div style="font-size:11px;opacity:.7;">${ticks ? "Keeps time on the panel's own clock" : (onPanel ? "" : "Preview only on the panel")}</div>
+              <div style="font-size:11px;opacity:.85;"><span class="badge">${esc(roleLabel)}</span></div>
             </div>
             <div class="inline" style="gap:6px;flex-wrap:wrap;justify-content:center;">
               <button id="p7ToggleGrid" type="button" class="btn sm ghost">${showGrid ? "Grid: ON" : "Grid: OFF"}</button>
@@ -150,7 +155,7 @@
             <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:190px;overflow-y:auto;">
               ${cat.map((m) => `
                 <button type="button" class="btn sm ${selectedMode === m.mode_id ? "primary" : "ghost"} p7-mode" data-mid="${esc(m.mode_id)}" style="justify-content:flex-start;text-align:left;">
-                  ${esc(m.label)}
+                  ${esc(m.label)}${m.role === "automatic" ? " (auto)" : (m.role === "preview" ? " (preview)" : "")}
                 </button>
               `).join("")}
             </div>

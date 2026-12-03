@@ -134,7 +134,7 @@ def meeting_soon_alerts(signals: Dict[str, Any], settings: Dict[str, Any], now_m
     return [{"id": f"meeting_soon:{src}:{title}", "kind": "meeting_soon", "level": "info",
              "priority": ALERT_PRIORITY["urgent"] if m == 0 else ALERT_PRIORITY["attention"],
              "text": f"{title} in {m} min" if m else f"{title} starts now",
-             "led": ["MEETING", f"IN {m} MIN" if m else "NOW"], "style": "meeting"} for title, m, src in soon[:1]]
+             "led": ["MEETING", f"IN {m} MIN" if m else "NOW"], "style": "meeting", "minutes": int(m)} for title, m, src in soon[:1]]
 
 
 ALERT_PRIORITY: Dict[str, int] = {

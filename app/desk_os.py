@@ -1135,22 +1135,22 @@ class DeskOS:
         if self.led_alert is not None and self.scene != "meeting" and self.rule_now not in ("meeting", "call"):
             if snap.status == "running" and snap.passed == 0 and snap.failed == 0:
                 try:
-                    await self.led_alert({"id": f"dev:{snap.task_id}:run", "title": "TESTS", "detail": "RUNNING", "style": "info"})
+                    await self.led_alert({"id": f"dev:{snap.task_id}:run", "title": "TESTS", "detail": "RUNNING", "style": "info", "pixel": "dev.running", "params": {"passed": snap.passed, "total": 0}})
                 except Exception:
                     log.exception("LED dev running alert failed")
             elif snap.status == "succeeded":
                 try:
-                    await self.led_alert({"id": f"dev:{snap.task_id}:ok", "title": "PASS", "detail": f"{snap.passed} OK", "style": "success"})
+                    await self.led_alert({"id": f"dev:{snap.task_id}:ok", "title": "PASS", "detail": f"{snap.passed} OK", "style": "success", "pixel": "dev.passed", "params": {"passed": snap.passed}})
                 except Exception:
                     log.exception("LED dev pass alert failed")
             elif snap.status in ("failed", "error", "timed_out"):
                 try:
-                    await self.led_alert({"id": f"dev:{snap.task_id}:fail", "title": "FAIL", "detail": f"{snap.failed} ERR", "style": "error"})
+                    await self.led_alert({"id": f"dev:{snap.task_id}:fail", "title": "FAIL", "detail": f"{snap.failed} ERR", "style": "error", "pixel": "dev.failed", "params": {"failed": snap.failed}})
                 except Exception:
                     log.exception("LED dev fail alert failed")
             elif snap.status == "cancelled":
                 try:
-                    await self.led_alert({"id": f"dev:{snap.task_id}:cancel", "title": "STOP", "detail": "CANCELLED", "style": "info"})
+                    await self.led_alert({"id": f"dev:{snap.task_id}:cancel", "title": "STOP", "detail": "CANCELLED", "style": "info", "pixel": "dev.cancelled"})
                 except Exception:
                     log.exception("LED dev cancel alert failed")
 
@@ -1220,7 +1220,7 @@ class DeskOS:
                 )
                 if dec.deliver:
                     try:
-                        await self.led_alert({"id": f"notif:{res['notification']['notification_id']}", "title": "ALERT", "detail": "NEW", "style": "info"})
+                        await self.led_alert({"id": f"notif:{res['notification']['notification_id']}", "title": "ALERT", "detail": "NEW", "style": "info", "pixel": "notif.new"})
                     except Exception:
                         log.exception("LED notification ambient alert failed")
 
