@@ -132,16 +132,14 @@ def test_safe_migration_preserves_user_content_strips_tokens_and_rolls_back(tmp_
     # Migrated workspaces MUST have execution trust reset and binary hashes stripped
     migrated_ws = json.loads((dst / "workspaces.json").read_text())["workspaces"][0]
     assert migrated_ws["trusted"] is False
-    assert migrated_ws["requiresReapproval"] is True
     assert "flutter_bin_sha256" not in migrated_ws and "binary_sha256" not in migrated_ws
 
     migrated_desk = json.loads((dst / "desk_os.json").read_text())
     assert migrated_desk["schemaVersion"] == 2
     assert "password" not in migrated_desk
     assert migrated_desk["customScenes"][0]["id"] == "deep"
-    d1 = migrated_desk["displays"][0]
-    assert "token" not in d1 and "tokenHash" not in d1
-    assert d1["requiresRepairing"] is True
+    assert migrated_desk["displays"] == [] and res["displays_to_pair_again"] == ["Flip5"]
+    assert "RAW_SECRET_TOKEN" not in (dst / "desk_os.json").read_text()
 
     # Rollback restores exact pre-migration target directory
     rb = rollback_data_dir(dst, Path(res["backup_dir"]))
@@ -193,3 +191,58 @@ def test_migration_rejects_symlinks_corrupted_backups_and_preserves_data_on_copy
     with pytest.raises(ValueError, match="empty"):
         rollback_data_dir(dst, empty_bkp)
     assert json.loads((dst / "desk_os.json").read_text())["scene"] == "focus"
+
+
+def test_migration_against_real_workspace_and_desk_schemas(tmp_path, monkeypatch):
+    """Round-trip through the real writers/readers: WorkspaceRegistry.save() -> migrate -> WorkspaceRegistry.load(),
+    and a DeskOS-written desk_os.json -> migrate -> DeskOS.load()."""
+    from app.actions import workspaces as W
+    from app.actions.workspaces import WorkspaceRegistry
+    from app.desk_os import DeskOS
+
+    src, dst = tmp_path / "old", tmp_path / "new"
+    src.mkdir()
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "pubspec.yaml").write_text("name: demo\n", encoding="utf-8")
+    fake_bin = tmp_path / "flutter"
+    fake_bin.write_bytes(b"#!/bin/sh\n")
+    monkeypatch.setattr(W, "validate_flutter_workspace", lambda p, explicit_bin=None: (True, None, str(fake_bin), None))
+
+    reg = WorkspaceRegistry(src / "workspaces.json")
+    rec = reg.register(str(proj), name="Demo", trusted=True)
+    assert rec.trusted and rec.trusted_bin_sha256
+    raw_ws = json.loads((src / "workspaces.json").read_text())["workspaces"][0]
+    assert raw_ws["trusted_bin_sha256"]  # the field name the registry really writes
+
+    desk = DeskOS(src / "desk_os.json", "Mac", lambda *a, **k: None)
+    desk.displays = [{"id": "d1", "name": "Flip5", "kind": "android", "role": "display", "tokenHash": "h" * 64}]
+    desk.save()
+    (src / "local_library.json").write_text(json.dumps([{"id": "art_1", "name": "Wave", "frames": []}]), encoding="utf-8")
+    (src / ".lan_auth.json").write_text("{}", encoding="utf-8")
+    (src / ".github_token").write_text("ghp_x", encoding="utf-8")
+
+    res = migrate_data_dir(src, dst)
+
+    out_ws = json.loads((dst / "workspaces.json").read_text())["workspaces"][0]
+    assert "trusted_bin_sha256" not in out_ws and out_ws["trusted"] is False
+    assert out_ws["workspace_id"] == rec.workspace_id and out_ws["root_path"] == rec.root_path
+    loaded = WorkspaceRegistry(dst / "workspaces.json").get(rec.workspace_id)
+    assert loaded is not None and loaded.trusted is False and loaded.trusted_bin_sha256 is None
+
+    assert res["displays_to_pair_again"] == ["Flip5"]
+    desk2 = DeskOS(dst / "desk_os.json", "Mac", lambda *a, **k: None)
+    assert desk2.displays == []
+    assert "local_library.json" in res["copied_files"]
+    assert json.loads((dst / "local_library.json").read_text())[0]["id"] == "art_1"
+    assert not (dst / ".lan_auth.json").exists() and not (dst / ".github_token").exists()
+
+
+def test_migration_cli(tmp_path, capsys):
+    from app.migration import main
+
+    src, dst = tmp_path / "a", tmp_path / "b"
+    src.mkdir()
+    (src / "smart_config.json").write_text("{}", encoding="utf-8")
+    assert main(["--from", str(src), "--to", str(dst)]) == 0
+    assert json.loads(capsys.readouterr().out)["copied_files"] == ["smart_config.json"]
