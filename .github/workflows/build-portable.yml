@@ -69,6 +69,14 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - name: Stamp VERSION from git tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: python
+        run: |
+          import os, pathlib
+          ver = os.environ["GITHUB_REF_NAME"].lstrip("vV")
+          pathlib.Path("VERSION").write_text(f"{ver}\n", encoding="utf-8")
+          print("Stamped VERSION =", ver)
       - name: Build web bundle & sync Capacitor
         working-directory: mobile
         run: |
@@ -86,15 +94,19 @@ jobs:
           echo "Desk unit tests: $tests run, $failed failed" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Name the APK
         run: |
-          cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-debug.apk LOY-Studio-Android-debug.apk
-          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-debug.apk LOY-Next-Android-debug.apk
+          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-arm64-v8a-debug.apk LOY-Next-Android-arm64-v8a-debug.apk
+          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-universal-debug.apk LOY-Next-Android-universal-debug.apk
+          cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-arm64-v8a-debug.apk LOY-Studio-Android-arm64-v8a-debug.apk
+          cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-universal-debug.apk LOY-Studio-Android-universal-debug.apk
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: LOY-Studio-Android-debug
           path: |
-            LOY-Studio-Android-debug.apk
-            LOY-Next-Android-debug.apk
+            LOY-Next-Android-arm64-v8a-debug.apk
+            LOY-Next-Android-universal-debug.apk
+            LOY-Studio-Android-arm64-v8a-debug.apk
+            LOY-Studio-Android-universal-debug.apk
           if-no-files-found: error
 
   build:
@@ -180,9 +192,20 @@ jobs:
         run: |
           python tools/sign_release.py sums release-assets
           python tools/sign_release.py sign release-assets/SHA256SUMS
+      - name: Detect pre-release tag
+        id: tag_meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          prerelease: ${{ steps.tag_meta.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.tag_meta.outputs.prerelease == 'true' && 'false' || 'true' }}
           generate_release_notes: true
           files: |
             release-assets/*.zip
