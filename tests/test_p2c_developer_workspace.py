@@ -313,6 +313,7 @@ def test_pr2c_full_ten_step_e2e_pass_fail_led_notifications_and_privacy(
                     await desk.set_scene("meeting", manual=True, by="rule")
                     led_count_before_meeting = len(led_alerts)
 
+                    now_fail = desk.clock()
                     await ws_dev.send_json({
                         "type": "command.request",
                         "v": 1,
@@ -320,8 +321,8 @@ def test_pr2c_full_ten_step_e2e_pass_fail_led_notifications_and_privacy(
                         "action_id": "dev.tests.run",
                         "args": {"workspace_id": ws_fail_id},
                         "context_revision": desk.current_context_revision(),
-                        "issued_at": desk.clock(),
-                        "expires_at": desk.clock() + 15,
+                        "issued_at": now_fail,
+                        "expires_at": now_fail + 10,
                     })
                     fail_term = None
                     for _ in range(80):
