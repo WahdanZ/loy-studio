@@ -10,18 +10,23 @@ Single source of truth for:
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Dict, MutableMapping, Optional, Tuple
 
 
 def _load_version() -> str:
-    vfile = Path(__file__).resolve().parent.parent / "VERSION"
-    try:
-        v = vfile.read_text(encoding="utf-8").strip()
-        if v:
-            return v
-    except OSError:
-        pass
+    candidates = [Path(__file__).resolve().parent.parent / "VERSION"]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.insert(0, Path(meipass) / "VERSION")
+    for vfile in candidates:
+        try:
+            v = vfile.read_text(encoding="utf-8").strip()
+            if v:
+                return v
+        except OSError:
+            pass
     return "5.0.0-rc.2"
 
 

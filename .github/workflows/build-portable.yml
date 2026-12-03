@@ -127,11 +127,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: python
         run: |
-          import os, pathlib, re
+          import os, pathlib
           ver = os.environ["GITHUB_REF_NAME"].lstrip("vV")
-          p = pathlib.Path("app/server.py")
-          p.write_text(re.sub(r'APP_VERSION = "[^"]+"', f'APP_VERSION = "{ver}"', p.read_text(encoding="utf-8")), encoding="utf-8")
-          print("Stamped APP_VERSION =", ver)
+          pathlib.Path("VERSION").write_text(f"{ver}\n", encoding="utf-8")
+          print("Stamped VERSION =", ver)
       - name: Build portable app
         run: python build_portable.py
       - name: Smoke-test the frozen app (imports, routes, data dir)
