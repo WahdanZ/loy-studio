@@ -284,8 +284,10 @@ def test_p5_full_15_step_e2e_deck_studio_sync_ack_dev_progress_and_rollback(
                         "expires_at": desk.clock() + 15,
                     })
                     info_got_dev = False
-                    for _ in range(40):
-                        m = await ws_info.receive_json(timeout=4)
+                    deadline = asyncio.get_running_loop().time() + 10.0
+                    while asyncio.get_running_loop().time() < deadline:
+                        rem = max(0.1, deadline - asyncio.get_running_loop().time())
+                        m = await ws_info.receive_json(timeout=min(4.0, rem))
                         if m.get("type") == "dev.task.update" and (m.get("task") or {}).get("status") == "succeeded":
                             info_got_dev = True
                             break
@@ -296,8 +298,10 @@ def test_p5_full_15_step_e2e_deck_studio_sync_ack_dev_progress_and_rollback(
                         rb = await r.json()
                         assert rb["ok"] is True and rb["published_revision"] == pub_rev + 1
                     rb_sync = None
-                    for _ in range(40):
-                        m = await ws_ctrl.receive_json(timeout=3)
+                    deadline_rb = asyncio.get_running_loop().time() + 8.0
+                    while asyncio.get_running_loop().time() < deadline_rb:
+                        rem = max(0.1, deadline_rb - asyncio.get_running_loop().time())
+                        m = await ws_ctrl.receive_json(timeout=min(3.0, rem))
                         if m.get("type") == "deck.layout.sync" and m.get("revision") == pub_rev + 1:
                             rb_sync = m
                             break
