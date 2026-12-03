@@ -251,8 +251,6 @@ class LocalAudioIntelligenceEngine:
             raise ValueError("Explicit user consent is required to start local audio transcription.")
         if self._active is not None and self._active["state"] in ("loading", "recording", "paused"):
             raise ValueError("An audio transcription session is already active.")
-        if not self.whisper_bin or not self.ffmpeg_bin:
-            raise ValueError("Local whisper-cli or ffmpeg is not installed on this Mac.")
         if source not in ("mac_mic", "local_file"):
             if source == "mac_system_audio":
                 raise ValueError(
@@ -262,6 +260,8 @@ class LocalAudioIntelligenceEngine:
             if source == "android_mic":
                 raise ValueError("Start Android microphone sessions directly on the phone for local consent.")
             raise ValueError(f"Unsupported audio source: {source}")
+        if not self.whisper_bin or not self.ffmpeg_bin:
+            raise ValueError("Local whisper-cli or ffmpeg is not installed on this Mac.")
 
         lang = (language or "auto").strip().lower()
         if lang not in _ALLOWED_LANGUAGES:
