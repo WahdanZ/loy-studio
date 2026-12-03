@@ -67,7 +67,15 @@ def test_safe_migration_preserves_user_content_strips_tokens_and_rolls_back(tmp_
     (src / "user_gifs").mkdir()
     (src / "user_gifs" / "custom_wave.gif").write_bytes(b"GIF89a_CUSTOM_ART")
     (src / "deck_studio.json").write_text(json.dumps({"revision": 3, "profiles": {"vscode": {}}}), encoding="utf-8")
-    (src / "workspaces.json").write_text(json.dumps({"workspaces": [{"id": "ws_1", "trusted": True}]}), encoding="utf-8")
+    (src / "workspaces.json").write_text(json.dumps({
+        "workspaces": [{
+            "id": "ws_1",
+            "name": "DemoFlutter",
+            "trusted": True,
+            "flutter_bin_sha256": "deadbeef1234",
+            "binary_sha256": "cafebabe5678",
+        }]
+    }), encoding="utf-8")
     (src / "desk_os.json").write_text(json.dumps({
         "schemaVersion": 1,
         "scene": "coding",
@@ -82,16 +90,27 @@ def test_safe_migration_preserves_user_content_strips_tokens_and_rolls_back(tmp_
     dst.mkdir()
     (dst / "sentinel.txt").write_text("original_target_state", encoding="utf-8")
 
-    # In-place migration MUST be refused
+    # Overlapping directories (same, nested child, parent) MUST be refused
     with pytest.raises(ValueError):
         migrate_data_dir(src, src)
+    with pytest.raises(ValueError):
+        migrate_data_dir(src, src / "nested_child")
+    with pytest.raises(ValueError):
+        migrate_data_dir(src, dst, backup_root=dst / "inside_target")
 
     res = migrate_data_dir(src, dst)
     assert res["ok"] is True
     assert res["backup_dir"] is not None
     assert res["displays_requiring_repairing"] == 1
+    assert res["workspaces_requiring_reapproval"] == 1
     assert (dst / "user_gifs" / "custom_wave.gif").read_bytes() == b"GIF89a_CUSTOM_ART"
     assert json.loads((dst / "deck_studio.json").read_text())["revision"] == 3
+
+    # Migrated workspaces MUST have execution trust reset and binary hashes stripped
+    migrated_ws = json.loads((dst / "workspaces.json").read_text())["workspaces"][0]
+    assert migrated_ws["trusted"] is False
+    assert migrated_ws["requiresReapproval"] is True
+    assert "flutter_bin_sha256" not in migrated_ws and "binary_sha256" not in migrated_ws
 
     migrated_desk = json.loads((dst / "desk_os.json").read_text())
     assert migrated_desk["schemaVersion"] == 2
@@ -106,3 +125,48 @@ def test_safe_migration_preserves_user_content_strips_tokens_and_rolls_back(tmp_
     assert rb["ok"] is True
     assert (dst / "sentinel.txt").read_text() == "original_target_state"
     assert not (dst / "user_gifs").exists()
+
+
+def test_migration_rejects_symlinks_corrupted_backups_and_preserves_data_on_copy_failure(tmp_path, monkeypatch):
+    import shutil as _shutil
+
+    src = tmp_path / "src_sym"
+    dst = tmp_path / "dst_safe"
+    src.mkdir()
+    (src / "desk_os.json").write_text(json.dumps({"scene": "coding"}), encoding="utf-8")
+    dst.mkdir()
+    (dst / "desk_os.json").write_text(json.dumps({"scene": "focus"}), encoding="utf-8")
+
+    # 1. Unsafe symlink inside source MUST be rejected without touching dst
+    secret_outside = tmp_path / "outside_secret.txt"
+    secret_outside.write_text("do-not-copy", encoding="utf-8")
+    (src / "user_gifs").mkdir()
+    (src / "user_gifs" / "evil_link.gif").symlink_to(secret_outside)
+    with pytest.raises(ValueError, match="symlink"):
+        migrate_data_dir(src, dst)
+    assert json.loads((dst / "desk_os.json").read_text())["scene"] == "focus"
+    (src / "user_gifs" / "evil_link.gif").unlink()
+    (src / "user_gifs" / "ok.gif").write_bytes(b"GIF89a")
+
+    # 2. Interrupted / failing copy during staging MUST preserve original dst intact
+    def _boom(*_a, **_kw):
+        raise OSError("disk full during copy")
+
+    monkeypatch.setattr(_shutil, "copy2", _boom)
+    with pytest.raises(OSError, match="disk full"):
+        migrate_data_dir(src, dst)
+    assert json.loads((dst / "desk_os.json").read_text())["scene"] == "focus"
+
+    # 3. Corrupted backup JSON or empty backup MUST be rejected before touching dst
+    bad_bkp = tmp_path / "corrupted_bkp"
+    bad_bkp.mkdir()
+    (bad_bkp / "desk_os.json").write_text("{corrupted json!!!", encoding="utf-8")
+    with pytest.raises(ValueError, match="Corrupted"):
+        rollback_data_dir(dst, bad_bkp)
+    assert json.loads((dst / "desk_os.json").read_text())["scene"] == "focus"
+
+    empty_bkp = tmp_path / "empty_bkp"
+    empty_bkp.mkdir()
+    with pytest.raises(ValueError, match="empty"):
+        rollback_data_dir(dst, empty_bkp)
+    assert json.loads((dst / "desk_os.json").read_text())["scene"] == "focus"
