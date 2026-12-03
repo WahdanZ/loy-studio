@@ -38,7 +38,12 @@ def test_rb07_android_backup_exclusions_cover_stable_and_nextgen_vaults():
 
 
 def test_release_config_defaults_legacy_and_never_auto_enables_experimental():
-    assert RELEASE_VERSION == "5.0.0-rc.1"
+    from app import server as srv
+    from app.release_config import apply_release_profile_to_env
+
+    version_txt = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert RELEASE_VERSION == version_txt
+    assert srv.APP_VERSION == RELEASE_VERSION
 
     # Default 'legacy' profile keeps ALL flags OFF
     legacy = resolve_release_flags("legacy", env={})
@@ -58,6 +63,24 @@ def test_release_config_defaults_legacy_and_never_auto_enables_experimental():
         assert rc_ai[f] == "1"
     for f in EXPERIMENTAL_FLAGS:
         assert rc_ai[f] == "0"
+
+    # Fail-closed security dependency check: disabling SECURITY or TLS disables dependent capabilities
+    unsafe = resolve_release_flags(
+        "nextgen_rc",
+        enable_local_intelligence=True,
+        env={"LOY_NEXTGEN_TLS": "0"},
+    )
+    assert unsafe["LOY_NEXTGEN_ACTIONS"] == "0"
+    assert unsafe["LOY_NEXTGEN_DEV_TASKS"] == "0"
+    assert unsafe["LOY_NEXTGEN_ASSISTANT"] == "0"
+    assert unsafe["LOY_NEXTGEN_AUDIO_INTELLIGENCE"] == "0"
+
+    # Startup helper applies LOY_RELEASE_PROFILE cleanly into env mapping
+    fake_env = {"LOY_RELEASE_PROFILE": "nextgen_rc", "LOY_ENABLE_LOCAL_INTELLIGENCE": "1"}
+    apply_release_profile_to_env(fake_env)
+    assert fake_env["LOY_NEXTGEN_SECURITY"] == "1"
+    assert fake_env["LOY_NEXTGEN_ASSISTANT"] == "1"
+    assert fake_env["LOY_EXPERIMENTAL_NATIVE_TOUCHBAR"] == "0"
 
 
 def test_safe_migration_preserves_user_content_strips_tokens_and_rolls_back(tmp_path):
