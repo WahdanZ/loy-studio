@@ -56,22 +56,93 @@ class AlertAssets(
 }
 
 /**
- * Native twin of render_notification_frames() in app/smart_features.py: the style's animated
- * background plus title/subtitle in the 5x7 font (upper case, 10 characters, centred).
+ * Native twin of render_notification_frames() in app/smart_features.py (Track 01 borderless calm LED grammar):
+ * the style's animated background plus title/subtitle in FONT_5X7 (<=9 chars) or FONT_3X5 (>9 chars, up to 14).
  * Golden-tested against the Mac's frames (AlertRendererTest).
  */
 object AlertRenderer {
-    private val WHITE = intArrayOf(255, 255, 255)
+    // Track 01 Dark palette tokens matching app/pixel_design.py (_PAL["fg"] and _PAL["muted"])
+    private val PRIMARY_TXT = intArrayOf(226, 233, 237) // #E2E9ED
+    private val MUTED_TXT = intArrayOf(96, 113, 126)    // #60717E
+
+    // Exact twin of FONT_3X5 in app/pixel_design.py
+    private val FONT_3X5: Map<String, List<String>> = mapOf(
+        "A" to listOf("010", "101", "111", "101", "101"),
+        "B" to listOf("110", "101", "110", "101", "110"),
+        "C" to listOf("011", "100", "100", "100", "011"),
+        "D" to listOf("110", "101", "101", "101", "110"),
+        "E" to listOf("111", "100", "110", "100", "111"),
+        "F" to listOf("111", "100", "110", "100", "100"),
+        "G" to listOf("011", "100", "101", "101", "011"),
+        "H" to listOf("101", "101", "111", "101", "101"),
+        "I" to listOf("111", "010", "010", "010", "111"),
+        "J" to listOf("001", "001", "001", "101", "010"),
+        "K" to listOf("101", "101", "110", "101", "101"),
+        "L" to listOf("100", "100", "100", "100", "111"),
+        "M" to listOf("101", "111", "111", "101", "101"),
+        "N" to listOf("110", "101", "101", "101", "101"),
+        "O" to listOf("010", "101", "101", "101", "010"),
+        "P" to listOf("110", "101", "110", "100", "100"),
+        "Q" to listOf("010", "101", "101", "110", "011"),
+        "R" to listOf("110", "101", "110", "101", "101"),
+        "S" to listOf("011", "100", "010", "001", "110"),
+        "T" to listOf("111", "010", "010", "010", "010"),
+        "U" to listOf("101", "101", "101", "101", "111"),
+        "V" to listOf("101", "101", "101", "101", "010"),
+        "W" to listOf("101", "101", "111", "111", "101"),
+        "X" to listOf("101", "101", "010", "101", "101"),
+        "Y" to listOf("101", "101", "010", "010", "010"),
+        "Z" to listOf("111", "001", "010", "100", "111"),
+        "0" to listOf("111", "101", "101", "101", "111"),
+        "1" to listOf("010", "110", "010", "010", "111"),
+        "2" to listOf("111", "001", "111", "100", "111"),
+        "3" to listOf("111", "001", "111", "001", "111"),
+        "4" to listOf("101", "101", "111", "001", "001"),
+        "5" to listOf("111", "100", "111", "001", "111"),
+        "6" to listOf("111", "100", "111", "101", "111"),
+        "7" to listOf("111", "001", "001", "010", "010"),
+        "8" to listOf("111", "101", "111", "101", "111"),
+        "9" to listOf("111", "101", "111", "001", "111"),
+        ":" to listOf("000", "010", "000", "010", "000"),
+        "-" to listOf("000", "000", "111", "000", "000"),
+        "." to listOf("000", "000", "000", "000", "010"),
+        "/" to listOf("001", "001", "010", "100", "100"),
+        "+" to listOf("000", "010", "111", "010", "000"),
+        "!" to listOf("010", "010", "010", "000", "010"),
+        "?" to listOf("110", "001", "010", "000", "010"),
+        "°" to listOf("010", "101", "010", "000", "000"),
+        "%" to listOf("101", "001", "010", "100", "101"),
+        "(" to listOf("010", "100", "100", "100", "010"),
+        ")" to listOf("010", "001", "001", "001", "010"),
+        "<" to listOf("001", "010", "100", "010", "001"),
+        ">" to listOf("100", "010", "001", "010", "100"),
+        " " to listOf("000", "000", "000", "000", "000"),
+    )
 
     fun frames(a: AlertAssets, title: String, subtitle: String, style: String): List<ByteArray> {
         val st = a.styles[style] ?: a.styles.getValue("info")
+        val tClean = title.trim().uppercase()
+        val sClean = subtitle.trim().uppercase()
         return st.frames.map { bg ->
             val img = bg.copyOf()
-            if (subtitle.isNotEmpty()) {
-                drawText(a, img, title, 38, WHITE)
-                drawText(a, img, subtitle, 49, st.fg)
+            if (sClean.isNotEmpty()) {
+                val titleColor = if (style != "success") PRIMARY_TXT else MUTED_TXT
+                if (tClean.codePointCount(0, tClean.length) <= 9) {
+                    drawText5x7(a, img, tClean, 41, titleColor, maxChars = 9)
+                } else {
+                    drawText3x5(a, img, tClean, 42, PRIMARY_TXT, maxChars = 14)
+                }
+                if (sClean.codePointCount(0, sClean.length) <= 9) {
+                    drawText5x7(a, img, sClean, 52, st.fg, maxChars = 9)
+                } else {
+                    drawText3x5(a, img, sClean, 53, st.fg, maxChars = 14)
+                }
             } else {
-                drawText(a, img, title, 43, WHITE)
+                if (tClean.codePointCount(0, tClean.length) <= 9) {
+                    drawText5x7(a, img, tClean, 46, PRIMARY_TXT, maxChars = 9)
+                } else {
+                    drawText3x5(a, img, tClean, 47, PRIMARY_TXT, maxChars = 14)
+                }
             }
             img
         }
@@ -80,9 +151,9 @@ object AlertRenderer {
     fun gif(a: AlertAssets, title: String, subtitle: String, style: String): ByteArray =
         GifEncoder.encode(frames(a, title, subtitle, style), a.width, a.height, a.frameMs)
 
-    /** draw_bitmap_str(): upper case, first 10 characters, unknown characters drawn as a space. */
-    private fun drawText(a: AlertAssets, img: ByteArray, text: String, y: Int, color: IntArray) {
-        val chars = text.uppercase().codePoints().toArray().take(10).map { String(Character.toChars(it)) }
+    /** draw_text_5x7(): upper case, first maxChars code points, unknown characters drawn as a space. */
+    private fun drawText5x7(a: AlertAssets, img: ByteArray, text: String, y: Int, color: IntArray, maxChars: Int = 9) {
+        val chars = text.uppercase().codePoints().toArray().take(maxChars).map { String(Character.toChars(it)) }
         if (chars.isEmpty()) return
         val totalW = chars.size * 6 - 1
         val sx = maxOf(1, Math.floorDiv(a.width - totalW, 2))
@@ -95,6 +166,31 @@ object AlertRenderer {
                     val tx = gx + rx
                     val ty = y + ry
                     if (bit == '#' && tx in 0 until a.width && ty in 0 until a.height) {
+                        val p = (ty * a.width + tx) * 3
+                        img[p] = color[0].toByte()
+                        img[p + 1] = color[1].toByte()
+                        img[p + 2] = color[2].toByte()
+                    }
+                }
+            }
+        }
+    }
+
+    /** draw_text_3x5(): upper case, first maxChars code points, 4 px advance, centered. */
+    private fun drawText3x5(a: AlertAssets, img: ByteArray, text: String, y: Int, color: IntArray, maxChars: Int = 14) {
+        val chars = text.uppercase().codePoints().toArray().take(maxChars).map { String(Character.toChars(it)) }
+        if (chars.isEmpty()) return
+        val totalW = chars.size * 4 - 1
+        val sx = maxOf(0, Math.floorDiv(a.width - totalW, 2))
+        val blank = FONT_3X5.getValue(" ")
+        chars.forEachIndexed { idx, ch ->
+            val glyph = FONT_3X5[ch] ?: blank
+            val gx = sx + idx * 4
+            glyph.forEachIndexed { ry, row ->
+                row.forEachIndexed { rx, bit ->
+                    val tx = gx + rx
+                    val ty = y + ry
+                    if (bit == '1' && tx in 0 until a.width && ty in 0 until a.height) {
                         val p = (ty * a.width + tx) * 3
                         img[p] = color[0].toByte()
                         img[p + 1] = color[1].toByte()

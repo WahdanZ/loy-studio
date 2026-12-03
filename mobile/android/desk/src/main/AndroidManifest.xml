@@ -33,7 +33,7 @@
             android:label="@string/desk_app_name"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullUser"
             android:stateNotNeeded="true"
             android:theme="@style/Theme.DeskPanel"
             android:windowSoftInputMode="adjustResize">

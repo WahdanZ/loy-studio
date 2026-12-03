@@ -1,0 +1,11 @@
+# PR 6B Plan — Local Meeting Intelligence
+
+- **Branch:** `feat/nextgen-p6-meeting-intelligence` (stacked on `623922c`, uncommitted pending approval)
+- **Feature Flag:** `LOY_NEXTGEN_MEETING_INTELLIGENCE=1` (strictly **OFF** by default; requires `LOY_NEXTGEN_AUDIO_INTELLIGENCE=1`; enabled only in isolated `./scripts/loy-next.sh`)
+- **Scope Boundary:** Explicitly user-triggered local meeting summarization, structured extraction, action-item confirmation/editing/export, clickable timestamp evidence, single-meeting grounded Q&A ("Ask This Meeting"), and opt-in personal-display summary sharing. **Out of scope:** P6C Contextual Assistant, automatic voice commands, autonomous external integrations, or automatic StandBy display of private summaries.
+
+## Architecture & Reuse
+- **Storage (`app/audio_intelligence/store.py`):** Reuses P6A's isolated `audio_sessions.db` with two cascading child tables (`meeting_artifacts`, `action_items`) strictly separate from the original transcript and completely excluded from `EventStore`.
+- **Pipeline (`app/audio_intelligence/meeting.py`):** Uses local loopback Ollama (`http://127.0.0.1:11434`, zero cloud fallback) with bounded concurrency (`asyncio.Semaphore(1)`), clean cancellation, chronological chunking + hierarchical merge/deduplication for 30/60/120-minute transcripts, prompt-injection pre-screening + post-inference quarantine, fabricated-reference stripping, and owner/deadline text grounding.
+- **Desktop Workspace (`app/static/audio_intelligence.js`):** Extends the existing `#wsDevice` (`Settings`) Intelligence workspace (7-section IA preserved, zero new frameworks) with Meeting Workspace inspector, model selector, Generate/Regenerate/Cancel, editable summary, explicit Review & Approve, clickable `[MM:SS #seq]` evidence chips, Action Item confirm/edit/export, and Ask This Meeting Q&A.
+- **Android Integration (`HubClient.kt`, `StandByScreen.kt`, `DeskPanelApp.kt`):** Opt-in `meeting.summary.view` scope + `share_meeting_summaries_to_personal_displays` privacy gate; never displayed automatically in StandBy (shows only a subtle `Summary` top-bar pill on personal displays that opens an on-demand read-only sheet); immediate `meeting.summary.revoked` clearing.

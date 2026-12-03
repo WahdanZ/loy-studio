@@ -20,6 +20,22 @@ android {
     kotlinOptions {
         jvmTarget = '21'
     }
+    flavorDimensions "channel"
+    productFlavors {
+        prod {
+            dimension "channel"
+        }
+        nextgen {
+            dimension "channel"
+            applicationIdSuffix ".next"
+            versionNameSuffix "-next"
+            resValue "string", "app_name", "LOY Next"
+            resValue "string", "title_activity_main", "LOY Next"
+            resValue "string", "desk_app_name", "LOY Next Desk"
+            resValue "string", "package_name", "io.github.wahdanz.loystudio.next"
+            resValue "string", "custom_url_scheme", "io.github.wahdanz.loystudio.next"
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

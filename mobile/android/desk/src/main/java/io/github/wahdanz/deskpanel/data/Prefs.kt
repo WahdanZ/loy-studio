@@ -1,7 +1,10 @@
 package io.github.wahdanz.deskpanel.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
+import io.github.wahdanz.deskpanel.security.SecureVault
+import io.github.wahdanz.deskpanel.security.VaultHealth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -57,10 +60,41 @@ data class DeskSettings(
     val aiShareToNetwork: Boolean = false,
     /** LOY Intelligence: audio input ("builtin_mic" or "bluetooth_mic"). */
     val aiAudioSource: String = "builtin_mic",
+    /** P4: Capability-driven display role ("information", "interactive_control", "hybrid", "shared_room", "ambient"). */
+    val displayRole: String = "hybrid",
+    /** P4: Orientation preference ("auto", "landscape", "portrait"). */
+    val orientationMode: String = "auto",
+    /** P4: Adaptive Touch Bar 2.0 layout ("touch_bar", "stream_deck", "expanded"). */
+    val touchBarLayout: String = "stream_deck",
+    /** P4: StandBy Clock style ("minimal", "editorial", "utility"). */
+    val clockStyle: String = "minimal",
+    /** P4: Feature flag for Premium Multi-Display Experience (OFF by default). */
+    val premiumDisplayUi: Boolean = false,
+    /** Screen brightness override (-1 = follow Android system slider, 10..100 = explicit %). */
+    val screenBrightnessPct: Int = -1,
 )
 
-class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("desk_panel", Context.MODE_PRIVATE)
+class Prefs internal constructor(
+    private val sp: SharedPreferences,
+    private val vault: SecureVault,
+) {
+    constructor(context: Context) : this(
+        context.getSharedPreferences(
+            if (context.packageName.endsWith(".next")) "desk_panel_next" else "desk_panel",
+            Context.MODE_PRIVATE,
+        ),
+        SecureVault.create(context),
+    )
+
+    val vaultHealth: VaultHealth get() = vault.health
+
+    init {
+        // Safe, idempotent migration of sensitive credentials from plaintext SharedPreferences
+        // into Android Keystore-backed SecureVault. Plaintext is removed ONLY after verified encryption.
+        vault.migratePlaintextKey(sp, "hubToken")
+        vault.migratePlaintextKey(sp, "savedHubs")
+        vault.migratePlaintextKey(sp, "meetingAiApiKey")
+    }
 
     private val _settings = MutableStateFlow(readSettings())
     val settings: StateFlow<DeskSettings> = _settings
@@ -83,7 +117,7 @@ class Prefs(context: Context) {
             .putBoolean("hostShowDesk", next.hostShowDesk)
             .putBoolean("meetingPromptOnStart", next.meetingPromptOnStart)
             .putString("meetingAiProvider", next.meetingAiProvider.ifBlank { "offline" })
-            .putString("meetingAiApiKey", next.meetingAiApiKey.trim().take(256))
+            .remove("meetingAiApiKey")
             .putString("meetingSpeechLang", next.meetingSpeechLang.trim().take(20))
             .putBoolean("pixelLook", next.pixelLook)
             .putString("appearance", next.appearance.ifBlank { "dark" })
@@ -96,7 +130,15 @@ class Prefs(context: Context) {
             .putString("aiBackend", next.aiBackend.ifBlank { "cpu" })
             .putBoolean("aiShareToNetwork", next.aiShareToNetwork)
             .putString("aiAudioSource", next.aiAudioSource.ifBlank { "builtin_mic" })
+            .putString("displayRole", next.displayRole.ifBlank { "hybrid" })
+            .putString("orientationMode", next.orientationMode.ifBlank { "auto" })
+            .putString("touchBarLayout", next.touchBarLayout.ifBlank { "stream_deck" })
+            .putString("clockStyle", next.clockStyle.ifBlank { "minimal" })
+            .putBoolean("premiumDisplayUi", next.premiumDisplayUi)
+            .putInt("screenBrightnessPct", next.screenBrightnessPct)
             .apply()
+        val apiKey = next.meetingAiApiKey.trim().take(256)
+        if (apiKey.isEmpty()) vault.removeSecret("meetingAiApiKey") else vault.putSecret("meetingAiApiKey", apiKey)
         _settings.value = readSettings()
     }
 
@@ -118,7 +160,7 @@ class Prefs(context: Context) {
             hostShowDesk = sp.getBoolean("hostShowDesk", d.hostShowDesk),
             meetingPromptOnStart = sp.getBoolean("meetingPromptOnStart", d.meetingPromptOnStart),
             meetingAiProvider = sp.getString("meetingAiProvider", d.meetingAiProvider) ?: d.meetingAiProvider,
-            meetingAiApiKey = sp.getString("meetingAiApiKey", d.meetingAiApiKey) ?: d.meetingAiApiKey,
+            meetingAiApiKey = vault.getSecret("meetingAiApiKey") ?: d.meetingAiApiKey,
             meetingSpeechLang = sp.getString("meetingSpeechLang", d.meetingSpeechLang) ?: d.meetingSpeechLang,
             pixelLook = sp.getBoolean("pixelLook", d.pixelLook),
             appearance = sp.getString("appearance", d.appearance) ?: d.appearance,
@@ -131,45 +173,105 @@ class Prefs(context: Context) {
             aiBackend = sp.getString("aiBackend", d.aiBackend) ?: d.aiBackend,
             aiShareToNetwork = sp.getBoolean("aiShareToNetwork", d.aiShareToNetwork),
             aiAudioSource = sp.getString("aiAudioSource", d.aiAudioSource) ?: d.aiAudioSource,
+            displayRole = sp.getString("displayRole", d.displayRole) ?: d.displayRole,
+            orientationMode = sp.getString("orientationMode", d.orientationMode) ?: d.orientationMode,
+            touchBarLayout = sp.getString("touchBarLayout", d.touchBarLayout) ?: d.touchBarLayout,
+            clockStyle = sp.getString("clockStyle", d.clockStyle) ?: d.clockStyle,
+            premiumDisplayUi = sp.getBoolean("premiumDisplayUi", d.premiumDisplayUi),
+            screenBrightnessPct = sp.getInt("screenBrightnessPct", d.screenBrightnessPct),
         )
     }
 
-    // --- the LOY Studio hub this phone joined (docs/desk-os.md) ---------------------------------
+    // --- the LOY Studio hub this phone joined (docs/desk-os.md & ADR-001) -----------------------
     var hubUrl: String?
         get() = sp.getString("hubUrl", null)
         set(value) = sp.edit().putString("hubUrl", value).apply()
 
     var hubToken: String?
-        get() = sp.getString("hubToken", null)
-        set(value) = sp.edit().putString("hubToken", value).apply()
+        get() = vault.getSecret("hubToken")
+        set(value) {
+            sp.edit().remove("hubToken").apply()
+            if (value == null) vault.removeSecret("hubToken") else vault.putSecret("hubToken", value)
+        }
 
-    data class SavedHub(val url: String, val name: String, val token: String)
+    data class SavedHub(
+        val url: String,
+        val name: String,
+        val token: String,
+        val spkiPin: String? = null,
+        val nextSpkiPin: String? = null,
+        val requireTls: Boolean = false,
+    )
 
-    /** Cached pairings per hub URL so switching between previously paired devices is 1-tap. */
-    fun savedHubs(): List<SavedHub> = parse(sp.getString("savedHubs", "[]")) {
-        SavedHub(it.getString("url"), it.optString("name", ""), it.getString("token"))
+    /** Cached pairings per hub URL (encrypted in Keystore-backed SecureVault). */
+    fun savedHubs(): List<SavedHub> = parse(vault.getSecret("savedHubs") ?: "[]") {
+        SavedHub(
+            url = it.getString("url"),
+            name = it.optString("name", ""),
+            token = it.getString("token"),
+            spkiPin = it.optString("spkiPin", "").ifBlank { null },
+            nextSpkiPin = it.optString("nextSpkiPin", "").ifBlank { null },
+            requireTls = it.optBoolean("requireTls", false),
+        )
     }
 
-    fun savedHubToken(url: String): String? =
-        savedHubs().firstOrNull { it.url.equals(url.trimEnd('/'), ignoreCase = true) }?.token
+    fun savedHub(url: String?): SavedHub? {
+        if (url.isNullOrBlank()) return null
+        val clean = url.trim().trimEnd('/')
+        return savedHubs().firstOrNull { it.url.equals(clean, ignoreCase = true) }
+    }
 
-    fun saveHubToken(url: String, name: String, token: String) {
+    fun savedHubToken(url: String): String? = savedHub(url)?.token
+
+    fun saveHubToken(
+        url: String,
+        name: String,
+        token: String,
+        spkiPin: String? = null,
+        nextSpkiPin: String? = null,
+        requireTls: Boolean = false,
+    ) {
         val cleanUrl = url.trim().trimEnd('/')
         if (cleanUrl.isEmpty() || token.isEmpty()) return
+        val existing = savedHub(cleanUrl)
+        val effectivePin = spkiPin ?: existing?.spkiPin
+        val effectiveNextPin = nextSpkiPin ?: existing?.nextSpkiPin
+        // Never silently downgrade requireTls from true -> false for an existing securely paired hub.
+        val effectiveTls = requireTls || (existing?.requireTls == true)
         val next = savedHubs().filterNot { it.url.equals(cleanUrl, ignoreCase = true) } +
-            SavedHub(cleanUrl, name.trim().take(40), token)
-        sp.edit().putString("savedHubs", JSONArray(next.takeLast(12).map {
-            JSONObject().put("url", it.url).put("name", it.name).put("token", it.token)
-        }).toString()).apply()
+            SavedHub(cleanUrl, name.trim().take(40), token, effectivePin, effectiveNextPin, effectiveTls)
+        writeSavedHubs(next.takeLast(12))
+    }
+
+    fun updateHubNextSpkiPin(url: String?, nextSpki: String?) {
+        val existing = savedHub(url) ?: return
+        if (nextSpki != null && !nextSpki.startsWith("sha256/")) return
+        val updated = existing.copy(nextSpkiPin = nextSpki)
+        val next = savedHubs().filterNot { it.url.equals(existing.url, ignoreCase = true) } + updated
+        writeSavedHubs(next.takeLast(12))
     }
 
     fun removeSavedHub(url: String?) {
         if (url.isNullOrBlank()) return
         val cleanUrl = url.trim().trimEnd('/')
         val next = savedHubs().filterNot { it.url.equals(cleanUrl, ignoreCase = true) }
-        sp.edit().putString("savedHubs", JSONArray(next.map {
-            JSONObject().put("url", it.url).put("name", it.name).put("token", it.token)
-        }).toString()).apply()
+        writeSavedHubs(next)
+    }
+
+    private fun writeSavedHubs(items: List<SavedHub>) {
+        val serialized = JSONArray(items.map {
+            JSONObject()
+                .put("url", it.url)
+                .put("name", it.name)
+                .put("token", it.token)
+                .put("requireTls", it.requireTls)
+                .apply {
+                    if (it.spkiPin != null) put("spkiPin", it.spkiPin)
+                    if (it.nextSpkiPin != null) put("nextSpkiPin", it.nextSpkiPin)
+                }
+        }).toString()
+        sp.edit().remove("savedHubs").apply()
+        vault.putSecret("savedHubs", serialized)
     }
 
     var lastMode: String?
@@ -184,6 +286,24 @@ class Prefs(context: Context) {
     var deck: List<DeckButton>
         get() = MacFeedJson.parseDeck(runCatching { JSONArray(sp.getString("deck", "[]")) }.getOrNull())
         set(value) = sp.edit().putString("deck", MacFeedJson.deckToJson(value).toString()).apply()
+
+    // --- PR 2A/2B Event Engine cursor persistence for reconnect recovery ----------------------
+    var eventsCursor: Long
+        get() = sp.getLong("eventsCursor", 0L)
+        set(value) = sp.edit().putLong("eventsCursor", value).apply()
+
+    var eventsEpoch: String?
+        get() = sp.getString("eventsEpoch", null)
+        set(value) = sp.edit().putString("eventsEpoch", value).apply()
+
+    // --- P5 Synced Deck Studio layout persistence across app restarts -------------------------
+    var syncedDeckLayoutJson: String?
+        get() = sp.getString("syncedDeckLayoutJson", null)
+        set(value) = sp.edit().putString("syncedDeckLayoutJson", value).apply()
+
+    var syncedDeckRevision: Int
+        get() = sp.getInt("syncedDeckRevision", 0)
+        set(value) = sp.edit().putInt("syncedDeckRevision", value).apply()
 
     // --- notes and pomodoro ------------------------------------------------------------------
     var notes: List<NoteItem>

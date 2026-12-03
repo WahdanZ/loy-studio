@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import io.github.wahdanz.deskpanel.hub.NotificationBridge
 
 /**
  * Shows the phone's notifications on the panel (Android only: iOS does not let apps read other
@@ -17,6 +18,32 @@ import android.service.notification.StatusBarNotification
 class LoyNotificationListener : NotificationListenerService() {
     /** key -> last text we showed, so a re-posted notification does not flash twice. */
     private val lastShown = LinkedHashMap<String, Pair<String, Long>>()
+
+    override fun onListenerConnected() {
+        NotificationBridge.listenerConnected = true
+        NotificationBridge.attachCancelHandler { key ->
+            cancelNotification(key)
+            true
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        NotificationBridge.listenerConnected = false
+        NotificationBridge.attachCancelHandler(null)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return
+        val label = appLabel(sbn)
+        NotificationBridge.emitFromAndroidListener(
+            action = "removed",
+            packageName = sbn.packageName,
+            appName = label,
+            sourceKey = sbn.key,
+            groupKey = sbn.groupKey,
+            postedAtMs = sbn.postTime,
+        )
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
@@ -50,6 +77,18 @@ class LoyNotificationListener : NotificationListenerService() {
             else -> "info"
         }
         DisplayHub.onPhoneNotification(sbn.packageName, label, sender, style)
+        NotificationBridge.emitFromAndroidListener(
+            action = "posted",
+            packageName = sbn.packageName,
+            appName = label,
+            sourceKey = sbn.key,
+            groupKey = sbn.groupKey,
+            category = category ?: "notification",
+            priority = if (isCall) "high" else "normal",
+            title = sender,
+            preview = text,
+            postedAtMs = sbn.postTime,
+        )
     }
 
     private fun appLabel(sbn: StatusBarNotification): String {

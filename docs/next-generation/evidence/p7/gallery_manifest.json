@@ -1,0 +1,557 @@
+[
+  {
+    "mode_id": "clock.minimal",
+    "label": "Minimal Digital",
+    "category": "clock",
+    "description": "Clean 7x11 hero time with subtle date and scene accent.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 500,
+    "gif_bytes": 639,
+    "est_ble_transfer_s": 0.34,
+    "png_sha256": "0011f6c0bdadde2d"
+  },
+  {
+    "mode_id": "clock.editorial",
+    "label": "Editorial Stacked",
+    "category": "clock",
+    "description": "Asymmetric stacked hours/minutes with semantic accent rule.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 500,
+    "gif_bytes": 585,
+    "est_ble_transfer_s": 0.31,
+    "png_sha256": "874fa011072296f6"
+  },
+  {
+    "mode_id": "clock.analog",
+    "label": "Precision Analog",
+    "category": "clock",
+    "description": "Native 64x64 circular dial with 12 hour markers and pixel hands.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 500,
+    "gif_bytes": 649,
+    "est_ble_transfer_s": 0.34,
+    "png_sha256": "076af745ba58162d"
+  },
+  {
+    "mode_id": "clock.retro",
+    "label": "Retro Terminal",
+    "category": "clock",
+    "description": "Crisp pixel-framed retro digital clock with day badge.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 450,
+    "gif_bytes": 1077,
+    "est_ble_transfer_s": 0.57,
+    "png_sha256": "0899e2b977705824"
+  },
+  {
+    "mode_id": "clock.binary",
+    "label": "BCD Binary",
+    "category": "clock",
+    "description": "6-column binary-coded decimal LED matrix with digital legend.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 500,
+    "gif_bytes": 772,
+    "est_ble_transfer_s": 0.41,
+    "png_sha256": "fd8e5607f5e75a99"
+  },
+  {
+    "mode_id": "clock.weather",
+    "label": "Clock + Weather",
+    "category": "clock",
+    "description": "Hero time paired with native day/night pixel weather and temperature.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 320,
+    "gif_bytes": 731,
+    "est_ble_transfer_s": 0.38,
+    "png_sha256": "af4958dea5023eb8"
+  },
+  {
+    "mode_id": "clock.night",
+    "label": "Red Night Clock",
+    "category": "clock",
+    "description": "Zero-blue-light red_night palette for dark rooms.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 2,
+    "delay_ms": 800,
+    "gif_bytes": 421,
+    "est_ble_transfer_s": 0.22,
+    "png_sha256": "6e768c1839eb61a4"
+  },
+  {
+    "mode_id": "clock.focus",
+    "label": "Focus Countdown",
+    "category": "clock",
+    "description": "Circular countdown arc with remaining focus MM:SS.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 500,
+    "gif_bytes": 449,
+    "est_ble_transfer_s": 0.24,
+    "png_sha256": "94669cc930e4a387"
+  },
+  {
+    "mode_id": "dev.running",
+    "label": "Tests Running",
+    "category": "developer",
+    "description": "Live test execution with indeterminate shimmer or honest progress.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 140,
+    "gif_bytes": 878,
+    "est_ble_transfer_s": 0.46,
+    "png_sha256": "b005c3aa53b66ecc"
+  },
+  {
+    "mode_id": "dev.progress",
+    "label": "Task Progress",
+    "category": "developer",
+    "description": "Honest N/M developer task progress bar.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 160,
+    "gif_bytes": 878,
+    "est_ble_transfer_s": 0.46,
+    "png_sha256": "b005c3aa53b66ecc"
+  },
+  {
+    "mode_id": "dev.passed",
+    "label": "Tests Passed",
+    "category": "developer",
+    "description": "Calm green confirmation ring + check mark.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 130,
+    "gif_bytes": 1542,
+    "est_ble_transfer_s": 0.81,
+    "png_sha256": "e50692ab1d8fae52"
+  },
+  {
+    "mode_id": "dev.failed",
+    "label": "Tests Failed",
+    "category": "developer",
+    "description": "High-contrast red failure ring + failed count.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 130,
+    "gif_bytes": 1538,
+    "est_ble_transfer_s": 0.81,
+    "png_sha256": "66c639672555e9e3"
+  },
+  {
+    "mode_id": "dev.cancelled",
+    "label": "Task Cancelled",
+    "category": "developer",
+    "description": "Neutral slate cancelled state.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 180,
+    "gif_bytes": 339,
+    "est_ble_transfer_s": 0.18,
+    "png_sha256": "1ac8e0c1b4a8b65f"
+  },
+  {
+    "mode_id": "dev.waiting",
+    "label": "Dev Waiting",
+    "category": "developer",
+    "description": "Calm developer idle/ready pulse.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 240,
+    "gif_bytes": 438,
+    "est_ble_transfer_s": 0.23,
+    "png_sha256": "3ff281c6a733cbb6"
+  },
+  {
+    "mode_id": "dev.attention",
+    "label": "Dev Attention",
+    "category": "developer",
+    "description": "Amber attention signal for developer workspace.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 150,
+    "gif_bytes": 1464,
+    "est_ble_transfer_s": 0.77,
+    "png_sha256": "1474022026f5a924"
+  },
+  {
+    "mode_id": "agent.working",
+    "label": "AI Working",
+    "category": "ai_agent",
+    "description": "Animated 8-ray spark for active Claude Code / agent session.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 140,
+    "gif_bytes": 1245,
+    "est_ble_transfer_s": 0.66,
+    "png_sha256": "9518907ce752daf2"
+  },
+  {
+    "mode_id": "agent.waiting_input",
+    "label": "AI Waiting Input",
+    "category": "ai_agent",
+    "description": "Amber breathing diamond when agent awaits user input.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 170,
+    "gif_bytes": 1615,
+    "est_ble_transfer_s": 0.85,
+    "png_sha256": "79f16e7a939f6873"
+  },
+  {
+    "mode_id": "agent.review_required",
+    "label": "AI Review Required",
+    "category": "ai_agent",
+    "description": "Explicit review indicator (never auto-approves).",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 160,
+    "gif_bytes": 1630,
+    "est_ble_transfer_s": 0.86,
+    "png_sha256": "2ade585754d5e132"
+  },
+  {
+    "mode_id": "agent.completed",
+    "label": "AI Completed",
+    "category": "ai_agent",
+    "description": "Green completion spark.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 140,
+    "gif_bytes": 355,
+    "est_ble_transfer_s": 0.19,
+    "png_sha256": "ebc48cc78e2b3166"
+  },
+  {
+    "mode_id": "agent.failed",
+    "label": "AI Failed",
+    "category": "ai_agent",
+    "description": "Red error spark.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 140,
+    "gif_bytes": 350,
+    "est_ble_transfer_s": 0.18,
+    "png_sha256": "7152eca7e3f94387"
+  },
+  {
+    "mode_id": "notif.new",
+    "label": "New Notification",
+    "category": "notification",
+    "description": "Privacy-safe generic notification ripple (no sender/body).",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 130,
+    "gif_bytes": 1598,
+    "est_ble_transfer_s": 0.84,
+    "png_sha256": "90a45df6209936da"
+  },
+  {
+    "mode_id": "notif.priority",
+    "label": "Priority Attention",
+    "category": "notification",
+    "description": "Privacy-safe high-priority amber double ring.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 120,
+    "gif_bytes": 1793,
+    "est_ble_transfer_s": 0.94,
+    "png_sha256": "67175ad8c06522ed"
+  },
+  {
+    "mode_id": "notif.reminder",
+    "label": "Reminder",
+    "category": "notification",
+    "description": "Warm amber reminder pulse.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 140,
+    "gif_bytes": 1617,
+    "est_ble_transfer_s": 0.85,
+    "png_sha256": "b30cfd4e8b60fbfe"
+  },
+  {
+    "mode_id": "notif.meeting_soon",
+    "label": "Upcoming Meeting",
+    "category": "notification",
+    "description": "Privacy-safe meeting countdown badge (no title).",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 140,
+    "gif_bytes": 1024,
+    "est_ble_transfer_s": 0.54,
+    "png_sha256": "eba157b7adad5397"
+  },
+  {
+    "mode_id": "notif.dev_failure",
+    "label": "Developer Failure",
+    "category": "notification",
+    "description": "Red build/test failure alert.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 120,
+    "gif_bytes": 1538,
+    "est_ble_transfer_s": 0.81,
+    "png_sha256": "66c639672555e9e3"
+  },
+  {
+    "mode_id": "mode.focus",
+    "label": "Focus Session",
+    "category": "focus_meeting",
+    "description": "Blue focus ring + remaining countdown.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 450,
+    "gif_bytes": 449,
+    "est_ble_transfer_s": 0.24,
+    "png_sha256": "94669cc930e4a387"
+  },
+  {
+    "mode_id": "mode.break",
+    "label": "Break Session",
+    "category": "focus_meeting",
+    "description": "Warm amber break cup + countdown.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 400,
+    "gif_bytes": 693,
+    "est_ble_transfer_s": 0.36,
+    "png_sha256": "7ccbc16509d3a459"
+  },
+  {
+    "mode_id": "mode.meeting",
+    "label": "Meeting / On Air",
+    "category": "focus_meeting",
+    "description": "Red pulsing broadcast dot + ON AIR.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 160,
+    "gif_bytes": 1542,
+    "est_ble_transfer_s": 0.81,
+    "png_sha256": "b1fb66e0f5a1614d"
+  },
+  {
+    "mode_id": "mode.recording",
+    "label": "Recording Active",
+    "category": "focus_meeting",
+    "description": "Crisp red REC indicator for active audio capture.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 180,
+    "gif_bytes": 796,
+    "est_ble_transfer_s": 0.42,
+    "png_sha256": "13d6b5deb20de8d4"
+  },
+  {
+    "mode_id": "mode.available",
+    "label": "Available",
+    "category": "focus_meeting",
+    "description": "Calm green availability halo.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 350,
+    "gif_bytes": 748,
+    "est_ble_transfer_s": 0.39,
+    "png_sha256": "a315e33c740b2416"
+  },
+  {
+    "mode_id": "mode.away_night",
+    "label": "Away / Night",
+    "category": "focus_meeting",
+    "description": "Low-luminance crescent moon away/night state.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 4,
+    "delay_ms": 600,
+    "gif_bytes": 218,
+    "est_ble_transfer_s": 0.11,
+    "png_sha256": "11ff4b6eceb9e5b2"
+  },
+  {
+    "mode_id": "media.playing",
+    "label": "Music Ambient",
+    "category": "media_weather",
+    "description": "Music status with decorative ambient bars (not real FFT).",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 140,
+    "gif_bytes": 1538,
+    "est_ble_transfer_s": 0.81,
+    "png_sha256": "54a10fc3320dd531"
+  },
+  {
+    "mode_id": "weather.day",
+    "label": "Weather (Day)",
+    "category": "media_weather",
+    "description": "Native 64x64 daytime pixel weather scene + temperature.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 240,
+    "gif_bytes": 730,
+    "est_ble_transfer_s": 0.38,
+    "png_sha256": "960681681107e49f"
+  },
+  {
+    "mode_id": "weather.night",
+    "label": "Weather (Night)",
+    "category": "media_weather",
+    "description": "Native 64x64 nighttime pixel weather scene + temperature.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 6,
+    "delay_ms": 260,
+    "gif_bytes": 755,
+    "est_ble_transfer_s": 0.4,
+    "png_sha256": "474345c690bc6b42"
+  },
+  {
+    "mode_id": "ambient.aurora",
+    "label": "Calm Aurora",
+    "category": "ambient",
+    "description": "Restrained multi-band pixel aurora.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 180,
+    "gif_bytes": 4611,
+    "est_ble_transfer_s": 2.43,
+    "png_sha256": "d2b43c6f56015d94"
+  },
+  {
+    "mode_id": "ambient.starfield",
+    "label": "Night Starfield",
+    "category": "ambient",
+    "description": "Minimal twinkling night sky.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 220,
+    "gif_bytes": 1386,
+    "est_ble_transfer_s": 0.73,
+    "png_sha256": "fb66163fcdf58eb4"
+  },
+  {
+    "mode_id": "ambient.seasonal",
+    "label": "Seasonal Drift",
+    "category": "ambient",
+    "description": "Gentle drifting seasonal pixel particles.",
+    "size": [
+      64,
+      64
+    ],
+    "frames": 8,
+    "delay_ms": 200,
+    "gif_bytes": 1625,
+    "est_ble_transfer_s": 0.86,
+    "png_sha256": "829e53fc746bdc45"
+  }
+]

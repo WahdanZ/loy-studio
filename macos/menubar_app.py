@@ -12,15 +12,35 @@ Run via: ./macos/loy_ctl.sh menubar
 from __future__ import annotations
 
 import json
+import os
+import sys
 import urllib.request
 import webbrowser
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 try:
     import rumps
 except ImportError:
     raise SystemExit("Install rumps first: uv pip install --python .venv/bin/python rumps")
 
-BASE_URL = "http://127.0.0.1:18420"
+
+def _local_endpoint() -> tuple[str, object | None]:
+    """Return (base_url, verified_ssl_context_or_None) for the local hub."""
+    port = os.environ.get("LOY_PORT", "18420")
+    if os.environ.get("LOY_NEXTGEN_TLS", "").strip().lower() in ("1", "true", "yes", "on"):
+        from app.security_core.tls import build_local_client_ssl_context
+
+        data_dir = Path(os.environ.get("LOY_DATA_DIR", str(_REPO_ROOT / "data")))
+        cert_path = data_dir / "tls" / "hub.crt"
+        return f"https://127.0.0.1:{port}", build_local_client_ssl_context(cert_path)
+    return f"http://127.0.0.1:{port}", None
+
+
+BASE_URL, _SSL_CTX = _local_endpoint()
 
 WORK_MODE_ITEMS = [
     ("Deep Focus", "09_mode_deep_focus.gif"),
@@ -48,18 +68,20 @@ CLOCK_ITEMS = [
 
 
 def _post(path: str, payload: dict) -> dict:
+    base_url, ssl_ctx = _local_endpoint()
     req = urllib.request.Request(
-        f"{BASE_URL}{path}",
+        f"{base_url}{path}",
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=12) as resp:
+    with urllib.request.urlopen(req, timeout=12, context=ssl_ctx) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _get(path: str) -> dict:
-    with urllib.request.urlopen(f"{BASE_URL}{path}", timeout=3) as resp:
+    base_url, ssl_ctx = _local_endpoint()
+    with urllib.request.urlopen(f"{base_url}{path}", timeout=3, context=ssl_ctx) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

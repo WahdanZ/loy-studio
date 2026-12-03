@@ -1,6 +1,7 @@
 package io.github.wahdanz.deskpanel.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,10 @@ import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
 import io.github.wahdanz.deskpanel.hub.HubClient
 import io.github.wahdanz.deskpanel.hub.MacList
+import io.github.wahdanz.deskpanel.standby.ClockStyle
+import io.github.wahdanz.deskpanel.standby.DisplayRole
+import io.github.wahdanz.deskpanel.standby.OrientationMode
+import io.github.wahdanz.deskpanel.standby.TouchBarLayoutMode
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import kotlinx.coroutines.launch
 
@@ -95,33 +100,11 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                 ctl.setMacListOpen(true)
                 onDispose { ctl.setMacListOpen(false) }
             }
-            val link by ctl.hubClient.link.collectAsState()
-            val paired = ctl.prefs.hubToken != null
-            when (val l = link) {
-                is HubClient.Link.Connected -> {
-                    Text("Connected to ${l.hub}. The Mac runs the desk: scenes, the focus timer and what this phone shows.", color = Desk.muted)
-                    MacPicker(ctl, connectedName = l.hub)
-                    DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
-                }
-                is HubClient.Link.Joining -> {
-                    Text("In LOY Studio on the Mac, open Home or Screens and tap Allow. Check the code:", color = Desk.muted)
-                    Text("${l.code.take(3)} ${l.code.drop(3)}", color = Desk.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    if (paired) Hint("This phone stays on its current Mac until the new one allows it.")
-                    DeskButton("Cancel", small = true, onClick = { ctl.hubClient.cancelJoin() })
-                }
-                is HubClient.Link.Connecting -> Text("Connecting…", color = Desk.muted)
-                is HubClient.Link.Offline -> {
-                    if (paired) {
-                        Text("${l.reason}. Trying again by itself.", color = Desk.muted)
-                        MacPicker(ctl, connectedName = null)
-                        DeskButton("Leave the desk", small = true, onClick = { ctl.hubClient.forget() })
-                    } else {
-                        Text("${l.reason}. Try again.", color = Desk.muted)
-                        JoinForm(ctl)
-                    }
-                }
-                HubClient.Link.NotPaired -> JoinForm(ctl)
-            }
+            SecureHubConnectionContent(
+                ctl = ctl,
+                macPicker = { name -> MacPicker(ctl, connectedName = name) },
+                legacyJoinForm = { JoinForm(ctl) },
+            )
         }
 
         Section("Appearance & StandBy") {
@@ -276,7 +259,78 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
             }
         }
 
+        Section("Multi-Display Experience (P4)") {
+            Toggle("Premium StandBy & Touch Bar 2.0", s.premiumDisplayUi) { v ->
+                ctl.prefs.update {
+                    it.copy(
+                        premiumDisplayUi = v,
+                        standbyMode = if (v && it.standbyMode == "charging") "always" else it.standbyMode,
+                    )
+                }
+            }
+            Hint("Opt-in P4 adaptive portrait/landscape StandBy, Timeline, and Stream Deck Touch Bar.")
+            Text("Display Role", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (r in DisplayRole.entries) {
+                    DeskButton(
+                        text = r.label,
+                        active = s.displayRole == r.key,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(displayRole = r.key) } },
+                    )
+                }
+            }
+            Text("Orientation", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (o in OrientationMode.entries) {
+                    DeskButton(
+                        text = o.key.replaceFirstChar { it.uppercase() },
+                        active = s.orientationMode == o.key,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(orientationMode = o.key) } },
+                    )
+                }
+            }
+            Text("Touch Bar Layout", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (lm in TouchBarLayoutMode.entries) {
+                    DeskButton(
+                        text = lm.label,
+                        active = s.touchBarLayout == lm.key,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(touchBarLayout = lm.key) } },
+                    )
+                }
+            }
+            Text("Clock Style", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (cs in ClockStyle.entries) {
+                    DeskButton(
+                        text = cs.label,
+                        active = s.clockStyle == cs.key,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(clockStyle = cs.key) } },
+                    )
+                }
+            }
+        }
+
         Section("Screen") {
+            Text("Screen Brightness", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((pct, lbl) in listOf(-1 to "System", 25 to "25%", 50 to "50%", 75 to "75%", 100 to "100%")) {
+                    DeskButton(
+                        text = lbl,
+                        active = s.screenBrightnessPct == pct,
+                        small = true,
+                        onClick = { ctl.prefs.update { it.copy(screenBrightnessPct = pct) } },
+                    )
+                }
+            }
+            Hint("Choose System to use Android's normal brightness slider, or pick a fixed brightness for desk use.")
             Toggle("Keep the screen on, also when not charging", s.keepAwake == "always") { v ->
                 ctl.prefs.update { it.copy(keepAwake = if (v) "always" else "charging") }
             }
@@ -331,15 +385,22 @@ private fun MacRow(row: MacList.Row, action: String?, onAction: () -> Unit) {
 private fun JoinForm(ctl: DeskController) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
+    var legacyHttpMode by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     Text("Join the desk: the Mac decides the scene and what this phone shows, and every screen stays in sync.", color = Desk.muted)
     val found by ctl.finder.found.collectAsState()
     val rows = MacList.rows(found, pairedUrl = null, pairedName = null)
     if (rows.isNotEmpty()) {
         Text("Macs on this Wi-Fi:", color = Desk.text)
-        for (row in rows) MacRow(row, "Connect") {
+        for (row in rows) MacRow(row, if (legacyHttpMode) "Legacy HTTP" else "Connect (TLS)") {
             msg = null
-            scope.launch { msg = ctl.hubClient.join(row.address, ctl.settings.value.deviceName) }
+            scope.launch {
+                msg = if (legacyHttpMode) {
+                    ctl.hubClient.joinLegacyHttp(row.address, ctl.settings.value.deviceName)
+                } else {
+                    ctl.hubClient.join(row.address, ctl.settings.value.deviceName)
+                }
+            }
         }
         Text("Or type the address:", color = Desk.dim, fontSize = 13.sp)
     } else {
@@ -348,10 +409,24 @@ private fun JoinForm(ctl: DeskController) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(address, { address = it.trim().take(60) }, label = { Text("Mac address") }, placeholder = { Text("192.168.1.10") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.weight(1f))
-        DeskButton("Connect", enabled = address.isNotBlank(), onClick = {
+        DeskButton(if (legacyHttpMode) "Legacy HTTP" else "Connect", enabled = address.isNotBlank(), onClick = {
             msg = null
-            scope.launch { msg = ctl.hubClient.join(address, ctl.settings.value.deviceName) }
+            scope.launch {
+                msg = if (legacyHttpMode) {
+                    ctl.hubClient.joinLegacyHttp(address, ctl.settings.value.deviceName)
+                } else {
+                    ctl.hubClient.join(address, ctl.settings.value.deviceName)
+                }
+            }
         })
+    }
+    Toggle("Legacy HTTP compatibility (unencrypted)", legacyHttpMode) { legacyHttpMode = it }
+    if (legacyHttpMode) {
+        Text(
+            "Explicit compatibility mode for older non-TLS hubs only. Never downgrades an already securely paired host.",
+            color = Desk.warn,
+            fontSize = 12.sp,
+        )
     }
     Text("LOY Studio on the Mac shows its address under Screens › Add.", color = Desk.dim, fontSize = 13.sp)
     msg?.let { Text(it, color = Desk.now) }

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOY Studio PR 1B · Android Pairing &amp; Security States (Simulated Visual Reference)</title>
+<style>
+  :root { --bg:#0b0d12; --card:#11141a; --text:#eef1f6; --muted:#8b93a7; --ok:#57d7a1; --info:#66b9f1; --warn:#efb066; --err:#fa574f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 -apple-system,BlinkMacSystemFont,Roboto,system-ui,sans-serif; padding:24px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  .sub { color:var(--muted); margin:0 0 20px; font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; }
+  .phone { background:#000; border:1px solid rgba(255,255,255,0.16); border-radius:20px; padding:16px; }
+  .eyebrow { font-size:11px; letter-spacing:1.2px; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid; }
+  .ok { color:var(--ok); border-color:rgba(87,215,161,.45); background:rgba(87,215,161,.14); }
+  .info { color:var(--info); border-color:rgba(102,185,241,.45); background:rgba(102,185,241,.14); }
+  .warn { color:var(--warn); border-color:rgba(239,176,102,.45); background:rgba(239,176,102,.14); }
+  .err { color:var(--err); border-color:rgba(250,87,79,.45); background:rgba(250,87,79,.14); }
+  .alert { border-radius:12px; padding:12px; border:1px solid; }
+  .sas { font-size:32px; font-weight:700; font-family:ui-monospace,Menlo,monospace; letter-spacing:2px; }
+  .btn { display:inline-block; background:#1c212b; border:1px solid rgba(255,255,255,.16); color:var(--text); border-radius:8px; padding:8px 12px; font-size:12px; font-weight:600; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+</style>
+</head>
+<body>
+  <h1>PR 1B · Native Compose Pairing &amp; Security States (Simulated Visual Reference)</h1>
+  <p class="sub">Matches <code>SecurePairingSection.kt</code> Track 01 tokens. Clearly labeled as simulated HTML reference; physical SM-A175F / Flip5 screenshots will be captured during PR 1C E2E validation.</p>
+  <div class="grid">
+    <div class="phone"><div class="eyebrow">1. Connected · TLS Pinned + Scoped</div><div class="card">
+      <div class="row"><strong>Connected to MacBook Pro</strong><span class="pill ok">TLS Pinned</span></div>
+      <div class="row"><span class="pill info">Personal Info</span><span class="pill ok">Scene Control</span><span class="pill ok">Control Deck</span><span class="pill ok">Dev Tasks</span></div>
+      <span class="btn">Leave the desk</span>
+    </div></div>
+
+    <div class="phone"><div class="eyebrow">2. Waiting for Approval · SPKI-Bound SAS</div><div class="card">
+      <div style="color:var(--muted);font-size:13px">Verify this security code matches LOY Studio on your Mac, then tap Allow:</div>
+      <div class="sas">203 635</div>
+      <span class="pill ok">SPKI-bound SAS · sha256/TestHubSpki…</span>
+      <span class="btn">Cancel</span>
+    </div></div>
+
+    <div class="phone"><div class="eyebrow">3. Certificate Fingerprint Mismatch</div><div class="card">
+      <div class="alert err"><strong>Certificate fingerprint mismatch</strong><br><span style="color:var(--text);font-size:12px">The hub's TLS identity did not match the authenticated pairing code. Pairing was aborted to protect against network interception.</span></div>
+      <div class="row"><span class="btn">Secure QR</span><span class="btn">Secure SAS</span></div>
+    </div></div>
+
+    <div class="phone"><div class="eyebrow">4. Host Identity Changed</div><div class="card">
+      <div class="alert err"><strong>Host identity changed (MacBook Pro)</strong><br><span style="color:var(--text);font-size:12px">This hub presented a different TLS certificate than the one pinned when paired. Automatic reconnect is blocked until you re-pair.</span></div>
+      <span class="btn">Forget &amp; re-pair</span>
+    </div></div>
+
+    <div class="phone"><div class="eyebrow">5. Device Access Revoked</div><div class="card">
+      <div class="alert err"><strong>Device access revoked</strong><br><span style="color:var(--text);font-size:12px">This device was removed or its token was rotated on the Mac. Re-pair to reconnect.</span></div>
+      <div class="row"><span class="btn">Secure QR</span><span class="btn">Secure SAS</span></div>
+    </div></div>
+
+    <div class="phone"><div class="eyebrow">6. Pairing Expired / Migration Required</div><div class="card">
+      <div class="alert warn"><strong>Secure re-pairing required</strong><br><span style="color:var(--text);font-size:12px">Secure hub cannot downgrade to plaintext transport. Re-pair securely with QR or SAS.</span></div>
+      <span class="btn">Forget old pairing</span>
+    </div></div>
+  </div>
+</body>
+</html>
