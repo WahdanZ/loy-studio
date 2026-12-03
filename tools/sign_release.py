@@ -48,11 +48,11 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "sums" and len(argv) == 2:
         d = Path(argv[1])
-        zips = sorted(d.glob("*.zip"))
-        if not zips:
-            print(f"No .zip files in {d}", file=sys.stderr)
+        artifacts = sorted(list(d.glob("*.zip")) + list(d.glob("*.apk")))
+        if not artifacts:
+            print(f"No .zip or .apk files in {d}", file=sys.stderr)
             return 1
-        (d / "SHA256SUMS").write_text("".join(f"{_sha256(z)}  {z.name}\n" for z in zips), encoding="utf-8")
+        (d / "SHA256SUMS").write_text("".join(f"{_sha256(a)}  {a.name}\n" for a in artifacts), encoding="utf-8")
         print((d / "SHA256SUMS").read_text(encoding="utf-8"), end="")
         return 0
     if cmd == "sign" and len(argv) == 2:

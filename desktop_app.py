@@ -429,6 +429,10 @@ def _install_macos_menubar(base_url: str, win, on_quit=None, ssl_ctx=None) -> No
 def _self_test() -> int:
     """CI smoke test for the frozen bundle: imports, routes, bundled assets, writable data dir.
     Never touches BLE, the network, or the GUI."""
+    from app.release_config import apply_release_profile_to_env
+
+    os.environ.setdefault("LOY_RELEASE_PROFILE", "nextgen_rc")
+    profile_info = apply_release_profile_to_env()
     from app import server as srv
 
     problems = []
@@ -450,7 +454,14 @@ def _self_test() -> int:
         probe.unlink()
     except OSError as exc:
         problems.append(f"data dir not writable: {exc}")
-    print(json.dumps({"ok": not problems, "version": srv.APP_VERSION, "data_dir": str(srv.DATA_DIR), "problems": problems}))
+    print(json.dumps({
+        "ok": not problems,
+        "version": srv.APP_VERSION,
+        "profile": os.environ.get("LOY_RELEASE_PROFILE"),
+        "local_intelligence": os.environ.get("LOY_NEXTGEN_AUDIO_INTELLIGENCE") == "1",
+        "data_dir": str(srv.DATA_DIR),
+        "problems": problems,
+    }))
     return 0 if not problems else 1
 
 
@@ -470,6 +481,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     from app.release_config import apply_release_profile_to_env
+    os.environ.setdefault("LOY_RELEASE_PROFILE", "nextgen_rc")
     apply_release_profile_to_env()
     ready_evt = threading.Event()
     stop_evt = threading.Event()
