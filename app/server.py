@@ -227,7 +227,9 @@ DEVICE_SCHEDULE_DISABLED_MSG = (
     "On-device schedules are turned off: on this display firmware they show the startup logo and "
     "disturb normal switching. Use the Mac schedule instead (it runs while LOY Studio is open)."
 )
-APP_VERSION = "4.6.0"
+from app.release_config import RELEASE_VERSION, apply_release_profile_to_env
+
+APP_VERSION = RELEASE_VERSION
 GITHUB_REPO = "WahdanZ/loy-studio"
 
 
@@ -6203,6 +6205,7 @@ def main() -> None:
     port = resolve_port(host, args.port, strict=args.strict_port)
     state.bound_port = port
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    apply_release_profile_to_env()
     app = create_app()
     ssl_ctx = app.get(DESK_TLS_CTX_KEY)
     scheme = "https" if ssl_ctx is not None else "http"

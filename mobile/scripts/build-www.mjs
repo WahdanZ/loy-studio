@@ -22,9 +22,15 @@ const WWW = join(MOBILE, 'www');
 const APP_TAG = /<script src="\/static\/app\.js[^"]*"><\/script>/;
 
 async function appVersion() {
+  try {
+    const raw = (await readFile(join(ROOT, 'VERSION'), 'utf8')).trim();
+    if (raw) return raw;
+  } catch {
+    // Fallback to app/server.py if VERSION is absent
+  }
   const src = await readFile(join(ROOT, 'app', 'server.py'), 'utf8');
   const m = src.match(/^APP_VERSION = "([^"]+)"/m);
-  if (!m) throw new Error('APP_VERSION not found in app/server.py');
+  if (!m) throw new Error('APP_VERSION not found in VERSION or app/server.py');
   return m[1];
 }
 

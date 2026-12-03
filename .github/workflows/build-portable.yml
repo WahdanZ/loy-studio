@@ -74,9 +74,9 @@ jobs:
         run: |
           npm ci
           npm run android
-      - name: Intelligence & Desk unit tests & debug APK
+      - name: Intelligence, Desk & App (prod + nextgen) unit tests & debug APKs
         working-directory: mobile/android
-        run: ./gradlew --no-daemon :intelligence:testDebugUnitTest :desk:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon :intelligence:testDebugUnitTest :desk:testDebugUnitTest :app:testProdDebugUnitTest :app:testNextgenDebugUnitTest :app:assembleProdDebug :app:assembleNextgenDebug
       - name: Unit test summary
         if: always() && hashFiles('mobile/android/desk/build/test-results/testDebugUnitTest/*.xml') != ''
         working-directory: mobile/android/desk/build/test-results/testDebugUnitTest
@@ -85,12 +85,16 @@ jobs:
           failed=$(cat *.xml | grep -o '<failure ' | wc -l)
           echo "Desk unit tests: $tests run, $failed failed" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Name the APK
-        run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk LOY-Studio-Android-debug.apk
+        run: |
+          cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-debug.apk LOY-Studio-Android-debug.apk
+          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-debug.apk LOY-Next-Android-debug.apk
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: LOY-Studio-Android-debug
-          path: LOY-Studio-Android-debug.apk
+          path: |
+            LOY-Studio-Android-debug.apk
+            LOY-Next-Android-debug.apk
           if-no-files-found: error
 
   build:
@@ -123,11 +127,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: python
         run: |
-          import os, pathlib, re
+          import os, pathlib
           ver = os.environ["GITHUB_REF_NAME"].lstrip("vV")
-          p = pathlib.Path("app/server.py")
-          p.write_text(re.sub(r'APP_VERSION = "[^"]+"', f'APP_VERSION = "{ver}"', p.read_text(encoding="utf-8")), encoding="utf-8")
-          print("Stamped APP_VERSION =", ver)
+          pathlib.Path("VERSION").write_text(f"{ver}\n", encoding="utf-8")
+          print("Stamped VERSION =", ver)
       - name: Build portable app
         run: python build_portable.py
       - name: Smoke-test the frozen app (imports, routes, data dir)

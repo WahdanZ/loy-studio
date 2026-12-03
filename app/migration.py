@@ -1,23 +1,28 @@
 """
-P8 Safe Migration & Rollback Utility (v4.6.x -> v5.0.0-rc.1).
+P8 Safe Staged Migration & Rollback Utility (v4.6.x -> v5.0).
 
-Preserves user content (layouts, clock preferences, GIFs/artwork, automation settings, trusted
-workspaces, privacy choices) while NEVER copying plaintext auth tokens or insecure legacy pairing
-credentials (forcing clean TLS/SAS re-pairing for paired displays). Always creates a timestamped
-backup before writing and supports deterministic rollback.
+Safety & security invariants:
+- Preserves user content (layouts, clock preferences, GIFs/artwork, automation settings, privacy choices)
+  while NEVER copying plaintext auth tokens or insecure legacy credentials (forces TLS/SAS re-pairing).
+- Resets migrated developer workspace execution trust (`trusted=False`) and removes persisted executable
+  trust hashes (`flutter_bin_sha256`, `binary_sha256`, `bin_sha256`, `bin_hash`), requiring explicit local reapproval.
+- Validates source, destination, and backup paths: rejects overlapping/nested directories and any symlinks.
+- Uses atomic sibling staging + swap so an interrupted copy or failure NEVER deletes the only valid copy of user data.
+- Validates backup integrity before rollback and stages rollback before replacing target data.
 """
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-PRESERVED_FILES = (
+PRESERVED_JSON_FILES = (
     "deck_studio.json",
     "work_schedule.json",
-    "workspaces.json",
     "pixel_config.json",
     "smart_config.json",
 )
@@ -26,8 +31,43 @@ PRESERVED_DIRS = (
     "user_gifs",
 )
 
-# Fields stripped from desk_os.json during migration so legacy plaintext credentials are NEVER copied
 _SENSITIVE_DISPLAY_KEYS = ("token", "tokenHash", "secret", "authToken", "password", "apiKey")
+_WORKSPACE_TRUST_HASH_KEYS = ("flutter_bin_sha256", "binary_sha256", "bin_sha256", "bin_hash", "trusted_at")
+
+
+def _paths_overlap(a: Path, b: Path) -> bool:
+    ra, rb = a.resolve(), b.resolve()
+    return ra == rb or ra.is_relative_to(rb) or rb.is_relative_to(ra)
+
+
+def _assert_no_symlinks(root: Path) -> None:
+    if root.is_symlink():
+        raise ValueError(f"Unsafe symlink rejected: {root}")
+    if root.is_dir():
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dp = Path(dirpath)
+            for name in list(dirnames) + list(filenames):
+                child = dp / name
+                if child.is_symlink():
+                    raise ValueError(f"Unsafe symlink rejected inside directory: {child}")
+
+
+def _copy_dir_no_symlinks(src_dir: Path, dst_dir: Path) -> None:
+    _assert_no_symlinks(src_dir)
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for dirpath, dirnames, filenames in os.walk(src_dir, followlinks=False):
+        rel = Path(dirpath).relative_to(src_dir)
+        out_dir = dst_dir / rel
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for dname in dirnames:
+            sp = Path(dirpath) / dname
+            if sp.is_symlink():
+                raise ValueError(f"Unsafe symlink rejected: {sp}")
+        for fname in filenames:
+            sp = Path(dirpath) / fname
+            if sp.is_symlink():
+                raise ValueError(f"Unsafe symlink rejected: {sp}")
+            shutil.copy2(sp, out_dir / fname)
 
 
 def sanitize_desk_os_config(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -37,7 +77,6 @@ def sanitize_desk_os_config(raw: Dict[str, Any]) -> Dict[str, Any]:
     out["migratedFromVersion"] = raw.get("schemaVersion", 1)
     out["migratedAt"] = int(time.time() * 1000)
 
-    # Strip any legacy host password / raw secret fields if present
     for k in ("password", "authPassword", "legacyToken", "secret"):
         out.pop(k, None)
 
@@ -53,79 +92,191 @@ def sanitize_desk_os_config(raw: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def sanitize_workspaces_config(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Reset workspace execution trust and strip persisted binary hashes so explicit local reapproval is required."""
+    out = dict(raw)
+    cleaned: List[Dict[str, Any]] = []
+    for ws in raw.get("workspaces", []):
+        if not isinstance(ws, dict):
+            continue
+        item = {k: v for k, v in ws.items() if k not in _WORKSPACE_TRUST_HASH_KEYS}
+        item["trusted"] = False
+        item["requiresReapproval"] = True
+        cleaned.append(item)
+    out["workspaces"] = cleaned
+    return out
+
+
+def _validate_directory_integrity(path: Path) -> None:
+    """Verify a staged or backup directory is non-empty, symlink-free, and has valid JSON configs."""
+    if not path.exists() or not path.is_dir():
+        raise ValueError(f"Directory is missing or not a directory: {path}")
+    _assert_no_symlinks(path)
+    entries = list(path.iterdir())
+    if not entries:
+        raise ValueError(f"Directory is empty and cannot be trusted for migration/rollback: {path}")
+    for jf in ("desk_os.json", "workspaces.json") + PRESERVED_JSON_FILES:
+        jp = path / jf
+        if jp.exists():
+            try:
+                parsed = json.loads(jp.read_text(encoding="utf-8"))
+                if not isinstance(parsed, dict):
+                    raise ValueError(f"Corrupted JSON object in {jf}")
+            except Exception as exc:
+                raise ValueError(f"Corrupted config file {jf}: {exc}") from exc
+
+
+def _atomic_swap_directory(staging: Path, target: Path) -> None:
+    """Atomically swap `staging` into `target` without ever deleting the only valid copy of `target`."""
+    prev_tmp: Optional[Path] = None
+    try:
+        if target.exists():
+            prev_tmp = target.parent / f".{target.name}.prev-{uuid.uuid4().hex[:8]}"
+            os.replace(target, prev_tmp)
+        os.replace(staging, target)
+    except Exception:
+        # Restore original target if we already moved it aside
+        if prev_tmp is not None and prev_tmp.exists() and not target.exists():
+            os.replace(prev_tmp, target)
+        raise
+    else:
+        if prev_tmp is not None and prev_tmp.exists():
+            shutil.rmtree(prev_tmp, ignore_errors=True)
+
+
 def migrate_data_dir(
     source_dir: Path,
     target_dir: Path,
     *,
-    backup_root: Path | None = None,
+    backup_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """
-    Non-destructively migrate a v4.6 LOY Studio data directory into a new v5.0 target directory.
-    Never modifies source_dir. Creates a timestamped backup if target_dir already exists.
+    Non-destructively, atomically migrate a v4.6 LOY Studio data directory into a separate target directory.
+    Never modifies source_dir. Stages all writes before swapping and keeps a verified backup of any prior target.
     """
-    src = Path(source_dir).resolve()
-    dst = Path(target_dir).resolve()
-    if not src.exists():
+    src_raw = Path(source_dir)
+    dst_raw = Path(target_dir)
+    if src_raw.is_symlink() or dst_raw.is_symlink():
+        raise ValueError("Refusing migration involving symlinked source or target paths.")
+    src = src_raw.resolve()
+    dst = dst_raw.resolve()
+    if not src.exists() or not src.is_dir():
         raise FileNotFoundError(f"Source data directory does not exist: {src}")
-    if src == dst:
-        raise ValueError("Refusing in-place migration: target_dir must be separate from source_dir.")
+    if _paths_overlap(src, dst):
+        raise ValueError("Refusing migration: source_dir and target_dir must not overlap.")
+    _assert_no_symlinks(src)
 
-    backup_path: Path | None = None
-    if dst.exists():
-        b_root = Path(backup_root) if backup_root else dst.parent / f"{dst.name}.backup-{int(time.time())}"
-        shutil.copytree(dst, b_root)
-        backup_path = b_root
-    else:
-        dst.mkdir(parents=True, exist_ok=True)
+    bkp_target: Optional[Path] = None
+    if backup_root is not None:
+        bkp_raw = Path(backup_root)
+        if bkp_raw.is_symlink():
+            raise ValueError("Refusing symlinked backup_root.")
+        bkp_target = bkp_raw.resolve()
+        if _paths_overlap(bkp_target, src) or _paths_overlap(bkp_target, dst):
+            raise ValueError("Refusing migration: backup_root must not overlap source_dir or target_dir.")
+    elif dst.exists():
+        bkp_target = dst.parent / f"{dst.name}.backup-{int(time.time())}-{uuid.uuid4().hex[:6]}"
 
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    staging = dst.parent / f".{dst.name}.staging-{uuid.uuid4().hex[:8]}"
     copied_files: List[str] = []
     copied_dirs: List[str] = []
     displays_requiring_repairing = 0
+    workspaces_reset = 0
+    backup_created: Optional[Path] = None
 
-    # 1. Sanitize and migrate desk_os.json
-    src_desk = src / "desk_os.json"
-    if src_desk.exists():
-        raw = json.loads(src_desk.read_text(encoding="utf-8"))
-        sanitized = sanitize_desk_os_config(raw)
-        displays_requiring_repairing = len(sanitized.get("displays", []))
-        (dst / "desk_os.json").write_text(json.dumps(sanitized, indent=2), encoding="utf-8")
-        copied_files.append("desk_os.json")
+    try:
+        staging.mkdir(parents=True, exist_ok=False)
 
-    # 2. Preserve user config JSONs
-    for fname in PRESERVED_FILES:
-        sp = src / fname
-        if sp.exists():
-            shutil.copy2(sp, dst / fname)
-            copied_files.append(fname)
+        # 1. Sanitize desk_os.json
+        src_desk = src / "desk_os.json"
+        if src_desk.exists():
+            raw = json.loads(src_desk.read_text(encoding="utf-8"))
+            sanitized = sanitize_desk_os_config(raw)
+            displays_requiring_repairing = len(sanitized.get("displays", []))
+            (staging / "desk_os.json").write_text(json.dumps(sanitized, indent=2), encoding="utf-8")
+            copied_files.append("desk_os.json")
 
-    # 3. Preserve user GIFs & artwork directories
-    for dname in PRESERVED_DIRS:
-        sd = src / dname
-        if sd.is_dir():
-            dd = dst / dname
-            if dd.exists():
-                shutil.rmtree(dd)
-            shutil.copytree(sd, dd)
-            copied_dirs.append(dname)
+        # 2. Sanitize workspaces.json (reset execution trust & strip persisted executable hashes)
+        src_ws = src / "workspaces.json"
+        if src_ws.exists():
+            raw_ws = json.loads(src_ws.read_text(encoding="utf-8"))
+            sanitized_ws = sanitize_workspaces_config(raw_ws)
+            workspaces_reset = len(sanitized_ws.get("workspaces", []))
+            (staging / "workspaces.json").write_text(json.dumps(sanitized_ws, indent=2), encoding="utf-8")
+            copied_files.append("workspaces.json")
+
+        # 3. Preserve non-secret user JSON configs
+        for fname in PRESERVED_JSON_FILES:
+            sp = src / fname
+            if sp.exists():
+                if sp.is_symlink():
+                    raise ValueError(f"Unsafe symlink rejected: {sp}")
+                shutil.copy2(sp, staging / fname)
+                copied_files.append(fname)
+
+        # 4. Preserve user GIFs & artwork safely without following symlinks
+        for dname in PRESERVED_DIRS:
+            sd = src / dname
+            if sd.is_dir():
+                _copy_dir_no_symlinks(sd, staging / dname)
+                copied_dirs.append(dname)
+
+        _validate_directory_integrity(staging)
+
+        # 5. Create verified backup of existing target BEFORE swapping
+        if dst.exists():
+            assert bkp_target is not None
+            bkp_staging = bkp_target.parent / f".{bkp_target.name}.staging-{uuid.uuid4().hex[:8]}"
+            try:
+                _copy_dir_no_symlinks(dst, bkp_staging)
+                os.replace(bkp_staging, bkp_target)
+                backup_created = bkp_target
+            except Exception:
+                shutil.rmtree(bkp_staging, ignore_errors=True)
+                raise
+
+        # 6. Atomic swap staged directory into target
+        _atomic_swap_directory(staging, dst)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
     return {
         "ok": True,
         "source_dir": str(src),
         "target_dir": str(dst),
-        "backup_dir": str(backup_path) if backup_path else None,
+        "backup_dir": str(backup_created) if backup_created else None,
         "copied_files": copied_files,
         "copied_dirs": copied_dirs,
         "displays_requiring_repairing": displays_requiring_repairing,
+        "workspaces_requiring_reapproval": workspaces_reset,
     }
 
 
 def rollback_data_dir(target_dir: Path, backup_dir: Path) -> Dict[str, Any]:
-    """Restore target_dir from a timestamped backup created before migration."""
-    dst = Path(target_dir).resolve()
-    bkp = Path(backup_dir).resolve()
-    if not bkp.exists():
+    """Safely validate and stage-swap a backup directory back into target_dir without deleting valid data on failure."""
+    dst_raw = Path(target_dir)
+    bkp_raw = Path(backup_dir)
+    if dst_raw.is_symlink() or bkp_raw.is_symlink():
+        raise ValueError("Refusing rollback involving symlinked paths.")
+    dst = dst_raw.resolve()
+    bkp = bkp_raw.resolve()
+    if not bkp.exists() or not bkp.is_dir():
         raise FileNotFoundError(f"Backup directory does not exist: {bkp}")
-    if dst.exists():
-        shutil.rmtree(dst)
-    shutil.copytree(bkp, dst)
+    if _paths_overlap(dst, bkp):
+        raise ValueError("Refusing rollback: target_dir and backup_dir must not overlap.")
+
+    # Validate backup integrity BEFORE touching target_dir
+    _validate_directory_integrity(bkp)
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    staging = dst.parent / f".{dst.name}.rollback-{uuid.uuid4().hex[:8]}"
+    try:
+        _copy_dir_no_symlinks(bkp, staging)
+        _validate_directory_integrity(staging)
+        _atomic_swap_directory(staging, dst)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
     return {"ok": True, "restored_to": str(dst), "from_backup": str(bkp)}

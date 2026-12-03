@@ -2,18 +2,24 @@
 P7 Display Orchestrator — coordinates the 64x64 LED panel using existing DeskOS state,
 EventStore, NotificationEngine, Developer Workspace, Claude Code sessions, and P6A recording state.
 
-Does NOT create a second scene or priority engine: reads live DeskOS state and applies a
-deterministic priority stack with anti-flicker debouncing, SHA-256 frame deduplication,
-automatic restoration after transient animations, and real BLE transfer telemetry.
+State machine guarantees:
+- Explicitly separates `desired_state`, `rendered_state`, and `confirmed_hardware_state`.
+- Serializes concurrent uploads with an `asyncio.Lock` so BLE transfers never interleave or race.
+- Computes canonical render keys BEFORE invoking GIF rendering to avoid redundant CPU/encoding work.
+- Failed uploads NEVER update `confirmed_hardware_state` or report false success.
+- Reconnect resets confirmed hardware tracking so the panel is immediately restored to the current desired state.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Coroutine, Dict, List, Optional
+from typing import Any, Callable, Coroutine, Dict, Optional
 
-from app.pixel_display.renderer import PIXEL_MODE_CATALOG, render_mode_gif
+from app.pixel_display import renderer as _renderer
+from app.pixel_display.renderer import PIXEL_MODE_CATALOG
 
 
 @dataclass
@@ -41,7 +47,7 @@ class PixelDisplayConfig:
 
 
 class PixelDisplayOrchestrator:
-    """Deterministic priority resolver & anti-flicker BLE coordinator for the 64x64 LED panel."""
+    """Deterministic priority resolver & serialized anti-flicker BLE coordinator for the 64x64 LED panel."""
 
     def __init__(
         self,
@@ -52,19 +58,33 @@ class PixelDisplayOrchestrator:
         self.config = PixelDisplayConfig()
         self.min_push_interval_s = max(0.2, float(min_push_interval_s))
         self.clock = clock_fn
+        self._upload_lock = asyncio.Lock()
 
         # Active transient attention event (auto-expires & restores previous mode)
         self._transient_mode_id: Optional[str] = None
         self._transient_params: Dict[str, Any] = {}
         self._transient_until: float = 0.0
 
-        # Anti-flicker & BLE upload deduplication + telemetry
+        # Separated state machine layers
+        self.desired_state: Dict[str, Any] = {"mode_id": self.config.base_clock_mode, "params": {}, "reason": "base_clock"}
+        self.rendered_state: Optional[Dict[str, Any]] = None
+        self.confirmed_hardware_state: Optional[Dict[str, Any]] = None
+
+        # Pre-render canonical key cache + confirmed payload digest
+        self._rendered_key: str = ""
+        self._rendered_gif: Optional[bytes] = None
+        self._rendered_digest: str = ""
+        self._confirmed_render_key: str = ""
         self._last_pushed_hash: str = ""
         self._last_push_ts: float = 0.0
+
+        # Back-compat summary fields
         self.active_mode_id: str = self.config.base_clock_mode
         self.active_reason: str = "base_clock"
+
         self.telemetry: Dict[str, Any] = {
             "total_uploads": 0,
+            "gif_renders": 0,
             "deduplicated_skips": 0,
             "debounced_skips": 0,
             "failed_uploads": 0,
@@ -125,52 +145,38 @@ class PixelDisplayOrchestrator:
         focus_phase: str = "idle",
         focus_remaining_sec: int = 0,
         dev_task: Optional[Dict[str, Any]] = None,
-        agent_state: Optional[str] = None,  # working | waiting_input | review_required | completed | failed | None
+        agent_state: Optional[str] = None,
         quiet_hours: bool = False,
     ) -> Dict[str, Any]:
-        """
-        Resolve the single desired 64x64 mode using the deterministic priority stack:
-          1. Active recording indicator (when configured visible)
-          2. Manual Pixel Studio / Library override
-          3. Short transient attention event (suppressed for non-critical items during Meeting/Focus/Quiet Hours)
-          4. Active Developer Workspace task or AI Agent status
-          5. Scene / Focus / Meeting / Night mode
-          6. Base configured clock / ambient mode
-        """
+        """Resolve the single desired 64x64 mode using the deterministic 6-tier priority stack."""
         now = self.clock()
         if self._transient_mode_id and now >= self._transient_until:
             self._transient_mode_id = None
             self._transient_params = {}
 
-        # 1. Recording indicator remains visible when required
         if recording_active and self.config.show_recording_indicator:
-            return {"mode_id": "mode.recording", "params": {}, "reason": "recording_active", "priority": 100}
-
-        # 2. Manual selection takes precedence according to configured rules
-        if self.config.manual_mode_id:
-            return {
+            desired = {"mode_id": "mode.recording", "params": {}, "reason": "recording_active", "priority": 100}
+        elif self.config.manual_mode_id:
+            desired = {
                 "mode_id": self.config.manual_mode_id,
                 "params": dict(self.config.manual_params),
                 "reason": "manual_override",
                 "priority": 90,
             }
-
-        # 3. Short attention animation (Meeting/Focus/Quiet Hours suppress low-priority interruptions)
-        suppress_low_priority = quiet_hours or scene in ("meeting", "night") or focus_phase == "focus"
-        if self._transient_mode_id:
-            critical = self._transient_mode_id in ("dev.failed", "notif.dev_failure", "notif.priority", "notif.meeting_soon", "agent.review_required")
-            if not suppress_low_priority or critical:
-                return {
+        else:
+            suppress_low_priority = quiet_hours or scene in ("meeting", "night") or focus_phase == "focus"
+            if self._transient_mode_id and (
+                not suppress_low_priority
+                or self._transient_mode_id in ("dev.failed", "notif.dev_failure", "notif.priority", "notif.meeting_soon", "agent.review_required")
+            ):
+                desired = {
                     "mode_id": self._transient_mode_id,
                     "params": dict(self._transient_params),
                     "reason": "transient_event",
                     "priority": 80,
                 }
-
-        # 4. Active Developer task or AI Agent status (suppressed only during Meeting/Night)
-        if scene not in ("meeting", "night"):
-            if isinstance(dev_task, dict) and dev_task.get("status") == "running":
-                return {
+            elif scene not in ("meeting", "night") and isinstance(dev_task, dict) and dev_task.get("status") == "running":
+                desired = {
                     "mode_id": "dev.running",
                     "params": {
                         "passed": int(dev_task.get("passed", 0)),
@@ -180,23 +186,34 @@ class PixelDisplayOrchestrator:
                     "reason": "dev_task_running",
                     "priority": 70,
                 }
-            if agent_state in ("working", "waiting_input", "review_required"):
-                return {"mode_id": f"agent.{agent_state}", "params": {}, "reason": f"agent_{agent_state}", "priority": 65}
+            elif scene not in ("meeting", "night") and agent_state in ("working", "waiting_input", "review_required"):
+                desired = {"mode_id": f"agent.{agent_state}", "params": {}, "reason": f"agent_{agent_state}", "priority": 65}
+            elif scene == "meeting":
+                desired = {"mode_id": "mode.meeting", "params": {}, "reason": "scene_meeting", "priority": 60}
+            elif scene == "night" or quiet_hours:
+                desired = {"mode_id": "clock.night", "params": {}, "reason": "scene_night", "priority": 55}
+            elif focus_phase == "focus":
+                desired = {"mode_id": "mode.focus", "params": {"remaining_sec": focus_remaining_sec}, "reason": "focus_active", "priority": 50}
+            elif focus_phase == "break":
+                desired = {"mode_id": "mode.break", "params": {"remaining_sec": focus_remaining_sec}, "reason": "break_active", "priority": 50}
+            elif scene == "away":
+                desired = {"mode_id": "mode.away_night", "params": {"label": "AWAY"}, "reason": "scene_away", "priority": 45}
+            else:
+                desired = {"mode_id": self.config.base_clock_mode, "params": {}, "reason": "base_clock", "priority": 10}
 
-        # 5. Scene / Focus / Meeting / Night presentation
-        if scene == "meeting":
-            return {"mode_id": "mode.meeting", "params": {}, "reason": "scene_meeting", "priority": 60}
-        if scene == "night" or quiet_hours:
-            return {"mode_id": "clock.night", "params": {}, "reason": "scene_night", "priority": 55}
-        if focus_phase == "focus":
-            return {"mode_id": "mode.focus", "params": {"remaining_sec": focus_remaining_sec}, "reason": "focus_active", "priority": 50}
-        if focus_phase == "break":
-            return {"mode_id": "mode.break", "params": {"remaining_sec": focus_remaining_sec}, "reason": "break_active", "priority": 50}
-        if scene == "away":
-            return {"mode_id": "mode.away_night", "params": {"label": "AWAY"}, "reason": "scene_away", "priority": 45}
+        self.desired_state = dict(desired)
+        return desired
 
-        # 6. Ambient base clock / artwork
-        return {"mode_id": self.config.base_clock_mode, "params": {}, "reason": "base_clock", "priority": 10}
+    def _compute_render_key(self, desired: Dict[str, Any], appearance: str) -> str:
+        payload = {
+            "mode_id": desired["mode_id"],
+            "params": desired.get("params") or {},
+            "appearance": appearance,
+            "accent_hex": self.config.accent_hex,
+            "brightness_pct": self.config.brightness_pct,
+            "animation_speed": self.config.animation_speed,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
     async def sync_to_hardware(
         self,
@@ -205,64 +222,110 @@ class PixelDisplayOrchestrator:
         *,
         force: bool = False,
     ) -> Dict[str, Any]:
-        """Render & push GIF to BLE hardware with anti-flicker debouncing & SHA-256 deduplication."""
-        mode_id = desired["mode_id"]
-        params = desired.get("params") or {}
-        gif_bytes = render_mode_gif(
-            mode_id,
-            params=params,
-            appearance="red_night" if desired.get("reason") == "scene_night" else self.config.appearance,
-            accent_hex=self.config.accent_hex,
-            brightness_pct=self.config.brightness_pct,
-            speed_multiplier=self.config.animation_speed,
-        )
-        digest = hashlib.sha256(gif_bytes).hexdigest()
-        now = self.clock()
+        """Serialize uploads, skip redundant GIF renders, and only advance confirmed_hardware_state on real success."""
+        async with self._upload_lock:
+            mode_id = desired["mode_id"]
+            params = desired.get("params") or {}
+            appearance = "red_night" if desired.get("reason") == "scene_night" else self.config.appearance
+            self.desired_state = dict(desired)
+            render_key = self._compute_render_key(desired, appearance)
+            now = self.clock()
 
-        if not force and digest == self._last_pushed_hash:
-            self.telemetry["deduplicated_skips"] += 1
-            return {"uploaded": False, "skipped": "deduplicated", "mode_id": mode_id, "bytes": len(gif_bytes)}
+            # 1. Fast pre-render deduplication: avoid unnecessary GIF rendering if confirmed hardware already matches!
+            if not force and render_key == self._confirmed_render_key and self.confirmed_hardware_state is not None:
+                self.telemetry["deduplicated_skips"] += 1
+                return {
+                    "uploaded": False,
+                    "skipped": "deduplicated",
+                    "mode_id": mode_id,
+                    "bytes": len(self._rendered_gif or b""),
+                }
 
-        if not force and (now - self._last_push_ts) < self.min_push_interval_s:
-            self.telemetry["debounced_skips"] += 1
-            return {"uploaded": False, "skipped": "debounced", "mode_id": mode_id, "bytes": len(gif_bytes)}
+            # 2. Anti-flicker debounce BEFORE rendering when another upload just completed
+            if not force and self._last_push_ts > 0.0 and (now - self._last_push_ts) < self.min_push_interval_s:
+                self.telemetry["debounced_skips"] += 1
+                return {"uploaded": False, "skipped": "debounced", "mode_id": mode_id, "bytes": 0}
 
-        self.active_mode_id = mode_id
-        self.active_reason = str(desired.get("reason") or "")
+            # 3. Render GIF only if render_key changed from cached rendered state
+            if render_key == self._rendered_key and self._rendered_gif is not None:
+                gif_bytes = self._rendered_gif
+                digest = self._rendered_digest
+            else:
+                gif_bytes = _renderer.render_mode_gif(
+                    mode_id,
+                    params=params,
+                    appearance=appearance,
+                    accent_hex=self.config.accent_hex,
+                    brightness_pct=self.config.brightness_pct,
+                    speed_multiplier=self.config.animation_speed,
+                )
+                digest = hashlib.sha256(gif_bytes).hexdigest()
+                self._rendered_key = render_key
+                self._rendered_gif = gif_bytes
+                self._rendered_digest = digest
+                self.telemetry["gif_renders"] += 1
+                self.rendered_state = {
+                    "mode_id": mode_id,
+                    "reason": str(desired.get("reason") or ""),
+                    "bytes": len(gif_bytes),
+                    "sha256": digest[:16],
+                    "rendered_at": now,
+                }
 
-        if upload_fn is None:
-            self.telemetry["hardware_connected"] = False
-            return {"uploaded": False, "skipped": "no_hardware", "mode_id": mode_id, "bytes": len(gif_bytes)}
+            # 4. Payload-level deduplication (handles different params producing identical frames)
+            if not force and digest == self._last_pushed_hash and self.confirmed_hardware_state is not None:
+                self._confirmed_render_key = render_key
+                self.telemetry["deduplicated_skips"] += 1
+                return {"uploaded": False, "skipped": "deduplicated", "mode_id": mode_id, "bytes": len(gif_bytes)}
 
-        t0 = time.perf_counter()
-        try:
-            ok = await upload_fn(gif_bytes, mode_id)
-            dt_ms = max(1, int((time.perf_counter() - t0) * 1000))
-            if ok:
-                self._last_pushed_hash = digest
-                self._last_push_ts = now
-                self.telemetry["total_uploads"] += 1
-                self.telemetry["last_upload_ms"] = dt_ms
-                self.telemetry["last_payload_bytes"] = len(gif_bytes)
-                self.telemetry["last_throughput_bps"] = int(len(gif_bytes) * 1000 / dt_ms)
-                self.telemetry["last_error"] = None
-                self.telemetry["hardware_connected"] = True
-                return {"uploaded": True, "mode_id": mode_id, "bytes": len(gif_bytes), "upload_ms": dt_ms}
-            self.telemetry["failed_uploads"] += 1
-            self.telemetry["last_error"] = "upload_returned_false"
-            return {"uploaded": False, "error": "upload_returned_false", "mode_id": mode_id}
-        except Exception as exc:
-            self.telemetry["failed_uploads"] += 1
-            self.telemetry["last_error"] = str(exc)
-            return {"uploaded": False, "error": str(exc), "mode_id": mode_id}
+            if upload_fn is None:
+                self.telemetry["hardware_connected"] = False
+                return {"uploaded": False, "skipped": "no_hardware", "mode_id": mode_id, "bytes": len(gif_bytes)}
+
+            t0 = time.perf_counter()
+            try:
+                ok = await upload_fn(gif_bytes, mode_id)
+                dt_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                if ok is True:
+                    self._last_pushed_hash = digest
+                    self._confirmed_render_key = render_key
+                    self._last_push_ts = now
+                    self.active_mode_id = mode_id
+                    self.active_reason = str(desired.get("reason") or "")
+                    self.confirmed_hardware_state = {
+                        "mode_id": mode_id,
+                        "reason": self.active_reason,
+                        "bytes": len(gif_bytes),
+                        "sha256": digest[:16],
+                        "confirmed_at": now,
+                    }
+                    self.telemetry["total_uploads"] += 1
+                    self.telemetry["last_upload_ms"] = dt_ms
+                    self.telemetry["last_payload_bytes"] = len(gif_bytes)
+                    self.telemetry["last_throughput_bps"] = int(len(gif_bytes) * 1000 / dt_ms)
+                    self.telemetry["last_error"] = None
+                    self.telemetry["hardware_connected"] = True
+                    return {"uploaded": True, "mode_id": mode_id, "bytes": len(gif_bytes), "upload_ms": dt_ms}
+                self.telemetry["failed_uploads"] += 1
+                self.telemetry["last_error"] = "upload_returned_false"
+                return {"uploaded": False, "error": "upload_returned_false", "mode_id": mode_id}
+            except Exception as exc:
+                self.telemetry["failed_uploads"] += 1
+                self.telemetry["last_error"] = str(exc)
+                return {"uploaded": False, "error": str(exc), "mode_id": mode_id}
 
     def on_hardware_reconnected(self) -> None:
-        """Reset dedup/debounce cache on BLE reconnect so the current desired state is immediately restored."""
+        """Reset confirmed hardware state on BLE reconnect so the current desired state is immediately restored."""
         self._last_pushed_hash = ""
+        self._confirmed_render_key = ""
         self._last_push_ts = 0.0
+        self.confirmed_hardware_state = None
         self.telemetry["hardware_connected"] = True
 
     def on_hardware_disconnected(self) -> None:
+        self.confirmed_hardware_state = None
+        self._confirmed_render_key = ""
+        self._last_pushed_hash = ""
         self.telemetry["hardware_connected"] = False
 
     def snapshot(self) -> Dict[str, Any]:
@@ -270,6 +333,9 @@ class PixelDisplayOrchestrator:
             "config": self.config.to_dict(),
             "active_mode_id": self.active_mode_id,
             "active_reason": self.active_reason,
+            "desired_state": dict(self.desired_state),
+            "rendered_state": dict(self.rendered_state) if self.rendered_state else None,
+            "confirmed_hardware_state": dict(self.confirmed_hardware_state) if self.confirmed_hardware_state else None,
             "transient_active": bool(self._transient_mode_id and self.clock() < self._transient_until),
             "transient_mode_id": self._transient_mode_id if (self._transient_mode_id and self.clock() < self._transient_until) else None,
             "telemetry": dict(self.telemetry),
