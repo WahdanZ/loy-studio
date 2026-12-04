@@ -99,7 +99,7 @@ highest rule that is on:
 
 | Rule | Signal | Scene | On by default |
 |---|---|---|---|
-| Meeting in a calendar | A meeting running in the Mac calendar (EventKit or the ICS link in Auto Routines), or a phone saying "meeting until X" (no title) | Meeting | yes |
+| Meeting in a calendar | A meeting running in the Mac calendar (EventKit or the ICS link in Settings › Sources), or a phone saying "meeting until X" (no title) | Meeting | yes |
 | In a call | Camera on, a Zoom call, or a call app in front (LOY Studio's `detect_mac_context`) | Meeting | yes |
 | Away from the Mac | No mouse or keyboard for 10 min (adjustable) | Away (LED: away GIF) | yes |
 | Night | Night hours, 22:00–07:00 (adjustable) | Night (LED off) | yes |
@@ -110,7 +110,7 @@ highest rule that is on:
   back to the scene from before). A scene picked by hand stays until the next rule starts.
 - The focus timer outranks Away, Night and Coding; a meeting or call stops it.
 - Rules turn on when the first display joins, so a LOY Studio user without displays sees no change.
-  While they run, LOY Studio's older LED-only context switching (Auto Routines) steps aside.
+  While they run, LOY Studio's older LED-only context switching (legacy Mac Context, Settings › Advanced) steps aside; on start, a saved Mac Context setup is moved into these rules (`fold_mac_context` in `app/desk_rules.py`).
 - Code: `app/desk_rules.py` (pure rules), `DeskOS.evaluate` in `app/desk_os.py`, `desk_signals()` in
   `app/server.py`. Tests: `tests/test_desk_rules.py`.
 

@@ -87,6 +87,7 @@ from app.catalog import CATEGORIES, gif_meta
 from app.desk_hub import claude_sessions
 from app import led_policy
 from app.desk_os import SCENES, DeskOS
+from app.desk_rules import fold_mac_context
 from app.led_policy import DESK_MODE_GIFS  # noqa: F401  (scene GIF table, used by tests and tools)
 from app.pixel_display.renderer import PIXEL_MODE_CATALOG
 from app.actions import ActionRegistry, CommandRouter, DeveloperTaskRunner, IdempotencyLedger, WorkspaceRegistry
@@ -3325,6 +3326,23 @@ def desk_signals() -> Dict[str, Any]:
 _DESK_REF: Dict[str, Any] = {}
 
 
+def _fold_mac_context_into_rules(desk: Any) -> bool:
+    """One-time startup move of the legacy Mac Context auto-mode into the desk rules (one rule list).
+    Writes desk_os.json first, so a crash in between leaves Mac Context on and the move simply runs again."""
+    if not SMART_CONFIG_FILE.exists():
+        return False
+    moved = fold_mac_context(_load_smart_config(), desk.rules_settings)
+    if moved is None:
+        return False
+    cfg, rules = moved
+    desk.rules_settings = rules
+    desk._rules_saved = True
+    desk.save()
+    _save_smart_config(cfg)
+    log.info("Moved Mac Context auto-mode into the desk rules")
+    return True
+
+
 def _desk_rules_own_led() -> bool:
     """While Desk OS rules run, they drive the LED; the older LED-only context switching steps aside."""
     desk = _DESK_REF.get("desk")
@@ -3761,6 +3779,10 @@ def create_app() -> web.Application:
     app[DESK_KEY] = desk
     app[WEBVIEW_LOOPBACK_KEY] = {}
     _DESK_REF["desk"] = desk
+    try:
+        _fold_mac_context_into_rules(desk)
+    except Exception:  # never block startup on a settings move
+        log.exception("Mac Context to rules move failed; left as is")
     if desk.pixel_orchestrator is not None:
         desk.pixel_orchestrator.attach_hardware(_pixel_upload)
     app.router.add_get("/", handle_index)
