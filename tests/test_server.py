@@ -1501,3 +1501,22 @@ def test_startup_without_mac_context_leaves_rules_alone():
     app = S.create_app()
     assert app[S.DESK_KEY].rules_settings["enabled"] is False
     assert json.loads(S.SMART_CONFIG_FILE.read_text())["context_enabled"] is False
+
+
+def test_pixel_state_reports_hardware(monkeypatch: pytest.MonkeyPatch):
+    """Regression: GET /api/desk/admin/pixel/state returned 500 (it read a missing state.device_address)."""
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+
+    async def body(c):
+        before = await c.get("/api/desk/admin/pixel/state")
+        assert before.status == 200, await before.text()
+        hw = (await before.json())["hardware"]
+        assert hw["connected"] is False and hw["device_address"] == ""
+        await _connect(c)
+        S.state.address = "mock-address"
+        r = await c.get("/api/desk/admin/pixel/state")
+        assert r.status == 200, await r.text()
+        hw = (await r.json())["hardware"]
+        assert hw["connected"] is True and hw["device_address"] == "mock-address"
+        assert (hw["width"], hw["height"]) == (64, 64)
+    run(body)

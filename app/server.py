@@ -3948,7 +3948,7 @@ async def handle_desk_admin_pixel_state(req: web.Request) -> web.Response:
         "hardware": {
             "connected": ble_connected,
             "device_name": state.device_name or "",
-            "device_address": state.device_address or "",
+            "device_address": state.address or "",
             "width": state.width,
             "height": state.height,
         },
