@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import io.github.wahdanz.deskpanel.security.SecureVault
+import io.github.wahdanz.deskpanel.standby.DisplayRole
+import io.github.wahdanz.deskpanel.standby.RoleMigration
 import io.github.wahdanz.deskpanel.security.VaultHealth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val PREMIUM_DISPLAY_UI_KEY = "premiumDisplayUi"
+private const val ROLES_MIGRATED_KEY = "displayRolesV2"
 
 /** Everything the user can change. Kept on the phone (SharedPreferences). */
 data class DeskSettings(
@@ -48,8 +51,8 @@ data class DeskSettings(
     val standbyMode: String = "charging",
     /** Track 03 StandBy clock face: "digital", "pixel", "analog", "dual". */
     val standbyClockFace: String = "digital",
-    /** Track 03 enabled StandBy pages (comma-separated). Default: clock,today,deck. */
-    val standbyPages: String = "clock,today,deck",
+    /** StandBy pages (comma-separated ids). Blank = the display preset's own pages. */
+    val standbyPages: String = "",
     /** LOY Intelligence: active local ASR model id (e.g. whisper-base). */
     val aiModelId: String = "whisper-base",
     /** LOY Intelligence: adaptive performance profile ("efficiency", "balanced", "quality"). */
@@ -62,8 +65,10 @@ data class DeskSettings(
     val aiShareToNetwork: Boolean = false,
     /** LOY Intelligence: audio input ("builtin_mic" or "bluetooth_mic"). */
     val aiAudioSource: String = "builtin_mic",
-    /** P4: Capability-driven display role ("information", "interactive_control", "hybrid", "shared_room", "ambient"). */
-    val displayRole: String = "hybrid",
+    /** Display preset: "display" (glanceable, e.g. Galaxy A17) or "controller" (compact, e.g. Z Flip5). */
+    val displayRole: String = "display",
+    /** Shared room privacy: hide notification text, meeting titles, captions and the assistant. */
+    val roomSafe: Boolean = false,
     /** P4: Orientation preference ("auto", "landscape", "portrait"). */
     val orientationMode: String = "auto",
     /** P4: Adaptive Touch Bar 2.0 layout ("touch_bar", "stream_deck", "expanded"). */
@@ -93,6 +98,7 @@ class Prefs internal constructor(
     val vaultHealth: VaultHealth get() = vault.health
 
     init {
+        val freshInstall = sp.all.isEmpty()
         // Persist the choice before migration can empty an initialized preference store.
         if (isNextFlavor && !sp.contains(PREMIUM_DISPLAY_UI_KEY)) {
             sp.edit().putBoolean(PREMIUM_DISPLAY_UI_KEY, sp.all.isEmpty()).apply()
@@ -103,6 +109,24 @@ class Prefs internal constructor(
         vault.migratePlaintextKey(sp, "hubToken")
         vault.migratePlaintextKey(sp, "savedHubs")
         vault.migratePlaintextKey(sp, "meetingAiApiKey")
+
+        migrateDisplayRoles(freshInstall)
+    }
+
+    /** Once: the five older display roles become the Display / Controller presets (see [RoleMigration]). */
+    private fun migrateDisplayRoles(freshInstall: Boolean) {
+        if (sp.getBoolean(ROLES_MIGRATED_KEY, false)) return
+        val edit = sp.edit().putBoolean(ROLES_MIGRATED_KEY, true)
+        if (!freshInstall) {
+            val r = RoleMigration.migrate(
+                savedRole = sp.getString("displayRole", null),
+                savedPages = sp.getString("standbyPages", null),
+                premiumUi = sp.getBoolean(PREMIUM_DISPLAY_UI_KEY, false),
+            )
+            edit.putString("displayRole", r.role).putString("standbyPages", r.pages)
+            if (r.roomSafe) edit.putBoolean("roomSafe", true)
+        }
+        edit.apply()
     }
 
     private val _settings = MutableStateFlow(readSettings())
@@ -132,14 +156,15 @@ class Prefs internal constructor(
             .putString("appearance", next.appearance.ifBlank { "dark" })
             .putString("standbyMode", next.standbyMode.ifBlank { "charging" })
             .putString("standbyClockFace", next.standbyClockFace.ifBlank { "digital" })
-            .putString("standbyPages", next.standbyPages.ifBlank { "clock,today,deck" })
+            .putString("standbyPages", next.standbyPages.trim())
             .putString("aiModelId", next.aiModelId.ifBlank { "whisper-base" })
             .putString("aiProfile", next.aiProfile.ifBlank { "balanced" })
             .putString("aiLanguage", next.aiLanguage.trim().take(10))
             .putString("aiBackend", next.aiBackend.ifBlank { "cpu" })
             .putBoolean("aiShareToNetwork", next.aiShareToNetwork)
             .putString("aiAudioSource", next.aiAudioSource.ifBlank { "builtin_mic" })
-            .putString("displayRole", next.displayRole.ifBlank { "hybrid" })
+            .putString("displayRole", DisplayRole.fromKey(next.displayRole).key)
+            .putBoolean("roomSafe", next.roomSafe)
             .putString("orientationMode", next.orientationMode.ifBlank { "auto" })
             .putString("touchBarLayout", next.touchBarLayout.ifBlank { "stream_deck" })
             .putString("clockStyle", next.clockStyle.ifBlank { "minimal" })
@@ -182,7 +207,8 @@ class Prefs internal constructor(
             aiBackend = sp.getString("aiBackend", d.aiBackend) ?: d.aiBackend,
             aiShareToNetwork = sp.getBoolean("aiShareToNetwork", d.aiShareToNetwork),
             aiAudioSource = sp.getString("aiAudioSource", d.aiAudioSource) ?: d.aiAudioSource,
-            displayRole = sp.getString("displayRole", d.displayRole) ?: d.displayRole,
+            displayRole = DisplayRole.fromKey(sp.getString("displayRole", d.displayRole)).key,
+            roomSafe = sp.getBoolean("roomSafe", d.roomSafe),
             orientationMode = sp.getString("orientationMode", d.orientationMode) ?: d.orientationMode,
             touchBarLayout = sp.getString("touchBarLayout", d.touchBarLayout) ?: d.touchBarLayout,
             clockStyle = sp.getString("clockStyle", d.clockStyle) ?: d.clockStyle,

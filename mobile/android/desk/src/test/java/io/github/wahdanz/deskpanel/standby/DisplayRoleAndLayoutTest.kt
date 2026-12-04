@@ -14,41 +14,25 @@ import org.junit.Test
 class DisplayRoleAndLayoutTest {
 
     @Test
-    fun displayRolesAreCapabilityDrivenAndDistinct() {
-        val info = DisplayRole.fromKey("information")
-        val ctrl = DisplayRole.fromKey("interactive_control")
-        val shared = DisplayRole.fromKey("shared_room")
-
-        assertEquals(DisplayRole.INFORMATION, info)
-        assertEquals(DisplayRole.INTERACTIVE_CONTROL, ctrl)
-        assertTrue(shared.roomSafeDefault)
-        assertFalse(info.roomSafeDefault)
-        assertTrue(StandByPage.TIMELINE in info.defaultPages)
+    fun displayPresetsAreDistinct() {
+        val display = DisplayRole.fromKey("display")
+        val ctrl = DisplayRole.fromKey("controller")
+        assertEquals(DisplayRole.DISPLAY, display)
+        assertEquals(DisplayRole.CONTROLLER, ctrl)
+        assertEquals(DisplayRole.DISPLAY, DisplayRole.fromKey("shared_room"))
+        assertTrue(StandByPage.TIMELINE in display.defaultPages)
         assertTrue(StandByPage.CONTROL_DECK == ctrl.defaultPages.first())
-        assertFalse(StandByPage.NOTIFICATIONS in shared.defaultPages)
+        assertFalse(StandByPage.CONTROL_DECK in display.defaultPages)
     }
 
     @Test
-    fun displayCoordinatorMapsScenesDifferentlyPerRole() {
-        val codingInfo = DisplayCoordinator.suggestedPageForScene(
-            DisplayRole.INFORMATION,
-            "coding",
-            DisplayRole.INFORMATION.defaultPages,
-        )
-        val codingCtrl = DisplayCoordinator.suggestedPageForScene(
-            DisplayRole.INTERACTIVE_CONTROL,
-            "coding",
-            DisplayRole.INTERACTIVE_CONTROL.defaultPages,
-        )
+    fun displayCoordinatorMapsScenesDifferentlyPerPreset() {
+        val codingInfo = DisplayCoordinator.suggestedPageForScene(DisplayRole.DISPLAY, "coding", DisplayRole.DISPLAY.defaultPages)
+        val codingCtrl = DisplayCoordinator.suggestedPageForScene(DisplayRole.CONTROLLER, "coding", DisplayRole.CONTROLLER.defaultPages)
         assertEquals(StandByPage.DEVELOPER, codingInfo)
         assertEquals(StandByPage.CONTROL_DECK, codingCtrl)
-
-        val roomCoding = DisplayCoordinator.suggestedPageForScene(
-            DisplayRole.SHARED_ROOM,
-            "coding",
-            DisplayRole.SHARED_ROOM.defaultPages,
-        )
-        assertEquals(StandByPage.CLOCK, roomCoding)
+        // A page the phone does not show is never suggested.
+        assertNull(DisplayCoordinator.suggestedPageForScene(DisplayRole.DISPLAY, "coding", listOf(StandByPage.CLOCK)))
     }
 
     @Test
@@ -89,6 +73,6 @@ class DisplayRoleAndLayoutTest {
         )
         assertEquals("Not supported yet", honestShortTag(futureAct))
         assertFalse(honestDisabledReason(futureAct).contains("PR 2C"))
-        assertNull(DisplayCoordinator.suggestedPageForScene(DisplayRole.AMBIENT, "unknown_scene", DisplayRole.AMBIENT.defaultPages))
+        assertNull(DisplayCoordinator.suggestedPageForScene(DisplayRole.DISPLAY, "unknown_scene", DisplayRole.DISPLAY.defaultPages))
     }
 }
