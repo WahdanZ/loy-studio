@@ -131,20 +131,66 @@ def test_hub_saves_meetings_only_from_personal_devices_over_tls(tmp_path):
     asyncio.run(_run())
 
 
-def test_hub_without_audio_intelligence_says_unavailable(tmp_path):
+def test_hub_saves_and_lists_phone_meetings_with_live_recording_off(tmp_path):
     async def _run():
         async def _noop_led(*_a, **_kw):
             return None
 
         desk = DeskOS(tmp_path / "desk_os.json", "Test Mac", _noop_led,
                       features=Features(security=True, audio_intelligence=False), tls_spki="sha256/TESTPIN")
+        assert desk.audio_engine is None
         phone = {"id": "p", "name": "P", "kind": "android", "role": "display",
                  "scopes": [SCOPE_READ_PERSONAL], "privacyClass": PRIVACY_PERSONAL}
         desk.displays = [phone]
         ws = _FakeWs()
         await desk.connect(phone, ws, is_tls=True)
         await desk.handle_meeting_import(phone, {"type": "meeting.import", "meeting": _meeting()}, is_tls=True)
-        assert _results(ws)[-1]["error"] == "meetings_unavailable"
+        assert _results(ws)[-1]["ok"] is True
+        assert [m["title"] for m in desk.meeting_store().list_sessions()] == ["Weekly sync"]
+        await desk.stop()
+
+    asyncio.run(_run())
+
+
+def test_retention_never_removes_phone_meetings(tmp_path):
+    store = AudioSessionStore(tmp_path / "audio_sessions.db")
+    store_imported_meeting(store, meeting_import_record(_meeting()))
+    store.save_session(session_id="mac-old", title="Old Mac session", source="microphone", processor_id="p",
+                       model_id="m", language="en", started_at_ms=1000, ended_at_ms=2000, duration_ms=1000,
+                       segments=[{"seq": 0, "start_ms": 0, "end_ms": 1, "text": "old"}], bookmarks=[])
+    store.purge_expired(now_ms=1_796_229_698_713 + 400 * 86_400_000)
+    assert [s["session_id"] for s in store.list_sessions()] == ["phone-mtg_1796229698713"]
+    assert store.get_session("phone-mtg_1796229698713")["segment_count"] == 2
+
+
+def test_mac_meetings_routes_list_export_and_delete(monkeypatch, tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    import app.server as srv
+
+    monkeypatch.setattr(srv, "DATA_DIR", tmp_path)
+
+    async def _run():
+        app = srv.create_app()
+        desk = app[srv.DESK_KEY]
+        store_imported_meeting(desk.meeting_store(), meeting_import_record(_meeting()))
+        async with TestClient(TestServer(app)) as client:
+            r = await client.get("/api/desk/admin/meetings")
+            meetings = (await r.json())["meetings"]
+            assert meetings == [{"id": "phone-mtg_1796229698713", "title": "Weekly sync", "source": "phone",
+                                 "startedAt": 1_796_229_698_713, "durationMs": 120_000, "lines": 2}]
+            r = await client.get("/api/desk/admin/meetings/phone-mtg_1796229698713/export?format=txt&download=1")
+            assert r.status == 200 and "attachment" in r.headers["Content-Disposition"]
+            txt = await r.text()
+            assert txt.startswith("Weekly sync (from phone)\n")
+            for part in ("SUMMARY\nWe agreed on the plan.", "[ ] Send notes", "NOTES\nBring the slides", "TRANSCRIPT", "Hello everyone"):
+                assert part in txt
+            r = await client.get("/api/desk/admin/meetings/phone-mtg_1796229698713/export?format=json")
+            assert r.status == 400
+            r = await client.delete("/api/desk/admin/meetings/phone-mtg_1796229698713")
+            assert (await r.json()) == {"ok": True}
+            r = await client.delete("/api/desk/admin/meetings/phone-mtg_1796229698713")
+            assert r.status == 404
         await desk.stop()
 
     asyncio.run(_run())

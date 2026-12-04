@@ -212,6 +212,9 @@ from app.desk_admin import (  # noqa: E402  (see app/desk_admin.py)
 )
 from app import intelligence_routes  # noqa: E402  (audio, meeting, assistant routes)
 from app.intelligence_routes import (  # noqa: E402  (see app/intelligence_routes.py)
+    handle_desk_admin_meetings,
+    handle_desk_admin_meeting_export,
+    handle_desk_admin_meeting_delete,
     handle_desk_admin_audio_state,
     handle_desk_admin_audio_start,
     handle_desk_admin_audio_pause,
@@ -3908,6 +3911,9 @@ def create_app() -> web.Application:
     app.router.add_get("/api/desk/admin/integrations", handle_desk_admin_integrations)
     app.router.add_post("/api/desk/admin/automations/simulate", handle_desk_admin_automations_simulate)
     app.router.add_post("/api/desk/admin/pause", handle_desk_admin_pause)
+    app.router.add_get("/api/desk/admin/meetings", handle_desk_admin_meetings)
+    app.router.add_get("/api/desk/admin/meetings/{id}/export", handle_desk_admin_meeting_export)
+    app.router.add_delete("/api/desk/admin/meetings/{id}", handle_desk_admin_meeting_delete)
     app.router.add_get("/api/desk/admin/audio/state", handle_desk_admin_audio_state)
     app.router.add_post("/api/desk/admin/audio/session/start", handle_desk_admin_audio_start)
     app.router.add_post("/api/desk/admin/audio/session/pause", handle_desk_admin_audio_pause)

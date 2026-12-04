@@ -126,7 +126,6 @@ class DeskController(private val app: Context) {
             }
             override fun onHubMeetingImport(result: JSONObject) {
                 val msg = if (result.optBoolean("ok")) "Saved on the Mac" else when (result.optString("error")) {
-                    "meetings_unavailable" -> "The Mac has meeting notes turned off"
                     "scope_denied" -> "This phone isn't allowed to send meetings to the Mac"
                     "tls_required" -> "Pair with the Mac again to send meetings"
                     else -> "The Mac couldn't save this meeting"

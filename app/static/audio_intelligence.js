@@ -192,7 +192,7 @@
     const el = ensureCard();
     if (!el || !stateCache) return;
     if (!stateCache.enabled) {
-      el.style.display = "none";
+      renderMeetingsOnly(el);
       return;
     }
     el.style.display = "";
@@ -506,6 +506,64 @@
     });
   }
 
+  // With live recording off, this card still lists the meetings saved on the Mac (sent from a phone).
+  let meetingsOnly = null;
+  let meetingsKey = "";
+  let readingId = null;
+  let readingText = "";
+
+  function renderMeetingsOnly(el) {
+    const list = meetingsOnly || [];
+    const key = JSON.stringify(list) + "|" + readingId + "|" + readingText.length;
+    if (key === meetingsKey && el.style.display !== "none") return; // unchanged: keep scroll and selection
+    meetingsKey = key;
+    if (!list.length) {
+      el.style.display = "none";
+      return;
+    }
+    el.style.display = "";
+    const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    el.innerHTML = `
+      <h2 style="margin-top:0;">Meetings (${list.length})</h2>
+      <p class="muted" style="font-size:12px;margin-top:0;">Saved on this Mac. On a phone, open a meeting in LOY Desk and tap Send to Mac.</p>
+      ${list.map((m) => {
+        const id = encodeURIComponent(m.id);
+        const open = readingId === m.id;
+        return `
+        <div style="border:1px solid var(--border-default);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <div style="flex:1;min-width:180px;">
+              <strong>${esc(m.title)}</strong>
+              <div class="muted" style="font-size:12px;">${esc(when(m.startedAt))} · ${Math.max(1, Math.round(m.durationMs / 60000))} min · ${m.lines} lines${m.source === "phone" ? " · from phone" : ""}</div>
+            </div>
+            <button class="btn sm" data-mtg-read="${esc(m.id)}">${open ? "Close" : "Read"}</button>
+            <a class="btn sm ghost" href="/api/desk/admin/meetings/${id}/export?format=md&download=1">.md</a>
+            <a class="btn sm ghost" href="/api/desk/admin/meetings/${id}/export?format=txt&download=1">.txt</a>
+            <button class="btn sm ghost" data-mtg-del="${esc(m.id)}" data-mtg-title="${esc(m.title)}">Delete</button>
+          </div>
+          ${open ? `<pre style="white-space:pre-wrap;max-height:360px;overflow:auto;font-size:12px;margin:10px 0 0;">${esc(readingText)}</pre>` : ""}
+        </div>`;
+      }).join("")}`;
+    el.querySelectorAll("[data-mtg-read]").forEach((b) => b.addEventListener("click", async () => {
+      const mid = b.getAttribute("data-mtg-read");
+      if (readingId === mid) { readingId = null; readingText = ""; render(); return; }
+      try {
+        const res = await fetch(`/api/desk/admin/meetings/${encodeURIComponent(mid)}/export?format=txt`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        readingId = mid;
+        readingText = await res.text();
+      } catch (_) { readingId = null; readingText = ""; }
+      render();
+    }));
+    el.querySelectorAll("[data-mtg-del]").forEach((b) => b.addEventListener("click", async () => {
+      const mid = b.getAttribute("data-mtg-del");
+      if (!confirm(`Delete "${b.getAttribute("data-mtg-title")}" from this Mac? Its transcript and notes are removed. The copy on the phone stays.`)) return;
+      try { await api(`/api/desk/admin/meetings/${encodeURIComponent(mid)}`, { method: "DELETE" }); } catch (_) {}
+      if (readingId === mid) { readingId = null; readingText = ""; }
+      await refresh();
+    }));
+  }
+
   async function refresh() {
     try {
       const [st, lm] = await Promise.all([
@@ -515,6 +573,9 @@
       if (st && st.enabled && searchQuery.trim()) {
         const sr = await api(`/api/desk/admin/audio/sessions?q=${encodeURIComponent(searchQuery.trim())}`);
         st.sessions = sr.sessions || [];
+      }
+      if (st && !st.enabled) {
+        meetingsOnly = (await api("/api/desk/admin/meetings").catch(() => ({ meetings: [] }))).meetings || [];
       }
       stateCache = st;
       llmInfo = lm || llmInfo;

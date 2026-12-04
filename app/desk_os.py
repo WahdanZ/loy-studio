@@ -221,6 +221,7 @@ class DeskOS:
             )
         self.audio_intelligence_enabled = feats.audio_intelligence
         self.audio_engine: Optional[Any] = None
+        self._meeting_store: Optional[Any] = None
         self.meeting_intelligence_enabled = feats.meeting_intelligence
         self.meeting_pipeline: Optional[Any] = None
         if self.audio_intelligence_enabled:
@@ -1831,6 +1832,16 @@ class DeskOS:
             await asyncio.gather(*(self._send(did, payload) for did in targets), return_exceptions=True)
         return len(targets)
 
+    def meeting_store(self) -> Any:
+        """The Mac's meeting store. It is there even with live recording (audio intelligence) off,
+        so meetings sent from a phone can always be saved and listed."""
+        if self.audio_engine is not None:
+            return self.audio_engine.store
+        if self._meeting_store is None:
+            from app.audio_intelligence.store import AudioSessionStore
+            self._meeting_store = AudioSessionStore(self.store_path.parent / "audio_sessions.db")
+        return self._meeting_store
+
     async def handle_meeting_import(self, display: Dict[str, Any], msg: Dict[str, Any], *, is_tls: bool = True) -> None:
         """Save a meeting recorded on a phone into the Mac's meeting store (`meeting.import`).
 
@@ -1848,9 +1859,6 @@ class DeskOS:
                 out["sessionId"] = session_id
             await self._send(did, out)
 
-        if self.audio_engine is None:
-            await reply("meetings_unavailable")
-            return
         if self.security_enabled:
             if self.tls_spki and not is_tls:
                 await reply("tls_required")
@@ -1863,9 +1871,8 @@ class DeskOS:
         except ValueError as e:
             await reply(str(e))
             return
-        store = self.audio_engine.store
         try:
-            await asyncio.to_thread(store_imported_meeting, store, imported)
+            await asyncio.to_thread(store_imported_meeting, self.meeting_store(), imported)
         except Exception:
             log.exception("Saving a phone meeting failed")
             await reply("save_failed")

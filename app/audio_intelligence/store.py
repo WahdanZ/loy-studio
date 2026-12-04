@@ -299,10 +299,12 @@ class AudioSessionStore:
         meta_cutoff = now - prefs.metadata_retention_days * 86_400_000
         with self._conn() as con:
             seg_cur = con.execute(
-                "DELETE FROM segments WHERE session_id IN (SELECT session_id FROM sessions WHERE ended_at_ms < ?)",
+                "DELETE FROM segments WHERE session_id IN "
+                "(SELECT session_id FROM sessions WHERE ended_at_ms < ? AND source != 'phone')",
                 (tx_cutoff,),
             )
-            sess_cur = con.execute("DELETE FROM sessions WHERE ended_at_ms < ?", (meta_cutoff,))
+            # Meetings sent from a phone stay until the user deletes them.
+            sess_cur = con.execute("DELETE FROM sessions WHERE ended_at_ms < ? AND source != 'phone'", (meta_cutoff,))
             return {"purged_segments": seg_cur.rowcount, "purged_sessions": sess_cur.rowcount}
 
     def export_session(self, session_id: str, fmt: str = "md") -> Optional[tuple[str, str]]:
@@ -312,11 +314,24 @@ class AudioSessionStore:
         f = (fmt or "md").lower()
         if f == "json":
             return "application/json; charset=utf-8", json.dumps(sess, indent=2, ensure_ascii=False)
+        from_phone = sess["source"] == "phone"
         if f == "txt":
             lines = [
-                f"{sess['title']} ({sess['model_id']} · {sess['language']})",
+                f"{sess['title']} (from phone)" if from_phone else f"{sess['title']} ({sess['model_id']} · {sess['language']})",
                 "-" * 60,
             ]
+            art = self.get_meeting_artifact(session_id) if from_phone else None
+            p = (art or {}).get("payload") or {}
+            if p.get("executive_summary"):
+                lines += ["SUMMARY", str(p["executive_summary"]), ""]
+            if (art or {}).get("action_items"):
+                lines.append("TO-DOS")
+                lines += [f"[{'x' if ai['completed'] else ' '}] {ai['description']}" for ai in art["action_items"]]
+                lines.append("")
+            if p.get("notes"):
+                lines += ["NOTES", str(p["notes"]), ""]
+            if len(lines) > 2:
+                lines.append("TRANSCRIPT")
             for seg in sess["segments"]:
                 mm, ss = divmod(int(seg["start_ms"]) // 1000, 60)
                 lines.append(f"[{mm:02d}:{ss:02d}] {seg['text']}")
@@ -332,6 +347,7 @@ class AudioSessionStore:
             f"# {sess['title']}",
             "",
             f"- **Session ID:** `{sess['session_id']}`",
+            "- **Source:** sent from a phone" if from_phone else
             f"- **Source:** `{sess['source']}` · **Processor:** `{sess['processor_id']}` · **Model:** `{sess['model_id']}` · **Language:** `{sess['language']}`",
             f"- **Duration:** `{sess['duration_ms'] / 1000.0:.1f}s` · **Raw Audio Retained:** `{sess['raw_audio_retained']}`",
             "",
