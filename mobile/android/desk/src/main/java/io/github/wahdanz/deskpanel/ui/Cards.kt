@@ -34,21 +34,22 @@ import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.MeetingNotesUiState
 import io.github.wahdanz.deskpanel.WeatherState
 import io.github.wahdanz.deskpanel.data.DeckButton
-import io.github.wahdanz.deskpanel.hub.HubDesk
+import io.github.wahdanz.deskpanel.data.DeskSettings
 import io.github.wahdanz.deskpanel.data.MacFeed
 import io.github.wahdanz.deskpanel.data.NoteItem
 import io.github.wahdanz.deskpanel.data.PhoneTrack
 import io.github.wahdanz.deskpanel.data.Pomodoro
-import io.github.wahdanz.deskpanel.data.DeskSettings
 import io.github.wahdanz.deskpanel.displays.Display
 import io.github.wahdanz.deskpanel.displays.DisplayKind
 import io.github.wahdanz.deskpanel.displays.DisplayStatus
 import io.github.wahdanz.deskpanel.displays.LedStatus
+import io.github.wahdanz.deskpanel.hub.HubDesk
 import io.github.wahdanz.deskpanel.logic.Agenda
 import io.github.wahdanz.deskpanel.logic.AgendaItem
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.DeskMode
 import io.github.wahdanz.deskpanel.logic.Meeting
+import io.github.wahdanz.deskpanel.standby.DisplayRole
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -120,6 +121,15 @@ enum class CardArea { MAIN, SIDE, BOTTOM }
 
 /** Dashboard pages, swiped (or volume keys). A page with no cards turned on is left out. */
 enum class DeskPage(val title: String) { HOME("Home"), FOCUS("Focus"), MAC("Mac") }
+
+/**
+ * The phone's own Home page (no Mac grid) follows the display preset: a Display leads with the
+ * clock, today and the meeting line; a Controller leads with the scene and LED buttons so a small
+ * screen needs no scrolling. Every card stays on its page either way.
+ */
+object PresetHome {
+    fun controlsFirst(role: DisplayRole): Boolean = role == DisplayRole.CONTROLLER
+}
 
 /**
  * One section of the dashboard. To add a feature: write a DashCard and put it in [DashCards.all].

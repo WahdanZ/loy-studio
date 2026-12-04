@@ -44,4 +44,10 @@ class RoleMigrationTest {
         assertEquals(DisplayRole.CONTROLLER.defaultPages, StandByPages.resolve(DisplayRole.CONTROLLER, ""))
         assertEquals(listOf(StandByPage.CLOCK, StandByPage.MUSIC), StandByPages.resolve(DisplayRole.DISPLAY, "clock,music"))
     }
+
+    @Test
+    fun onlyTheControllerPutsTheButtonsFirstOnHome() {
+        assertEquals(true, io.github.wahdanz.deskpanel.ui.PresetHome.controlsFirst(DisplayRole.CONTROLLER))
+        assertEquals(false, io.github.wahdanz.deskpanel.ui.PresetHome.controlsFirst(DisplayRole.DISPLAY))
+    }
 }

@@ -48,12 +48,13 @@ import java.util.Locale
 import io.github.wahdanz.deskpanel.DeskController
 import io.github.wahdanz.deskpanel.hub.DeskGrid
 import io.github.wahdanz.deskpanel.hub.HubClient
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import io.github.wahdanz.deskpanel.hub.LayoutItem
-import androidx.compose.foundation.layout.size
 import io.github.wahdanz.deskpanel.logic.Agenda
 import io.github.wahdanz.deskpanel.logic.DashLogic
+import io.github.wahdanz.deskpanel.standby.DisplayRole
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.size
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
@@ -184,6 +185,7 @@ fun DashboardScreen(
                 clockSize = clock,
             )
             val cards = DashCards.all.filter { it.page == page && it.id in enabled }
+            val controlsFirst = PresetHome.controlsFirst(DisplayRole.fromKey(settings.displayRole))
             val main = cards.filter { it.area == CardArea.MAIN }
             val side = cards.filter { it.area == CardArea.SIDE }
             val bottom = cards.filter { it.area == CardArea.BOTTOM }
@@ -193,22 +195,33 @@ fun DashboardScreen(
             } else if (page != DeskPage.HOME) {
                 PanelsPage(page, cards, state, dashActions, landscape)
             } else if (landscape) {
+                // The Controller preset puts the scene and LED buttons first; the Display preset the clock.
                 Column(Modifier.fillMaxSize()) {
+                    if (controlsFirst) {
+                        bottom.forEach { it.content(state, dashActions) }
+                        Spacer(Modifier.height(14.dp))
+                    }
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.Center) { main.forEach { it.content(state, dashActions) } }
                         Spacer(Modifier.width(22.dp))
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { side.forEach { it.content(state, dashActions) } }
                     }
-                    bottom.forEach { it.content(state, dashActions) }
+                    if (!controlsFirst) bottom.forEach { it.content(state, dashActions) }
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
+                    if (controlsFirst) {
+                        bottom.forEach { it.content(state, dashActions) }
+                        Spacer(Modifier.height(18.dp))
+                    }
                     Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
                         main.forEach { it.content(state, dashActions) }
                     }
                     side.forEach { it.content(state, dashActions) }
-                    Spacer(Modifier.height(18.dp))
-                    bottom.forEach { it.content(state, dashActions) }
+                    if (!controlsFirst) {
+                        Spacer(Modifier.height(18.dp))
+                        bottom.forEach { it.content(state, dashActions) }
+                    }
                 }
             }
         }
