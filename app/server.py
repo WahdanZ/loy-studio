@@ -23,7 +23,6 @@ import os
 import re
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import time
@@ -91,10 +90,9 @@ from app.desk_os import SCENES, DeskOS
 from app.led_policy import DESK_MODE_GIFS  # noqa: F401  (scene GIF table, used by tests and tools)
 from app.pixel_display.renderer import PIXEL_MODE_CATALOG
 from app.actions import ActionRegistry, CommandRouter, DeveloperTaskRunner, IdempotencyLedger, WorkspaceRegistry
-from app.context import AdaptiveActionResolver, ContextEngine, IntegrationActionProvider, list_profiles
+from app.context import AdaptiveActionResolver, ContextEngine, IntegrationActionProvider
 from app.events import EventStore, NotificationEngine
 from app.security_core import (
-    HubTlsIdentity,
     PairingRateLimiter,
     SCOPE_READ_PERSONAL,
     SCOPE_READ_ROOM_SAFE,
@@ -115,7 +113,6 @@ from app.creative import (
     get_macos_now_playing,
     process_image_studio,
 )
-from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin
 from app.storage import atomic_write_json, read_json
 from app.smart_features import (
     detect_mac_context,
@@ -162,12 +159,90 @@ from app.web_gifs import (  # noqa: E402  (see app/web_gifs.py)
     handle_gif_search,
     _fetch_public_https,
 )
+from app import lan_access  # noqa: E402  (LAN auth, request guard; see app/lan_access.py)
+from app.lan_access import WEBVIEW_LOOPBACK_KEY  # noqa: E402,F401  (re-exported for desktop_app)
+from app import desk_admin  # noqa: E402  (Desk OS admin routes; see app/desk_admin.py)
+from app.desk_admin import (  # noqa: E402  (see app/desk_admin.py)
+    DESK_KEY,
+    DESK_MDNS_KEY,
+    DESK_PAIR_LIMITER_KEY,
+    DESK_TLS_ID_KEY,
+    DESK_TLS_CTX_KEY,
+    _desk,
+    _desk_json,
+    handle_desk_admin_state,
+    handle_desk_admin_notifications,
+    handle_desk_admin_notifications_config,
+    handle_desk_admin_notification_source_dismiss,
+    handle_desk_admin_dev_state,
+    handle_desk_admin_dev_register,
+    handle_desk_admin_dev_trust,
+    handle_desk_admin_dev_select,
+    handle_desk_admin_dev_remove,
+    handle_desk_admin_dev_cancel,
+    handle_desk_admin_context,
+    handle_desk_admin_context_override,
+    handle_desk_admin_context_app,
+    handle_desk_admin_events_timeline,
+    handle_desk_admin_notification_action,
+    handle_desk_admin_deck_studio_state,
+    handle_desk_admin_deck_studio_draft,
+    handle_desk_admin_deck_studio_duplicate,
+    handle_desk_admin_deck_studio_reset,
+    handle_desk_admin_deck_studio_publish,
+    handle_desk_admin_deck_studio_rollback,
+    handle_desk_admin_deck_studio_device,
+    handle_desk_admin_deck_studio_export,
+    handle_desk_admin_deck_studio_import,
+    handle_desk_admin_integrations,
+    handle_desk_admin_automations_simulate,
+    handle_desk_admin_pause,
+    handle_desk_admin_layout,
+    handle_desk_admin_alerts,
+    handle_desk_admin_captions,
+    handle_desk_admin_slideshow,
+    handle_desk_admin_role,
+    handle_desk_admin_scopes,
+    handle_desk_admin_rotate_token,
+    handle_desk_admin_pairing_qr,
+    handle_desk_admin_rules,
+    handle_desk_admin_join,
+    handle_desk_admin_remove,
+)
+from app import intelligence_routes  # noqa: E402  (audio, meeting, assistant routes)
+from app.intelligence_routes import (  # noqa: E402  (see app/intelligence_routes.py)
+    handle_desk_admin_audio_state,
+    handle_desk_admin_audio_start,
+    handle_desk_admin_audio_pause,
+    handle_desk_admin_audio_resume,
+    handle_desk_admin_audio_stop,
+    handle_desk_admin_audio_cancel,
+    handle_desk_admin_audio_bookmark,
+    handle_desk_admin_audio_save,
+    handle_desk_admin_audio_discard,
+    handle_desk_admin_audio_sessions,
+    handle_desk_admin_audio_session_get,
+    handle_desk_admin_audio_session_export,
+    handle_desk_admin_audio_session_delete,
+    handle_desk_admin_audio_privacy,
+    handle_desk_admin_meeting_models,
+    handle_desk_admin_meeting_generate,
+    handle_desk_admin_meeting_cancel,
+    handle_desk_admin_meeting_artifact_get,
+    handle_desk_admin_meeting_artifact_update,
+    handle_desk_admin_meeting_action_update,
+    handle_desk_admin_meeting_actions_export,
+    handle_desk_admin_meeting_ask,
+    handle_desk_admin_assistant_state,
+    handle_desk_admin_assistant_resolve,
+    handle_desk_admin_assistant_execute,
+    handle_desk_admin_assistant_suggestions_action,
+)
 from app.paths import (  # noqa: E402  (data folder and bundled assets; see app/paths.py)
     _resolve_gif,
     DATA_DIR,
     DISPLAY_STATE_FILE,
     GIFS_DIR,
-    LAN_AUTH_FILE,
     LAST_DEVICE_FILE,
     LIBRARY_FILE,
     NOW_PLAYING_FILE,
@@ -210,9 +285,6 @@ from app.release_config import RELEASE_VERSION, Features, apply_release_profile_
 
 APP_VERSION = RELEASE_VERSION
 
-
-LAN_AUTH = LanAuthStore(LAN_AUTH_FILE)
-LOGIN_LIMITER = LoginRateLimiter()
 
 DEFAULT_SMART_CONFIG: Dict[str, Any] = {
     "context_enabled": False,
@@ -475,7 +547,7 @@ def _detect_req_source(req: Optional[web.Request]) -> str:
         return "Menu Bar"
     if "node" in ua or "undici" in ua:
         return "Google Home"
-    if _is_loopback_req(req):
+    if lan_access._is_loopback_req(req):
         return "Mac"
     return "Wi-Fi"
 
@@ -506,39 +578,6 @@ def _all_gif_paths() -> List[Path]:
 async def handle_index(_req: web.Request) -> web.StreamResponse:
     """Serve LOY Studio shell cleanly (no URL pairing tokens)."""
     return web.FileResponse(STATIC_DIR / "index.html")
-
-
-def _is_loopback_req(req: web.Request) -> bool:
-    peer = req.remote or ""
-    return peer in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or peer.startswith("127.")
-
-
-def _req_token(req: web.Request) -> str:
-    tok = req.headers.get("X-LOY-Token") or req.cookies.get("loy_session") or ""
-    # Query-string tokens leak into logs/history; only accept them for the WebSocket upgrade,
-    # where browsers cannot set custom headers.
-    if not tok and req.path == "/ws":
-        tok = req.query.get("token", "")
-    return tok
-
-
-def _is_lan_authenticated(req: web.Request) -> bool:
-    if _is_loopback_req(req):
-        return True
-    return LAN_AUTH.validate_session(_req_token(req))
-
-
-# Paths a phone on Wi-Fi may never call, even when signed in: they change who can access
-# the Mac or replace the app itself.
-LOOPBACK_ONLY_PREFIXES = (
-    "/api/display/repair",
-    "/api/desk/admin/",  # Desk OS settings: approving displays, scenes, deck buttons that run on the Mac
-    "/api/auth/set_password",
-    "/api/auth/sessions",
-    "/api/update/",
-)
-PUBLIC_PATHS = ("/", "/api/auth/status", "/api/auth/login", "/api/auth/logout")
-_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 
 CONTENT_SECURITY_POLICY = (
@@ -575,171 +614,11 @@ async def errors_and_headers_middleware(req: web.Request, handler):
     return resp
 
 
-@web.middleware
-async def local_auth_middleware(req: web.Request, handler):
-    """
-    Request guard for every endpoint:
-      1. Host allowlist (blocks DNS-rebinding from malicious websites).
-      2. Origin must match Host when a browser sends one (blocks CSRF / cross-site WebSocket).
-      3. Mutating requests with a body must be JSON (forces a CORS preflight for browsers).
-      4. Embedded loopback WebView listener isolation (exact Host, CSRF, per-launch secret,
-         no Desk WS/pairing bypass when LAN TLS is active).
-      5. Loopback-only paths (password, sessions, updater) are refused from the LAN.
-      6. Non-loopback clients need a valid per-device session token.
-    """
-    if not host_allowed(req.host):
-        return web.json_response({"error": "Forbidden host"}, status=403)
-    origin = req.headers.get("Origin")
-    if origin is not None and not same_origin(origin, req.host):
-        return web.json_response({"error": "Cross-origin request blocked"}, status=403)
-    if req.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
-        return web.json_response({"error": "Cross-site request blocked"}, status=403)
-    if req.method in _MUTATING_METHODS and req.body_exists and req.content_type != "application/json":
-        return web.json_response({"error": "Content-Type must be application/json"}, status=415)
-
-    loopback = _is_loopback_req(req)
-
-    # Embedded desktop WebView loopback listener hardening:
-    # strictly isolated to 127.0.0.1:<ui_port>, requires per-launch HttpOnly SameSite=Strict
-    # session cookie for API/WS access, and blocks Desk display pairing/WS endpoints so it can
-    # never bypass P1 TLS/WSS policies.
-    wv_cfg = req.app.get(WEBVIEW_LOOPBACK_KEY)
-    if wv_cfg is not None:
-        sock = req.transport.get_extra_info("sockname") if req.transport is not None else None
-        local_port = sock[1] if isinstance(sock, tuple) and len(sock) >= 2 else None
-        ui_port = int(wv_cfg.get("port") or 0)
-        if ui_port and local_port == ui_port:
-            expected_host = f"127.0.0.1:{ui_port}"
-            if not loopback or req.host != expected_host:
-                return web.json_response({"error": "Forbidden host on embedded UI listener"}, status=403)
-            if origin is not None and origin != f"http://{expected_host}":
-                return web.json_response({"error": "Cross-origin request blocked on embedded UI listener"}, status=403)
-            if req.path in ("/display", "/api/desk/ws", "/api/desk/join") or req.path.startswith("/api/desk/join/"):
-                return web.json_response(
-                    {"error": "Desk display and pairing endpoints require TLS on the main hub port"},
-                    status=403,
-                )
-            expected_tok = str(wv_cfg.get("token") or "")
-            boot_tok = req.query.get("_loy_ui_boot", "")
-            if req.method == "GET" and req.path == "/" and boot_tok:
-                if expected_tok and hmac.compare_digest(boot_tok, expected_tok) and not wv_cfg.get("boot_consumed"):
-                    wv_cfg["boot_consumed"] = True
-                    resp = web.HTTPFound("/")
-                    resp.set_cookie(
-                        "loy_ui_token",
-                        expected_tok,
-                        httponly=True,
-                        samesite="Strict",
-                        path="/",
-                    )
-                    return resp
-                return web.json_response({"error": "Invalid or already used desktop UI bootstrap token"}, status=403)
-            if req.path.startswith("/api/") or req.path == "/ws":
-                presented = req.cookies.get("loy_ui_token") or req.headers.get("X-LOY-UI-Token") or ""
-                if not expected_tok or not hmac.compare_digest(presented, expected_tok):
-                    return web.json_response({"error": "Embedded desktop session token required"}, status=401)
-    if not loopback and req.path.startswith(LOOPBACK_ONLY_PREFIXES):
-        return web.json_response(
-            {"error": "This action is only available on the Mac running LOY Studio."}, status=403
-        )
-    if (
-        loopback
-        or req.path in PUBLIC_PATHS
-        or req.path.startswith("/static/")
-        or req.path.startswith("/gifs/")
-        or req.path.startswith("/user_gifs/")
-        or req.path.startswith("/api/hw_clock_preview/")
-        # Desk OS displays: approval on the Mac + a per-display token, not the Wi-Fi password.
-        or req.path in ("/display", "/api/desk/ws", "/api/desk/join")
-        or req.path.startswith("/api/desk/join/")
-    ):
-        return await handler(req)
-
-    if not _is_lan_authenticated(req):
-        return web.json_response(
-            {"error": "Password required to access LOY Studio over Wi-Fi.", "auth_required": True},
-            status=401,
-        )
-    return await handler(req)
-
-
-async def handle_auth_status(req: web.Request) -> web.Response:
-    pwd_set = LAN_AUTH.password_set
-    return web.json_response({
-        "authenticated": _is_lan_authenticated(req),
-        "is_local": _is_loopback_req(req),
-        "password_enabled": pwd_set,
-        "password_set": pwd_set,
-        "setup_required": not pwd_set,
-        "is_default_password": False,
-    })
-
-
-async def handle_auth_login(req: web.Request) -> web.Response:
-    ip = req.remote or "?"
-    wait = LOGIN_LIMITER.retry_after(ip)
-    if wait > 0:
-        return web.json_response(
-            {"error": f"Too many attempts. Try again in {int(wait) + 1}s."},
-            status=429,
-            headers={"Retry-After": str(int(wait) + 1)},
-        )
-    if not LAN_AUTH.password_set:
-        return web.json_response(
-            {
-                "error": "Phone access is locked. Set a Wi-Fi password on your Mac first (Device → Phone Access).",
-                "setup_required": True,
-            },
-            status=403,
-        )
-    try:
-        body = await req.json()
-    except Exception:
-        body = {}
-    password = str(body.get("password", ""))
-    # PBKDF2 is deliberately slow: keep it off the event loop
-    ok = await asyncio.to_thread(LAN_AUTH.verify_password, password)
-    if not ok:
-        LOGIN_LIMITER.record_failure(ip)
-        return web.json_response({"error": "Incorrect password"}, status=401)
-    LOGIN_LIMITER.record_success(ip)
-    token = LAN_AUTH.create_session(ip, req.headers.get("User-Agent", ""))
-    resp = web.json_response({"ok": True, "token": token})
-    resp.set_cookie("loy_session", token, httponly=True, samesite="Strict", max_age=86400 * 30)
-    return resp
-
-
-async def handle_auth_set_password(req: web.Request) -> web.Response:
-    """Loopback-only (enforced by middleware). Empty password = lock phone access."""
-    body = await req.json()
-    new_pwd = str(body.get("password", "")).strip()
-    try:
-        await asyncio.to_thread(LAN_AUTH.set_password, new_pwd)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    # Every phone session was revoked: disconnect their live WebSockets too
+async def _close_phone_sockets() -> None:
+    """After a Wi-Fi password change every phone session is revoked: drop their live WebSockets too."""
     for ws, info in list(state.ws_clients.items()):
         if not info.get("loopback"):
             await ws.close(code=4401, message=b"password changed")
-    return web.json_response({"ok": True, "password_enabled": LAN_AUTH.password_set})
-
-
-async def handle_auth_sessions(req: web.Request) -> web.Response:
-    """Loopback-only: list signed-in phones (GET) or revoke one (POST {"id": ...})."""
-    if req.method == "POST":
-        body = await req.json()
-        ok = LAN_AUTH.revoke_session_id(str(body.get("id", "")))
-        return web.json_response({"ok": ok, "sessions": LAN_AUTH.list_sessions()})
-    return web.json_response({"sessions": LAN_AUTH.list_sessions()})
-
-
-async def handle_auth_logout(req: web.Request) -> web.Response:
-    tok = _req_token(req)
-    if tok:
-        LAN_AUTH.revoke_session(tok)
-    resp = web.json_response({"ok": True})
-    resp.del_cookie("loy_session")
-    return resp
 
 
 async def handle_ws(req: web.Request) -> web.WebSocketResponse:
@@ -750,7 +629,7 @@ async def handle_ws(req: web.Request) -> web.WebSocketResponse:
     client_info = {
         "ip": req.remote or "127.0.0.1",
         "kind": kind,
-        "loopback": _is_loopback_req(req),
+        "loopback": lan_access._is_loopback_req(req),
         "ua": ua,
         "connected_at": datetime.datetime.now().strftime("%H:%M:%S"),
     }
@@ -787,8 +666,8 @@ async def handle_phone_connect(_req: web.Request) -> web.Response:
         "port": port,
         "url": url,
         "base_url": url,
-        "password_enabled": LAN_AUTH.password_set,
-        "password_set": LAN_AUTH.password_set,
+        "password_enabled": lan_access.LAN_AUTH.password_set,
+        "password_set": lan_access.LAN_AUTH.password_set,
         "is_default_password": False,
         "qr_png_b64": qr_b64,
         "clients": state.clients_list(),
@@ -1329,7 +1208,7 @@ async def handle_control(req: web.Request) -> web.Response:
                     )
                 )
             elif action == "ble_password":
-                if not _is_loopback_req(req):
+                if not lan_access._is_loopback_req(req):
                     return web.json_response({"error": "BLE password can only be changed on the Mac."}, status=403)
                 res = await t.send_frame(
                     cmd_set_ble_password(
@@ -3193,13 +3072,6 @@ async def _shutdown_ble_hook(_app: web.Application) -> None:
 # Desk displays: Desk Panel phones next to the LED panel (app/desk_hub.py)
 # ---------------------------------------------------------------------------
 
-DESK_KEY = web.AppKey("desk", DeskOS)
-DESK_MDNS_KEY = web.AppKey("desk_mdns", subprocess.Popen)
-DESK_PAIR_LIMITER_KEY = web.AppKey("desk_pair_limiter", PairingRateLimiter)
-DESK_TLS_ID_KEY = web.AppKey("desk_tls_id", HubTlsIdentity)
-DESK_TLS_CTX_KEY = web.AppKey("desk_tls_ctx", ssl.SSLContext)
-WEBVIEW_LOOPBACK_KEY = web.AppKey("webview_loopback", dict)
-
 
 async def _desk_led_power(on: bool) -> None:
     async with state.lock:
@@ -3563,18 +3435,6 @@ def _desk_hub_name() -> str:
     return (name or socket.gethostname() or "Mac")[:30]
 
 
-def _desk(req: web.Request) -> DeskOS:
-    return req.app[DESK_KEY]
-
-
-async def _desk_json(req: web.Request) -> Dict[str, Any]:
-    try:
-        body = await req.json()
-    except Exception:
-        body = None
-    return body if isinstance(body, dict) else {}
-
-
 async def handle_display_page(_req: web.Request) -> web.StreamResponse:
     # Screens stay open for days: never keep an old page that points at old scripts.
     return web.FileResponse(STATIC_DIR / "display.html", headers={"Cache-Control": "no-cache"})
@@ -3733,531 +3593,6 @@ async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
     return ws
 
 
-async def handle_desk_admin_state(req: web.Request) -> web.Response:
-    cal = await asyncio.to_thread(get_macos_calendar_auth_status) if sys.platform == "darwin" else "n/a"
-    tls_on = req.app.get(DESK_TLS_CTX_KEY) is not None
-    scheme = "https" if tls_on else "http"
-    desk = _desk(req)
-    return web.json_response({**desk.public(), "calendarAccess": cal,
-                              "tlsEnabled": tls_on,
-                              "eventsEnabled": desk.events_enabled,
-                              "contextEnabled": desk.context_enabled,
-                              "devTasksEnabled": desk.dev_tasks_enabled,
-                              "notificationsEnabled": desk.notifications_enabled,
-                              "context": desk.context_engine.snapshot().to_dict() if desk.context_engine else None,
-                              "lanUrl": f"{scheme}://{_detect_lan_ip()}:{state.bound_port or 18420}/display"})
-
-
-async def handle_desk_admin_notifications(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.notifications_enabled or desk.notification_engine is None:
-        return web.json_response({"enabled": False, "items": [], "history": [], "unread_count": 0})
-    include_hist = req.query.get("include_history", "1") != "0"
-    snap = desk.notification_engine.inbox_snapshot(
-        privacy_class="personal",
-        scene=desk.scene,
-        rule_now=desk.rule_now,
-        destination_kind="desktop",
-        include_history=include_hist,
-        now_ms=int(desk.clock() * 1000),
-    )
-    return web.json_response({
-        "enabled": True,
-        "config": desk.notification_engine.router.config.to_dict(),
-        **snap,
-    })
-
-
-async def handle_desk_admin_notifications_config(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.notifications_enabled or desk.notification_engine is None:
-        return web.json_response({"error": "Notifications engine disabled"}, status=404)
-    body = await _desk_json(req)
-    if isinstance(body, dict):
-        desk.notification_engine.router.config.update(body)
-        if "retention_days" in body and desk.event_store is not None:
-            desk.event_store.retention_days = desk.notification_engine.router.config.retention_days
-    await desk.broadcast_notifications()
-    return web.json_response({"ok": True, "config": desk.notification_engine.router.config.to_dict()})
-
-
-async def handle_desk_admin_notification_source_dismiss(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.notifications_enabled or desk.notification_engine is None:
-        return web.json_response({"error": "Notifications engine disabled"}, status=404)
-    nid = req.match_info["id"]
-    req_info, err = desk.notification_engine.request_source_dismiss(nid, now_ms=int(desk.clock() * 1000))
-    if err is not None or req_info is None:
-        return web.json_response({"error": err or "source_dismiss_failed"}, status=400)
-    await desk._send(
-        req_info["target_device_id"],
-        {
-            "type": "notification.source_dismiss_request",
-            "v": 1,
-            "notification_id": req_info["notification_id"],
-            "package": req_info["package"],
-            "source_key": req_info["source_key"],
-        },
-    )
-    await desk.broadcast_notifications()
-    return web.json_response({"ok": True, "pending": True, "notification_id": nid})
-
-
-async def handle_desk_admin_dev_state(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.dev_tasks_enabled or desk.workspace_registry is None or desk.dev_runner is None:
-        return web.json_response({"enabled": False, "workspaces": [], "runner": {"active": None, "running": False, "history": []}})
-    ws, ambiguous = desk.workspace_registry.resolve_active()
-    return web.json_response({
-        "enabled": True,
-        "workspaces": desk.workspace_registry.list_local(),
-        "active_workspace_id": ws.workspace_id if ws else None,
-        "ambiguous": ambiguous,
-        "runner": desk.dev_runner.state_dict(),
-        "trust_boundary_notice": "Running Flutter tests executes trusted local project code on your Mac (not a sandbox). Only trust workspaces you own.",
-    })
-
-
-async def handle_desk_admin_dev_register(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.dev_tasks_enabled or desk.workspace_registry is None:
-        return web.json_response({"error": "Developer workspaces disabled"}, status=404)
-    body = await _desk_json(req)
-    try:
-        rec = desk.workspace_registry.register(
-            str(body.get("root_path") or ""),
-            name=body.get("name"),
-            workspace_id=body.get("workspace_id"),
-            trusted=bool(body.get("trusted", False)),
-            flutter_bin=body.get("flutter_bin"),
-        )
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    await desk.broadcast_dev_update()
-    await desk.broadcast_context_update()
-    return web.json_response({"ok": True, "workspace": rec.to_local_dict()})
-
-
-async def handle_desk_admin_dev_trust(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.dev_tasks_enabled or desk.workspace_registry is None:
-        return web.json_response({"error": "Developer workspaces disabled"}, status=404)
-    body = await _desk_json(req)
-    try:
-        trusted = bool(body.get("trusted", False))
-        rec = desk.workspace_registry.set_trusted(req.match_info["id"], trusted)
-    except KeyError:
-        return web.json_response({"error": "Workspace not found"}, status=404)
-    if not trusted and desk.dev_runner is not None and desk.dev_runner.is_running:
-        cur = desk.dev_runner.current_snapshot()
-        if cur is not None and cur.workspace_id == req.match_info["id"]:
-            await desk.dev_runner.cancel_active()
-    await desk.broadcast_dev_update()
-    await desk.broadcast_context_update()
-    return web.json_response({"ok": True, "workspace": rec.to_local_dict()})
-
-
-async def handle_desk_admin_dev_select(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.dev_tasks_enabled or desk.workspace_registry is None:
-        return web.json_response({"error": "Developer workspaces disabled"}, status=404)
-    try:
-        rec = desk.workspace_registry.select_active(req.match_info["id"])
-    except KeyError:
-        return web.json_response({"error": "Workspace not found"}, status=404)
-    await desk.broadcast_dev_update()
-    await desk.broadcast_context_update()
-    return web.json_response({"ok": True, "workspace": rec.to_local_dict() if rec else None})
-
-
-async def handle_desk_admin_dev_remove(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.dev_tasks_enabled or desk.workspace_registry is None:
-        return web.json_response({"error": "Developer workspaces disabled"}, status=404)
-    ok = desk.workspace_registry.remove(req.match_info["id"])
-    if not ok:
-        return web.json_response({"error": "Workspace not found"}, status=404)
-    await desk.broadcast_dev_update()
-    await desk.broadcast_context_update()
-    return web.json_response({"ok": True})
-
-
-async def handle_desk_admin_dev_cancel(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.dev_tasks_enabled or desk.dev_runner is None:
-        return web.json_response({"error": "Developer workspaces disabled"}, status=404)
-    snap = await desk.dev_runner.cancel_active()
-    return web.json_response({"ok": snap is not None, "task": snap.to_dict() if snap else None})
-
-
-async def handle_desk_admin_context(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.context_enabled or desk.context_engine is None:
-        return web.json_response({"enabled": False, "profiles": list_profiles(), "connectedDisplays": len(desk.conns)})
-    bundle = desk.context_engine.resolve_bundle()
-    return web.json_response({
-        "enabled": True,
-        "context": bundle.context.to_dict(),
-        "actions": [a.to_dict() for a in bundle.actions],
-        "profiles": list_profiles(),
-        "connectedDisplays": len(desk.conns),
-    })
-
-
-async def handle_desk_admin_context_override(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.context_enabled or desk.context_engine is None:
-        return web.json_response({"error": "Context engine is disabled"}, status=404)
-    body = await _desk_json(req)
-    prof = body.get("profile")
-    try:
-        snap = desk.context_engine.set_manual_override(str(prof) if prof else None)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response({"ok": True, "context": snap.to_dict()})
-
-
-async def handle_desk_admin_context_app(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.context_enabled or desk.context_engine is None:
-        return web.json_response({"error": "Context engine is disabled"}, status=404)
-    body = await _desk_json(req)
-    bid = str(body.get("bundle_id") or "").strip()
-    name = str(body.get("app_name") or bid).strip()
-    if not bid:
-        return web.json_response({"error": "bundle_id is required"}, status=400)
-    snap = desk.context_engine.report_foreground_app(bid, name, immediate=True)
-    if snap is not None:
-        desk._on_context_changed(snap)
-    return web.json_response({"ok": True, "context": desk.context_engine.snapshot().to_dict()})
-
-
-async def handle_desk_admin_events_timeline(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.events_enabled or desk.event_store is None:
-        return web.json_response({"enabled": False, "upcoming": [], "current": [], "completed": [], "notifications": []})
-    cat = req.query.get("category") or None
-    try:
-        limit = max(1, min(int(req.query.get("limit", "100")), 300))
-    except ValueError:
-        limit = 100
-    proj = desk.event_store.timeline_projection(
-        privacy_class="personal",
-        now_ms=int(desk.clock() * 1000),
-        category=cat,
-        limit=limit,
-    )
-    return web.json_response({"enabled": True, **proj})
-
-
-async def handle_desk_admin_notification_action(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.events_enabled or desk.event_store is None:
-        return web.json_response({"error": "Events engine is disabled"}, status=404)
-    body = await _desk_json(req)
-    action = str(body.get("action") or "").strip()
-    if action not in ("acknowledged", "dismissed_loy", "dismissed_source"):
-        return web.json_response({"error": "Invalid notification action"}, status=400)
-    nid = req.match_info["id"]
-    rec, st = desk.event_store.transition_notification(
-        notification_id=nid,
-        state=action,
-        now_ms=int(desk.clock() * 1000),
-    )
-    desk._on_event_recorded(rec)
-    return web.json_response({"ok": True, "notification": st, "seq": rec.seq})
-
-
-async def handle_desk_admin_deck_studio_state(req: web.Request) -> web.Response:
-    from app.desk_deck_studio import build_action_catalog
-    desk = _desk(req)
-    reg = desk.command_router.registry if desk.command_router is not None else None
-    catalog = build_action_catalog(reg)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"enabled": False, "action_catalog": catalog})
-    return web.json_response({"enabled": True, **desk.deck_studio.snapshot(catalog)})
-
-
-async def handle_desk_admin_deck_studio_draft(req: web.Request) -> web.Response:
-    from app.desk_deck_studio import build_action_catalog
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    body = await _desk_json(req)
-    reg = desk.command_router.registry if desk.command_router is not None else None
-    allowed = {a["action_id"] for a in build_action_catalog(reg)}
-    ok, res = desk.deck_studio.save_draft(
-        body.get("profiles") or {},
-        allowed,
-        base_revision=body.get("base_revision"),
-    )
-    status = 200 if ok else (409 if res.get("error") == "conflict" else 400)
-    return web.json_response(res, status=status)
-
-
-async def handle_desk_admin_deck_studio_duplicate(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    body = await _desk_json(req)
-    ok, res = desk.deck_studio.duplicate_profile(
-        str(body.get("source_id") or ""),
-        str(body.get("new_id") or ""),
-        str(body.get("new_name") or ""),
-    )
-    return web.json_response(res, status=200 if ok else 400)
-
-
-async def handle_desk_admin_deck_studio_reset(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    return web.json_response(desk.deck_studio.reset_defaults())
-
-
-async def handle_desk_admin_deck_studio_publish(req: web.Request) -> web.Response:
-    from app.desk_deck_studio import build_action_catalog
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    body = await _desk_json(req)
-    reg = desk.command_router.registry if desk.command_router is not None else None
-    allowed = {a["action_id"] for a in build_action_catalog(reg)}
-    targets = body.get("device_ids")
-    if not isinstance(targets, list) or not targets:
-        targets = [d["id"] for d in desk.displays]
-    online = set(desk.conns.keys())
-    ok, res = desk.deck_studio.publish(
-        allowed,
-        target_device_ids=[str(t) for t in targets],
-        online_device_ids=online,
-        base_revision=body.get("base_revision"),
-    )
-    if not ok:
-        return web.json_response(res, status=409 if res.get("error") == "conflict" else 400)
-    for did in targets:
-        if did in online:
-            await desk.push_deck_layout_to_device(str(did))
-    return web.json_response(res)
-
-
-async def handle_desk_admin_deck_studio_rollback(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    targets = [d["id"] for d in desk.displays]
-    online = set(desk.conns.keys())
-    ok, res = desk.deck_studio.rollback(targets, online)
-    if not ok:
-        return web.json_response(res, status=400)
-    for did in targets:
-        if did in online:
-            await desk.push_deck_layout_to_device(str(did))
-    return web.json_response(res)
-
-
-async def handle_desk_admin_deck_studio_device(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    did = req.match_info["id"]
-    body = await _desk_json(req)
-    ok, res = desk.deck_studio.set_device_config(
-        did,
-        display_role=body.get("display_role"),
-        orientation=body.get("orientation"),
-        layout_mode=body.get("layout_mode"),
-        placement=body.get("placement"),
-        assigned_profiles=body.get("assigned_profiles"),
-    )
-    return web.json_response(res, status=200 if ok else 400)
-
-
-async def handle_desk_admin_deck_studio_export(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    return web.json_response(desk.deck_studio.export_config())
-
-
-async def handle_desk_admin_deck_studio_import(req: web.Request) -> web.Response:
-    from app.desk_deck_studio import build_action_catalog
-    desk = _desk(req)
-    if not desk.deck_studio_enabled or desk.deck_studio is None:
-        return web.json_response({"error": "Deck Studio disabled"}, status=404)
-    body = await _desk_json(req)
-    reg = desk.command_router.registry if desk.command_router is not None else None
-    allowed = {a["action_id"] for a in build_action_catalog(reg)}
-    ok, res = desk.deck_studio.import_config(body, allowed)
-    return web.json_response(res, status=200 if ok else 400)
-
-
-async def handle_desk_admin_integrations(req: web.Request) -> web.Response:
-    from app.desk_deck_studio import integration_health_snapshot
-    desk = _desk(req)
-    led_connected = bool(getattr(state, "connected", False))
-    return web.json_response({"integrations": integration_health_snapshot(desk, led_connected=led_connected)})
-
-
-async def handle_desk_admin_automations_simulate(req: web.Request) -> web.Response:
-    """Safe dry-run evaluation of desk rules against simulated signals (never mutates live desk state)."""
-    from app.desk_rules import RULES, active_rule
-    body = await _desk_json(req)
-    desk = _desk(req)
-    app_name = str(body.get("app") or "")
-    hour = int(body.get("hour", 14))
-    is_coding = any(k in app_name.lower() for k in ("studio", "code", "xcode", "cursor", "terminal", "iterm", "intellij"))
-    sim_signals = {
-        "macMeeting": {"title": "Simulated Meeting"} if bool(body.get("meeting", False)) else None,
-        "inCall": bool(body.get("in_call", False)),
-        "idleSeconds": int(body.get("idle", 0)),
-        "minuteOfDay": max(0, min(1439, hour * 60)),
-        "isCoding": is_coding,
-        "frontApp": app_name,
-    }
-    sim_settings = {**desk.rules_settings, "enabled": True}
-    hit = active_rule(sim_signals, sim_settings)
-    matched, reason = hit if hit is not None else (None, None)
-    return web.json_response({
-        "simulated": True,
-        "matched_rule": matched["id"] if matched else None,
-        "scene": matched["scene"] if matched else None,
-        "reason": reason or "No rule matched simulated inputs",
-        "priority_order": [r["id"] for r in sorted(RULES, key=lambda x: x["priority"], reverse=True)],
-    })
-
-
-async def handle_desk_admin_pause(req: web.Request) -> web.Response:
-    desk = _desk(req)
-    body = await _desk_json(req)
-    if desk.deck_studio is not None:
-        res = desk.deck_studio.set_pause_flags(
-            automation_paused=body.get("automation_paused"),
-            notifications_paused=body.get("notifications_paused"),
-        )
-    else:
-        res = {
-            "automation_paused": bool(body.get("automation_paused", False)),
-            "notifications_paused": bool(body.get("notifications_paused", False)),
-        }
-    if body.get("automation_paused") is not None:
-        desk.rules_settings["enabled"] = not bool(body["automation_paused"])
-    return web.json_response({"ok": True, **res})
-
-
-async def handle_desk_admin_layout(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        await _desk(req).set_layout(req.match_info["id"], str(body.get("scene", "")), body.get("items"))
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_alerts(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        await _desk(req).set_display_alerts(req.match_info["id"], bool(body.get("on")))
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_captions(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        await _desk(req).set_display_captions(req.match_info["id"], bool(body.get("on")))
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_slideshow(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        await _desk(req).set_display_slideshow(req.match_info["id"], body.get("seconds", 0))
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_role(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        await _desk(req).set_display_role(req.match_info["id"], str(body.get("role", "")))
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_scopes(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        await _desk(req).set_display_scopes(req.match_info["id"], body.get("scopes"))
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_rotate_token(req: web.Request) -> web.Response:
-    try:
-        new_token = await _desk(req).rotate_display_token(req.match_info["id"])
-    except KeyError:
-        return web.json_response({"error": "No such display"}, status=404)
-    return web.json_response({"ok": True, "token": new_token})
-
-
-async def handle_desk_admin_pairing_qr(req: web.Request) -> web.Response:
-    try:
-        payload = _desk(req).pairing_qr_payload(_detect_lan_ip(), state.bound_port or 18420)
-    except RuntimeError as exc:
-        return web.json_response({"error": str(exc)}, status=409)
-    try:
-        import qrcode  # type: ignore
-
-        qr = qrcode.QRCode(border=2, box_size=6)
-        qr.add_data(str(payload["uri"]))
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        payload = {**payload, "qrDataUrl": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")}
-    except Exception:
-        pass
-    return web.json_response(payload)
-
-
-async def handle_desk_admin_rules(req: web.Request) -> web.Response:
-    try:
-        await _desk(req).update_rules(await _desk_json(req))
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_join(req: web.Request) -> web.Response:
-    body = await _desk_json(req)
-    try:
-        _desk(req).answer_join(req.match_info["id"], bool(body.get("allow")))
-    except KeyError:
-        return web.json_response({"error": "This request expired. Ask the display to try again."}, status=404)
-    await _desk(req).broadcast_state()
-    return web.json_response(_desk(req).public())
-
-
-async def handle_desk_admin_remove(req: web.Request) -> web.Response:
-    await _desk(req).remove_display(req.match_info["id"])
-    return web.json_response(_desk(req).public())
-
-
 async def _record_led_override(req: web.Request, content: str, label: str) -> None:
     """Record an explicit LED-only override on the Desk OS hub after a successful upload (SM-1)."""
     desk = req.app.get(DESK_KEY)
@@ -4374,7 +3709,9 @@ async def _stop_bg_tasks(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
-    app = web.Application(client_max_size=32 * 1024 * 1024, middlewares=[errors_and_headers_middleware, local_auth_middleware])
+    app = web.Application(client_max_size=32 * 1024 * 1024, middlewares=[errors_and_headers_middleware, lan_access.local_auth_middleware])
+    desk_admin.bind(get_state=lambda: state)  # read at call time: tests swap the server's state
+    intelligence_routes.bind(recording_led=lambda on: _spawn_led_task(_led_recording(on)))
     app.on_startup.append(_start_bg_tasks)
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
@@ -4433,12 +3770,7 @@ def create_app() -> web.Application:
         app.router.add_static("/gifs", GIFS_DIR)
     USER_GIFS_DIR.mkdir(parents=True, exist_ok=True)
     app.router.add_static("/user_gifs", USER_GIFS_DIR)
-    app.router.add_get("/api/auth/status", handle_auth_status)
-    app.router.add_post("/api/auth/login", handle_auth_login)
-    app.router.add_post("/api/auth/set_password", handle_auth_set_password)
-    app.router.add_post("/api/auth/logout", handle_auth_logout)
-    app.router.add_get("/api/auth/sessions", handle_auth_sessions)
-    app.router.add_post("/api/auth/sessions", handle_auth_sessions)
+    lan_access.add_routes(app.router, on_password_changed=_close_phone_sockets)
     app.router.add_get("/api/status", handle_status)
     app.router.add_get("/api/phone_connect", handle_phone_connect)
     app.router.add_get("/api/packets", handle_packets)
@@ -4578,327 +3910,6 @@ def create_app() -> web.Application:
     app.router.add_post("/api/desk/admin/pixel/import", handle_desk_admin_pixel_import)
     app.router.add_post("/api/smart_config", handle_smart_config)
     return app
-
-
-async def handle_desk_admin_audio_state(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"enabled": False})
-    displays = [
-        {"id": d["id"], "name": d.get("name", ""), "kind": d.get("kind", ""), "online": d["id"] in desk.conns}
-        for d in desk.displays
-    ]
-    return web.json_response(desk.audio_engine.state_snapshot(connected_displays=displays))
-
-
-async def handle_desk_admin_audio_start(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    data = await req.json() if req.can_read_body else {}
-    session = await desk.audio_engine.start_session(
-        consent=bool(data.get("consent", False)),
-        source=str(data.get("source") or "mac_mic"),
-        model_id=data.get("model_id"),
-        language=str(data.get("language") or "auto"),
-        processor_id=str(data.get("processor_id") or "mac_metal"),
-        file_path=data.get("file_path"),
-        title=data.get("title"),
-    )
-    if desk.audio_engine.recording_active:  # live microphone capture, not file transcription
-        _spawn_led_task(_led_recording(True))
-    return web.json_response({"ok": True, "session": session})
-
-
-async def handle_desk_admin_audio_pause(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    return web.json_response({"ok": True, "session": await desk.audio_engine.pause_session()})
-
-
-async def handle_desk_admin_audio_resume(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    return web.json_response({"ok": True, "session": await desk.audio_engine.resume_session()})
-
-
-async def handle_desk_admin_audio_stop(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    session = await desk.audio_engine.stop_session()
-    _spawn_led_task(_led_recording(False))
-    return web.json_response({"ok": True, "session": session})
-
-
-async def handle_desk_admin_audio_cancel(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    await desk.audio_engine.cancel_session()
-    _spawn_led_task(_led_recording(False))
-    return web.json_response({"ok": True})
-
-
-async def handle_desk_admin_audio_bookmark(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    data = await req.json() if req.can_read_body else {}
-    bm = await desk.audio_engine.add_bookmark(str(data.get("label") or "Bookmark"))
-    return web.json_response({"ok": True, "bookmark": bm})
-
-
-async def handle_desk_admin_audio_save(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    data = await req.json() if req.can_read_body else {}
-    saved = await desk.audio_engine.save_active_session(title=data.get("title"))
-    return web.json_response({"ok": True, "session": saved})
-
-
-async def handle_desk_admin_audio_discard(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    await desk.audio_engine.discard_active_session()
-    _spawn_led_task(_led_recording(False))
-    return web.json_response({"ok": True})
-
-
-async def handle_desk_admin_audio_sessions(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"enabled": False, "sessions": []})
-    q = req.query.get("q", "")
-    return web.json_response({"enabled": True, "sessions": desk.audio_engine.store.list_sessions(query=q)})
-
-
-async def handle_desk_admin_audio_session_get(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    sess = desk.audio_engine.store.get_session(req.match_info["id"])
-    if not sess:
-        return web.json_response({"error": "Session not found"}, status=404)
-    return web.json_response({"ok": True, "session": sess})
-
-
-async def handle_desk_admin_audio_session_export(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    fmt = req.query.get("format", "md")
-    res = desk.audio_engine.store.export_session(req.match_info["id"], fmt=fmt)
-    if not res:
-        return web.json_response({"error": "Session not found"}, status=404)
-    ctype, body = res
-    return web.Response(text=body, headers={"Content-Type": ctype})
-
-
-async def handle_desk_admin_audio_session_delete(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    deleted = desk.audio_engine.store.delete_session(req.match_info["id"])
-    if not deleted:
-        return web.json_response({"error": "Session not found"}, status=404)
-    return web.json_response({"ok": True})
-
-
-async def handle_desk_admin_audio_privacy(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    from app.audio_intelligence.store import AudioPrivacyPrefs
-    data = await req.json() if req.can_read_body else {}
-    cur = desk.audio_engine.store.get_privacy_prefs().to_dict()
-    cur.update({k: v for k, v in data.items() if k in cur})
-    saved = desk.audio_engine.store.save_privacy_prefs(AudioPrivacyPrefs.from_dict(cur))
-    return web.json_response({"ok": True, "privacy": saved.to_dict()})
-
-
-async def handle_desk_admin_meeting_models(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.meeting_intelligence_enabled or desk.meeting_pipeline is None:
-        return web.json_response({"enabled": False, "available": False, "models": []})
-    info = await asyncio.to_thread(desk.meeting_pipeline.list_local_models)
-    return web.json_response({"enabled": True, **info})
-
-
-async def handle_desk_admin_meeting_generate(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.meeting_intelligence_enabled or desk.meeting_pipeline is None:
-        return web.json_response({"error": "Local Meeting Intelligence is disabled"}, status=400)
-    sid = req.match_info["id"]
-    data = await req.json() if req.can_read_body else {}
-    try:
-        art = await desk.meeting_pipeline.generate_for_session(sid, model_id=data.get("model_id"))
-        return web.json_response({"ok": True, "artifact": art})
-    except KeyError as exc:
-        return web.json_response({"error": str(exc)}, status=404)
-    except asyncio.CancelledError:
-        return web.json_response({"ok": False, "cancelled": True}, status=499)
-
-
-async def handle_desk_admin_meeting_cancel(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.meeting_intelligence_enabled or desk.meeting_pipeline is None:
-        return web.json_response({"error": "Local Meeting Intelligence is disabled"}, status=400)
-    cancelled = await desk.meeting_pipeline.cancel_generation(req.match_info["id"])
-    return web.json_response({"ok": True, "cancelled": cancelled})
-
-
-async def handle_desk_admin_meeting_artifact_get(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    sid = req.match_info["id"]
-    art = desk.audio_engine.store.get_meeting_artifact(sid)
-    prog = desk.meeting_pipeline.generation_status(sid) if desk.meeting_pipeline else {"status": "disabled"}
-    return web.json_response({"ok": True, "artifact": art, "progress": prog})
-
-
-async def handle_desk_admin_meeting_artifact_update(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    sid = req.match_info["id"]
-    data = await req.json() if req.can_read_body else {}
-    art = desk.audio_engine.store.update_meeting_artifact(
-        sid,
-        executive_summary=data.get("executive_summary"),
-        reviewed=data.get("reviewed"),
-        decisions=data.get("decisions"),
-    )
-    if not art:
-        return web.json_response({"error": "Meeting artifact not found"}, status=404)
-    if desk.meeting_pipeline is not None and art.get("reviewed"):
-        sess = desk.audio_engine.store.get_session(sid)
-        if sess:
-            await desk.broadcast_meeting_summary(desk.meeting_pipeline._build_personal_summary_event(sess, art))
-    return web.json_response({"ok": True, "artifact": art})
-
-
-async def handle_desk_admin_meeting_action_update(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    sid = req.match_info["id"]
-    item_id = req.match_info["item_id"]
-    data = await req.json() if req.can_read_body else {}
-    updated = desk.audio_engine.store.update_action_item(
-        sid,
-        item_id,
-        description=data.get("description") if "description" in data else None,
-        owner=data.get("owner") if "owner" in data else ...,
-        deadline=data.get("deadline") if "deadline" in data else ...,
-        confirmed=data.get("confirmed") if "confirmed" in data else None,
-        completed=data.get("completed") if "completed" in data else None,
-    )
-    if not updated:
-        return web.json_response({"error": "Action item not found"}, status=404)
-    return web.json_response({"ok": True, "action_item": updated})
-
-
-async def handle_desk_admin_meeting_actions_export(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.audio_intelligence_enabled or desk.audio_engine is None:
-        return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
-    res = desk.audio_engine.store.export_confirmed_actions(req.match_info["id"], fmt=req.query.get("format", "md"))
-    if not res:
-        return web.json_response({"error": "Session or artifact not found"}, status=404)
-    ctype, body = res
-    return web.Response(text=body, headers={"Content-Type": ctype})
-
-
-async def handle_desk_admin_meeting_ask(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.meeting_intelligence_enabled or desk.meeting_pipeline is None:
-        return web.json_response({"error": "Local Meeting Intelligence is disabled"}, status=400)
-    sid = req.match_info["id"]
-    data = await req.json() if req.can_read_body else {}
-    try:
-        ans = await desk.meeting_pipeline.ask_meeting(
-            sid,
-            str(data.get("question") or ""),
-            model_id=data.get("model_id"),
-        )
-        return web.json_response({"ok": True, **ans})
-    except KeyError as exc:
-        return web.json_response({"error": str(exc)}, status=404)
-
-
-async def handle_desk_admin_assistant_state(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.assistant_enabled or desk.assistant is None:
-        return web.json_response({"enabled": False})
-    from app.assistant.models import ASSISTANT_CATALOG
-    llm = (
-        await asyncio.to_thread(desk.meeting_pipeline.list_local_models)
-        if desk.meeting_pipeline is not None
-        else {"available": False, "models": []}
-    )
-    return web.json_response({
-        "enabled": True,
-        "context_revision": desk.current_context_revision(),
-        "catalog": [s.to_dict() for s in ASSISTANT_CATALOG.values()],
-        "suggestions": desk.get_contextual_suggestions(None),
-        "suggestions_enabled": bool(desk.suggestions and desk.suggestions.enabled),
-        "llm": llm,
-    })
-
-
-async def handle_desk_admin_assistant_resolve(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.assistant_enabled or desk.assistant is None:
-        return web.json_response({"error": "Contextual Assistant is disabled"}, status=400)
-    data = await req.json() if req.can_read_body else {}
-    resolved = await desk.assistant.resolve(
-        str(data.get("utterance") or ""),
-        selected_meeting_id=data.get("selected_meeting_id"),
-        use_llm_fallback=bool(data.get("use_llm", True)),
-        model_id=data.get("model_id"),
-        actor_id="mac_local_admin",
-    )
-    return web.json_response({"ok": True, "intent": resolved.to_dict()})
-
-
-async def handle_desk_admin_assistant_execute(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.assistant_enabled or desk.assistant is None:
-        return web.json_response({"error": "Contextual Assistant is disabled"}, status=400)
-    data = await req.json() if req.can_read_body else {}
-    res = await desk.assistant.execute(
-        intent_id=str(data.get("intent_id") or ""),
-        params=data.get("params") if isinstance(data.get("params"), dict) else {},
-        display=None,
-        request_id=str(data.get("request_id") or ""),
-        context_revision=int(data.get("context_revision") or 0),
-        confirmed=bool(data.get("confirmed", False)),
-        confirmation_token=data.get("confirmation_token"),
-        is_tls=True,
-    )
-    return web.json_response(res)
-
-
-async def handle_desk_admin_assistant_suggestions_action(req: web.Request) -> web.Response:
-    desk = req.app[DESK_KEY]
-    if not desk.assistant_enabled or desk.suggestions is None:
-        return web.json_response({"error": "Contextual Assistant is disabled"}, status=400)
-    data = await req.json() if req.can_read_body else {}
-    op = str(data.get("op") or "")
-    sid = str(data.get("suggestion_id") or "")
-    if op == "dismiss" and sid:
-        desk.suggestions.dismiss(sid)
-    elif op == "snooze" and sid:
-        desk.suggestions.snooze(sid, minutes=int(data.get("minutes") or 30))
-    elif op == "config":
-        desk.suggestions.set_enabled(bool(data.get("enabled", True)))
-    return web.json_response({"ok": True, "suggestions": desk.get_contextual_suggestions(None)})
 
 
 async def handle_desk_admin_pixel_state(req: web.Request) -> web.Response:

@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import aiohttp
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +34,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from app import server as S  # noqa: E402
 from app import update_signing as U  # noqa: E402
 from app import lan as LAN
+from app import lan_access as ACCESS
 from app import updater as UPD
 from app import work_schedule as WS  # noqa: E402
 from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin  # noqa: E402
@@ -97,8 +99,8 @@ def fresh_server(monkeypatch: pytest.MonkeyPatch):
     for p in _DATA_DIR.iterdir():
         shutil.rmtree(p) if p.is_dir() else p.unlink()
     monkeypatch.setattr(S, "state", S.ControllerState())
-    monkeypatch.setattr(S, "LAN_AUTH", LanAuthStore(S.LAN_AUTH_FILE))
-    monkeypatch.setattr(S, "LOGIN_LIMITER", LoginRateLimiter())
+    monkeypatch.setattr(ACCESS, "LAN_AUTH", LanAuthStore(ACCESS.LAN_AUTH_FILE))
+    monkeypatch.setattr(ACCESS, "LOGIN_LIMITER", LoginRateLimiter())
     monkeypatch.setattr(S, "MockTransport", PanelMock)
     WS._schedule_cache.update(mtime=None, data=None)
     yield
@@ -307,7 +309,7 @@ def test_concurrent_uploads_never_hit_the_visible_slot():
 @pytest.fixture
 def as_lan_client(monkeypatch: pytest.MonkeyPatch):
     """Requests carrying X-Test-LAN: 1 are treated as coming from a phone on Wi-Fi."""
-    monkeypatch.setattr(S, "_is_loopback_req", lambda req: req.headers.get("X-Test-LAN") != "1")
+    monkeypatch.setattr(ACCESS, "_is_loopback_req", lambda req: req.headers.get("X-Test-LAN") != "1")
     return {"X-Test-LAN": "1"}
 
 
@@ -362,6 +364,26 @@ def test_lan_locked_until_password_then_sessions(as_lan_client):
         c.session.cookie_jar.clear()
         await c.post("/api/auth/set_password", json={"password": "another-pw"})
         assert (await c.get("/api/status", headers=auth2)).status == 401
+    run(body)
+
+
+def test_password_change_closes_phone_websockets(as_lan_client):
+    lan = as_lan_client
+
+    async def body(c):
+        assert (await c.post("/api/auth/set_password", json={"password": "secret-pw"})).status == 200
+        r = await c.post("/api/auth/login", json={"password": "secret-pw"}, headers=lan)
+        token = (await r.json())["token"]
+        phone = await c.ws_connect(f"/ws?token={token}", headers=lan)
+        mac = await c.ws_connect("/ws")
+        assert (await phone.receive_json())["event"] == "status_update"
+        assert (await mac.receive_json())["event"] == "status_update"
+        await c.post("/api/auth/set_password", json={"password": "another-pw"})
+        while (msg := await phone.receive(timeout=5)).type != aiohttp.WSMsgType.CLOSE:
+            assert msg.type == aiohttp.WSMsgType.TEXT, msg
+        assert msg.data == 4401
+        assert not mac.closed
+        await mac.close()
     run(body)
 
 
@@ -1424,3 +1446,22 @@ def test_http_gateway_serves_plain_http_with_standard_profile(monkeypatch: pytes
 
     plist = (ROOT / "macos" / "com.loystudio.gateway.plist").read_text()
     assert "<string>--lan</string>" in plist and "<string>--http</string>" in plist
+
+
+def test_audio_routes_drive_the_recording_led_through_the_server(monkeypatch: pytest.MonkeyPatch):
+    """app/intelligence_routes.py reaches the server's recording LED through the hook bound in create_app."""
+    from app import intelligence_routes as IR
+
+    seen: List[bool] = []
+
+    async def fake_led(on: bool) -> None:
+        seen.append(on)
+    monkeypatch.setattr(S, "_led_recording", fake_led)
+
+    async def body(_c):
+        IR._recording_led(True)
+        IR._recording_led(False)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert seen == [True, False]
+    run(body)
