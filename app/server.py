@@ -212,6 +212,9 @@ from app.desk_admin import (  # noqa: E402  (see app/desk_admin.py)
 )
 from app import intelligence_routes  # noqa: E402  (audio, meeting, assistant routes)
 from app.intelligence_routes import (  # noqa: E402  (see app/intelligence_routes.py)
+    handle_desk_admin_meetings,
+    handle_desk_admin_meeting_export,
+    handle_desk_admin_meeting_delete,
     handle_desk_admin_audio_state,
     handle_desk_admin_audio_start,
     handle_desk_admin_audio_pause,
@@ -3488,8 +3491,12 @@ async def handle_desk_join_status(req: web.Request) -> web.Response:
     return web.json_response(_desk(req).join_status(req.match_info["id"], requester_ip=req.remote or ""))
 
 
+DESK_WS_MAX_MSG = 2 * 1024 * 1024
+
+
 async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
-    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=64 * 1024)
+    # Room for one meeting transcript sent from a phone (`meeting.import`, about 1 KB a minute).
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=DESK_WS_MAX_MSG)
     await ws.prepare(req)
     desk = _desk(req)
     try:
@@ -3587,6 +3594,8 @@ async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
                 await desk.send_context_snapshot(current, msg_type="context.snapshot")
             elif mtype == "dev.workspace.select" and proto_v >= 1:
                 await desk.handle_dev_workspace_select(current, msg, is_tls=is_tls)
+            elif mtype == "meeting.import":
+                await desk.handle_meeting_import(current, msg, is_tls=is_tls)
             elif mtype == "notification.ingest" and proto_v >= 1:
                 await desk.handle_notification_ingest(current, msg, is_tls=is_tls)
             elif mtype == "notification.reconcile" and proto_v >= 1:
@@ -3902,6 +3911,9 @@ def create_app() -> web.Application:
     app.router.add_get("/api/desk/admin/integrations", handle_desk_admin_integrations)
     app.router.add_post("/api/desk/admin/automations/simulate", handle_desk_admin_automations_simulate)
     app.router.add_post("/api/desk/admin/pause", handle_desk_admin_pause)
+    app.router.add_get("/api/desk/admin/meetings", handle_desk_admin_meetings)
+    app.router.add_get("/api/desk/admin/meetings/{id}/export", handle_desk_admin_meeting_export)
+    app.router.add_delete("/api/desk/admin/meetings/{id}", handle_desk_admin_meeting_delete)
     app.router.add_get("/api/desk/admin/audio/state", handle_desk_admin_audio_state)
     app.router.add_post("/api/desk/admin/audio/session/start", handle_desk_admin_audio_start)
     app.router.add_post("/api/desk/admin/audio/session/pause", handle_desk_admin_audio_pause)

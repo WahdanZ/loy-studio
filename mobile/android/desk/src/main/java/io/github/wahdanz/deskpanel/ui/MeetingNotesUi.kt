@@ -19,7 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
@@ -39,7 +42,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.wahdanz.deskpanel.DeskController
+import io.github.wahdanz.deskpanel.data.MeetingExport
 import io.github.wahdanz.deskpanel.data.MeetingNoteRecord
+import io.github.wahdanz.deskpanel.hub.HubClient
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -225,6 +234,19 @@ fun MeetingNotesScreen(
         // Status line
         state.statusMessage?.let { msg ->
             Text(msg, color = if (state.isRecording) RECORD_RED else Desk.muted, fontSize = 13.sp)
+        }
+
+        // A finished meeting: share it, or keep a copy on the Mac.
+        if (!showHistory && active != null && !state.isRecording && active.endedAt != null) {
+            val context = LocalContext.current
+            val link by ctl.hubClient.link.collectAsState()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DeskButton("Share as Markdown", small = true, onClick = { shareMeeting(context, active, MeetingExport.Format.MARKDOWN) })
+                DeskButton("Share as text", small = true, onClick = { shareMeeting(context, active, MeetingExport.Format.TEXT) })
+                if (link is HubClient.Link.Connected) {
+                    DeskButton("Send to Mac", small = true, onClick = { ctl.sendMeetingToMac(active.id) })
+                }
+            }
         }
 
         if (showHistory) {
@@ -480,6 +502,27 @@ private fun MeetingHistoryPane(
     onDelete: (String) -> Unit,
 ) {
     val fmt = remember { SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()) }
+    // Deleting removes the transcript for good, so it always asks first.
+    var confirmDelete by remember { mutableStateOf<MeetingNoteRecord?>(null) }
+    confirmDelete?.let { r ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            containerColor = Desk.card,
+            title = { Text("Delete this meeting?", color = Desk.text) },
+            text = {
+                Text(
+                    "\"${r.title}\" (${fmt.format(Date(r.startedAt))}): its transcript, notes and to-dos are removed from this phone. Share it first to keep a copy.",
+                    color = Desk.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onDelete(r.id); confirmDelete = null }) { Text("Delete", color = RECORD_RED) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("Keep", color = Desk.text) }
+            },
+        )
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -515,10 +558,28 @@ private fun MeetingHistoryPane(
                     "✕",
                     color = Desk.dim,
                     fontSize = 18.sp,
-                    modifier = Modifier.padding(4.dp).clickableNoRipple { onDelete(r.id) },
+                    modifier = Modifier.padding(4.dp).clickableNoRipple { confirmDelete = r },
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
     }
+}
+
+/** Opens the share sheet with the meeting as a file (and as text when it is short). */
+private fun shareMeeting(context: Context, record: MeetingNoteRecord, format: MeetingExport.Format) {
+    val body = MeetingExport.render(record, format)
+    // Shared from the cache, so a copy never piles up in the app's files.
+    val dir = File(context.cacheDir, "meeting-exports").apply { mkdirs() }
+    dir.listFiles()?.forEach { it.delete() }
+    val file = File(dir, MeetingExport.fileName(record, format)).apply { writeText(body, Charsets.UTF_8) }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = format.mime
+        putExtra(Intent.EXTRA_SUBJECT, record.title)
+        putExtra(Intent.EXTRA_STREAM, uri)
+        if (body.length <= 100_000) putExtra(Intent.EXTRA_TEXT, body)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, "Share meeting").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }

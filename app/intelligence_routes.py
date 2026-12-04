@@ -323,3 +323,44 @@ async def handle_desk_admin_assistant_suggestions_action(req: web.Request) -> we
     elif op == "config":
         desk.suggestions.set_enabled(bool(data.get("enabled", True)))
     return web.json_response({"ok": True, "suggestions": desk.get_contextual_suggestions(None)})
+
+
+# --- Saved meetings: always on, so meetings sent from a phone can be read without live recording ---
+
+def _meetings_list_item(s: dict) -> dict:
+    return {
+        "id": s["session_id"],
+        "title": s["title"],
+        "source": s["source"],
+        "startedAt": s["started_at_ms"],
+        "durationMs": s["duration_ms"],
+        "lines": s["segment_count"],
+    }
+
+
+async def handle_desk_admin_meetings(req: web.Request) -> web.Response:
+    store = req.app[DESK_KEY].meeting_store()
+    sessions = await asyncio.to_thread(store.list_sessions, req.query.get("q", ""), 200)
+    return web.json_response({"meetings": [_meetings_list_item(s) for s in sessions]})
+
+
+async def handle_desk_admin_meeting_export(req: web.Request) -> web.Response:
+    fmt = req.query.get("format", "md")
+    if fmt not in ("md", "txt"):
+        return web.json_response({"error": "format must be md or txt"}, status=400)
+    store = req.app[DESK_KEY].meeting_store()
+    res = await asyncio.to_thread(store.export_session, req.match_info["id"], fmt)
+    if not res:
+        return web.json_response({"error": "Meeting not found"}, status=404)
+    ctype, body = res
+    headers = {"Content-Type": ctype}
+    if req.query.get("download") == "1":
+        headers["Content-Disposition"] = f'attachment; filename="meeting.{fmt}"'
+    return web.Response(text=body, headers=headers)
+
+
+async def handle_desk_admin_meeting_delete(req: web.Request) -> web.Response:
+    store = req.app[DESK_KEY].meeting_store()
+    if not await asyncio.to_thread(store.delete_session, req.match_info["id"]):
+        return web.json_response({"error": "Meeting not found"}, status=404)
+    return web.json_response({"ok": True})
