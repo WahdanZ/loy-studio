@@ -119,7 +119,7 @@
       if (s) ledState = s;
       deskAvailable = true;
     } catch (err) {
-      if (err.status === 403 || /only available on the Mac|Not available/i.test(err.message)) {
+      if ([403, 404, 501].includes(err.status) || /only available on the Mac|Not available/i.test(err.message)) {
         deskAvailable = false;
         stopPolling();
         hideDeskOnlyNav();
@@ -317,7 +317,8 @@
     const mount = document.getElementById("homeDeskMount");
     const legacy = document.getElementById("homeLegacyFallback");
     if (!mount) return;
-    if (!available || !s) {
+    // The phone app has no Desk hub: its local API answers 404, so show the LED-only Home.
+    if (!available || !s || !Array.isArray(s.scenes)) {
       mount.replaceChildren();
       if (legacy) legacy.classList.remove("hidden");
       return;
