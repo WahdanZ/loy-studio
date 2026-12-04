@@ -3,11 +3,7 @@
 **Reviewed:** `main` @ `36ae1bb` (tag `v4.4.11`, 2026-11-29), run on MockTransport with two simulated desk displays.
 **Status:** proposal for review. Nothing in production code was changed. Everything here lives under `docs/ux-review/`.
 
-| Open first | |
-|---|---|
-| ▶ **Interactive prototype** | [`prototype/index.html`](prototype/index.html). Open the file directly; no server or network needed. The **Prototype** button (bottom right) switches states: first run, LED disconnected, host unavailable, simulate meeting, simulate join, light/dark. Deep links: `#screens/pixel`, `#builder/pixel`, `#automations/rules`, `#library/hw_synthwave_sun`, `?state=hostdown`, `?theme=light`. |
-| ⇄ **Before / after** | [`compare.html`](compare.html): 11 side-by-side pairs with issue notes |
-| 🎨 **Visual directions** | [`prototype/directions.html`](prototype/directions.html) |
+The screenshots, interactive prototype, before/after viewer (`compare.html`) and Playwright capture scripts were removed to keep the repository small. They remain in git history: `git show 3a45b1c:docs/ux-review/compare.html`, `git checkout 3a45b1c -- docs/ux-review/prototype docs/ux-review/screenshots`. Paths to them below refer to that commit.
 
 ## Executive assessment
 
@@ -35,11 +31,11 @@ The redesign is implementable in the current stack (aiohttp + vanilla JS/CSS + p
 | 6 | Three alternative navigation architectures | [04](04-information-architecture.md) |
 | 7 | Recommended product structure | [02](02-product-identity.md), [04 › Decision](04-information-architecture.md#decision) |
 | 8 | User journey diagrams | [10 › User journeys](10-workflow-validation.md#user-journeys) |
-| 9 | Before-and-after screen comparisons | [compare.html](compare.html), [05](05-screen-redesigns.md) |
+| 9 | Before-and-after screen comparisons | [05](05-screen-redesigns.md) (viewer in git history) |
 | 10 | Three visual design directions | [08](08-visual-directions.md) |
-| 11 | Recommended design system | [09](09-design-system.md), [`prototype/tokens.css`](prototype/tokens.css) |
-| 12 | High-fidelity screen mockups | [`screenshots/proposed/`](screenshots/proposed/) (rendered from the prototype at 1280, 1440, 1920, mobile portrait and landscape) |
-| 13 | Interactive HTML prototype | [`prototype/`](prototype/index.html) |
+| 11 | Recommended design system | [09](09-design-system.md), `app/static/tokens.css` |
+| 12 | High-fidelity screen mockups | `screenshots/proposed/` in git history (rendered at 1280, 1440, 1920, mobile portrait and landscape) |
+| 13 | Interactive HTML prototype | `prototype/` in git history |
 | 14 | Feature migration matrix | [04 › Migration](04-information-architecture.md#feature-migration-matrix) |
 | 15 | Cross-platform experience strategy | [06](06-cross-platform.md) |
 | 16 | Incremental implementation roadmap | [11](11-roadmap-and-backlog.md) |
@@ -63,14 +59,7 @@ docs/ux-review/
 ├── 09-design-system.md
 ├── 10-workflow-validation.md
 ├── 11-roadmap-and-backlog.md
-├── 12-accessibility-regression-checklist.md
-├── compare.html                  ← before/after viewer
-├── prototype/                    ← index.html, proto.js, proto.css, tokens.css, data.js, assets.js, directions.html
-├── screenshots/
-│   ├── current/                  ← v4.4.11 with 2 displays joined (32 shots)
-│   ├── current-empty/            ← v4.4.11, no displays (incl. join-pending)
-│   └── proposed/                 ← prototype renders
-└── tools/                        ← capture_current.py, capture_prototype.py (Playwright)
+└── 12-accessibility-regression-checklist.md
 ```
 
 ## Answers to "what problem, why this, how do we verify?"
