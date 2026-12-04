@@ -45,9 +45,11 @@ import io.github.wahdanz.deskpanel.hub.LayoutItem
 import org.json.JSONObject
 
 /**
- * Unified tabbed control UI shared by RemoteScreen and HostScreen, matching the Mac Displays UI:
+ * Control UI shared by RemoteScreen and HostScreen:
  *   Top: Scenes + Focus timer bar, Join requests banner
- *   Tabs: Displays (with live mini previews + 1-click show/hide card chips) | Layouts | Rules
+ *   Screens (live mini previews, alerts and remove).
+ * Layouts and rules are edited only where the hub lives: Deck Studio on the Mac for a Remote, or
+ * the Layouts / Rules tabs on a phone Host (no Mac). A Remote passes null for both editors.
  */
 class ControlHubActions(
     val onSelectScene: (String?) -> Unit,
@@ -56,9 +58,9 @@ class ControlHubActions(
     val onAnswerJoin: (id: String, allow: Boolean) -> Unit,
     val onToggleAlerts: (displayId: String, on: Boolean) -> Unit,
     val onToggleRemote: ((displayId: String, on: Boolean) -> Unit)?,
-    val onSaveLayout: (displayId: String, scene: String, items: List<LayoutItem>?) -> Unit,
+    val onSaveLayout: ((displayId: String, scene: String, items: List<LayoutItem>?) -> Unit)?,
     val onRemoveDisplay: (displayId: String) -> Unit,
-    val onUpdateRules: (JSONObject.() -> Unit) -> Unit,
+    val onUpdateRules: ((JSONObject.() -> Unit) -> Unit)?,
     val canRemove: (AdminDisplay) -> Boolean,
     val showAlertLedToggle: Boolean,
 )
@@ -205,16 +207,31 @@ fun ControlHubView(
 
             // Segmented Tabs
             val totalDisplays = (if (isHost) 1 else 0) + state.displayList.size
-            if (activeTab == "layouts" && state.displayList.isEmpty()) activeTab = "displays"
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DeskButton("Screens ($totalDisplays)", small = true, active = activeTab == "displays", onClick = { activeTab = "displays" })
-                DeskButton("Layouts", small = true, enabled = state.displayList.isNotEmpty(), active = activeTab == "layouts", onClick = { activeTab = "layouts" })
-                DeskButton(
-                    if (state.rules.enabled) "Rules · On" else "Rules",
-                    small = true,
-                    active = activeTab == "rules",
-                    onClick = { activeTab = "rules" },
+            val saveLayout = actions.onSaveLayout
+            val updateRules = actions.onUpdateRules
+            if (activeTab == "layouts" && (state.displayList.isEmpty() || saveLayout == null)) activeTab = "displays"
+            if (activeTab == "rules" && updateRules == null) activeTab = "displays"
+            if (saveLayout == null && updateRules == null) {
+                Text(
+                    "Screens ($totalDisplays) · layouts and rules are edited in Deck Studio on the Mac.",
+                    color = Desk.muted,
+                    fontSize = 12.sp,
                 )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DeskButton("Screens ($totalDisplays)", small = true, active = activeTab == "displays", onClick = { activeTab = "displays" })
+                    if (saveLayout != null) {
+                        DeskButton("Layouts", small = true, enabled = state.displayList.isNotEmpty(), active = activeTab == "layouts", onClick = { activeTab = "layouts" })
+                    }
+                    if (updateRules != null) {
+                        DeskButton(
+                            if (state.rules.enabled) "Rules · On" else "Rules",
+                            small = true,
+                            active = activeTab == "rules",
+                            onClick = { activeTab = "rules" },
+                        )
+                    }
+                }
             }
 
             when (activeTab) {
@@ -258,17 +275,19 @@ fun ControlHubView(
                             d = d,
                             state = state,
                             actions = actions,
-                            onOpenLayout = {
-                                editDisplayId = d.id
-                                editScene = state.scene ?: "coding"
-                                activeTab = "layouts"
+                            onOpenLayout = if (saveLayout == null) null else {
+                                {
+                                    editDisplayId = d.id
+                                    editScene = state.scene ?: "coding"
+                                    activeTab = "layouts"
+                                }
                             },
                         )
                     }
                 }
                 "layouts" -> {
                     val picked = state.displayList.firstOrNull { it.id == editDisplayId } ?: state.displayList.firstOrNull()
-                    if (picked != null) {
+                    if (picked != null && saveLayout != null) {
                         editDisplayId = picked.id
                         HubLayoutTab(
                             displays = state.displayList,
@@ -278,11 +297,11 @@ fun ControlHubView(
                             catalog = state.catalog,
                             onPickDisplay = { editDisplayId = it },
                             onSelectScene = { editScene = it },
-                            onSaveItems = { items -> actions.onSaveLayout(picked.id, editScene, items) },
+                            onSaveItems = { items -> saveLayout(picked.id, editScene, items) },
                         )
                     }
                 }
-                "rules" -> HubRulesTab(state, actions)
+                "rules" -> if (updateRules != null) HubRulesTab(state, updateRules, actions.showAlertLedToggle)
             }
 
             Spacer(Modifier.height(20.dp))
@@ -296,7 +315,7 @@ private fun LiveDisplayCard(
     d: AdminDisplay,
     state: AdminState,
     actions: ControlHubActions,
-    onOpenLayout: () -> Unit,
+    onOpenLayout: (() -> Unit)?,
 ) {
     val currentScene = state.scene ?: "coding"
     val sceneObj = state.scenes.firstOrNull { it.id == state.scene }
@@ -332,7 +351,7 @@ private fun LiveDisplayCard(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (items.isEmpty()) {
-                Text("Screen is empty — tap a card below to show it.", color = Desk.dim, fontSize = 11.sp, modifier = Modifier.padding(4.dp))
+                Text(if (actions.onSaveLayout != null) "Screen is empty — tap a card below to show it." else "Screen is empty.", color = Desk.dim, fontSize = 11.sp, modifier = Modifier.padding(4.dp))
             } else {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -358,9 +377,10 @@ private fun LiveDisplayCard(
             }
         }
 
-        // 1-click show / hide toggles
-        Text("Show or hide (${sceneObj?.label ?: "Default"}):", color = Desk.muted, fontSize = 12.sp)
-        FlowRow(
+        // 1-click show / hide toggles (only where layouts are edited on this phone)
+        val saveLayout = actions.onSaveLayout
+        if (saveLayout != null) Text("Show or hide (${sceneObj?.label ?: "Default"}):", color = Desk.muted, fontSize = 12.sp)
+        if (saveLayout != null) FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -372,7 +392,7 @@ private fun LiveDisplayCard(
                     active = on,
                     onClick = {
                         val next = if (on) items.filterNot { it.card == c.id } else items + LayoutItem(c.id, c.w, c.h)
-                        actions.onSaveLayout(d.id, currentScene, next)
+                        saveLayout(d.id, currentScene, next)
                     },
                 )
             }
@@ -393,7 +413,7 @@ private fun LiveDisplayCard(
                     Switch(checked = d.role == "remote", onCheckedChange = { actions.onToggleRemote.invoke(d.id, it) })
                 }
             }
-            DeskButton("Resize / Order", small = true, onClick = onOpenLayout)
+            if (onOpenLayout != null) DeskButton("Resize / Order", small = true, onClick = onOpenLayout)
             if (actions.canRemove(d)) {
                 DeskButton("Remove", small = true, onClick = { actions.onRemoveDisplay(d.id) })
             }
@@ -489,12 +509,12 @@ private fun HubLayoutTab(
 }
 
 @Composable
-private fun HubRulesTab(state: AdminState, actions: ControlHubActions) {
+private fun HubRulesTab(state: AdminState, updateRules: (JSONObject.() -> Unit) -> Unit, showAlertLedToggle: Boolean) {
     val rules = state.rules
     HubCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Automatic rules", color = Desk.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Switch(checked = rules.enabled, onCheckedChange = { on -> actions.onUpdateRules { put("enabled", on) } })
+            Switch(checked = rules.enabled, onCheckedChange = { on -> updateRules { put("enabled", on) } })
         }
         for (r in state.ruleList) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -505,17 +525,17 @@ private fun HubRulesTab(state: AdminState, actions: ControlHubActions) {
                 Switch(
                     checked = rules.rules[r.id] == true,
                     enabled = rules.enabled,
-                    onCheckedChange = { on -> actions.onUpdateRules { put("rules", JSONObject().put(r.id, on)) } },
+                    onCheckedChange = { on -> updateRules { put("rules", JSONObject().put(r.id, on)) } },
                 )
             }
         }
-        if (actions.showAlertLedToggle) {
+        if (showAlertLedToggle) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("LED flashes new alerts", color = Desk.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Switch(
                     checked = rules.alertLed,
                     enabled = rules.enabled,
-                    onCheckedChange = { on -> actions.onUpdateRules { put("alertLed", on) } },
+                    onCheckedChange = { on -> updateRules { put("alertLed", on) } },
                 )
             }
         }
@@ -524,7 +544,7 @@ private fun HubRulesTab(state: AdminState, actions: ControlHubActions) {
             Switch(
                 checked = rules.alertBuzz,
                 enabled = rules.enabled,
-                onCheckedChange = { on -> actions.onUpdateRules { put("alertBuzz", on) } },
+                onCheckedChange = { on -> updateRules { put("alertBuzz", on) } },
             )
         }
     }

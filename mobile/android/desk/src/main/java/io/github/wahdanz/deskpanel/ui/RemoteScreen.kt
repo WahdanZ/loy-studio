@@ -38,9 +38,9 @@ fun RemoteScreen(
             onAnswerJoin = ctl::adminJoin,
             onToggleAlerts = ctl::adminAlerts,
             onToggleRemote = null,
-            onSaveLayout = ctl::adminLayout,
+            onSaveLayout = null, // Deck Studio on the Mac is the only layout editor
             onRemoveDisplay = ctl::adminRemove,
-            onUpdateRules = ctl::adminRules,
+            onUpdateRules = null, // rules are edited on the Mac (Automations)
             canRemove = { it.role != "remote" },
             showAlertLedToggle = true,
         )
