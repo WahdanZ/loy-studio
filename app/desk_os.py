@@ -91,6 +91,9 @@ def _clean_color(color: Any) -> str:
     return col if _HEX_COLOR_RE.match(col) else "#3B82F6"
 HOLD_MODES = ("keep", "hour", "tomorrow", "ts")  # manual "until" choices that hold the lower rules off
 BREAKTHROUGH_RULES = ("meeting", "call")  # rules that still win over a held scene or the focus timer
+# Rules that may replace a scene picked by hand. App rules (a coding app in front) and Away do not:
+# a hand-picked Meeting stays Meeting when Terminal comes to the front.
+MANUAL_BREAKERS = ("meeting", "call", "night")
 MODE_TO_SCENE = {"coding": "coding", "on_air": "meeting", "focus": "focus", "break": "break"}
 
 # The page an offline phone jumps to when a scene starts (with the hub, the layout decides).
@@ -272,6 +275,7 @@ class DeskOS:
         self.scene: Optional[str] = None
         self.scene_since: float = clock()
         self.manual = True
+        self.picked = False  # the scene was picked by a person (not restored after a rule or the timer)
         self.manual_until: Optional[int] = None
         self.manual_until_mode: str = "next"
         self._held_before: Optional[tuple] = None
@@ -1609,6 +1613,7 @@ class DeskOS:
         had_override = self.led_override is not None
         scene_before = self.scene
         self.manual = False
+        self.picked = False
         self.manual_until = None
         self.manual_until_mode = "next"
         self.led_override = None
@@ -1638,6 +1643,7 @@ class DeskOS:
         from_timer: bool = False,
         until: Any = "next",
         by: str = "you",
+        picked: Optional[bool] = None,
     ) -> None:
         if scene is not None and scene not in self.all_scene_ids():
             raise ValueError("Unknown scene")
@@ -1646,6 +1652,7 @@ class DeskOS:
         prev = self.scene
         self.scene = scene
         self.manual = manual
+        self.picked = (manual and not from_timer) if picked is None else picked
         if manual and not from_timer:
             self.manual_until, self.manual_until_mode = self._resolve_until(until)
         else:
@@ -1664,7 +1671,7 @@ class DeskOS:
             ev_by = "rule"
         else:
             until_desc = {
-                "next": "until next automatic change",
+                "next": "until a meeting, call or night",
                 "hour": "for 1 hour",
                 "tomorrow": "until tomorrow morning",
                 "ts": "until scheduled time",
@@ -2297,6 +2304,11 @@ class DeskOS:
         sig["phoneMeetings"] = [names.get(k, "a phone") for k in self.phone_meetings]
 
         top = active_rule(sig, self.rules_settings)
+        if self.picked and top and top[0]["id"] not in MANUAL_BREAKERS:
+            # Only meeting, call and night may replace a hand-picked scene: look past a higher app or
+            # away rule for one of them (night while away from the Mac).
+            only = {**self.rules_settings, "rules": {k: v and k in MANUAL_BREAKERS for k, v in self.rules_settings["rules"].items()}}
+            top = active_rule(sig, only) or top
         rid = top[0]["id"] if top else None
         before = (self.reason, self.meeting, self.alerts, self.agenda)
         self.agenda = mac_agenda(sig.get("macAgenda"), now_ms)
@@ -2332,6 +2344,7 @@ class DeskOS:
         held = self.manual and self.manual_until_mode in HOLD_MODES
         if held and self.manual_until is not None and now_ms >= self.manual_until:
             self.manual = False
+            self.picked = False
             self.manual_until = None
             self.manual_until_mode = "next"
             self.log_activity("Manual scene expired", "Reverting to automatic rules", by="system")
@@ -2368,7 +2381,9 @@ class DeskOS:
             prev = self.rule_now
             self.rule_now = rid
             self.reason = top[1] if top else None
-            if rid:
+            if rid and self.picked and not timer_on and rid not in MANUAL_BREAKERS:
+                pass  # a scene picked by hand outranks app rules; the rule is noted, the scene stays
+            elif rid:
                 if prev is None:
                     self.before_rule = self._before_timer if timer_on else self.scene
                 if timer_on:
@@ -2376,7 +2391,7 @@ class DeskOS:
                 await self.set_scene(top[0]["scene"], manual=False)
             else:
                 if not self.manual and self.scene == self.scene_of_rule(prev):
-                    await self.set_scene(self.before_rule, manual=True)
+                    await self.set_scene(self.before_rule, manual=True, picked=False)
                 self.before_rule = None
             await self.broadcast_state()
             return

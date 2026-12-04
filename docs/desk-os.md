@@ -107,7 +107,7 @@ highest rule that is on:
 | Claude Code needs you | A session's tool call has waited 2 min (likely a permission prompt) | Alert banner on displays | yes |
 
 - A rule acts when it **starts** (or another rule takes over) and when it **ends** (the desk goes
-  back to the scene from before). A scene picked by hand stays until the next rule starts.
+  back to the scene from before). A scene picked by hand stays until a meeting, call or night starts; app rules (coding) and Away never replace it.
 - The focus timer outranks Away, Night and Coding; a meeting or call stops it.
 - Rules turn on when the first display joins, so a LOY Studio user without displays sees no change.
   While they run, LOY Studio's older LED-only context switching (legacy Mac Context, Settings › Advanced) steps aside; on start, a saved Mac Context setup is moved into these rules (`fold_mac_context` in `app/desk_rules.py`).

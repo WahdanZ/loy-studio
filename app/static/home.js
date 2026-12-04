@@ -342,7 +342,7 @@
       whyText = s.auto.reason || "Automatic rule";
     } else if (s.manual) {
       const modeMap = {
-        next: "Until next automatic change",
+        next: "Until a meeting, call or night",
         hour: s.manualUntil ? `Until ${new Date(s.manualUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "For 1 hour",
         tomorrow: "Until tomorrow morning",
         ts: s.manualUntil ? `Until ${new Date(s.manualUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Timed",
@@ -413,7 +413,7 @@
               e.stopPropagation();
               window.LOYUI.menu(e.currentTarget, [
                 { label: `${sc.label} until…` },
-                { text: "Next automatic change", fn: () => post("/api/desk/admin/scene", { scene: sc.id, until: "next" }, `${sc.label} until next rule`) },
+                { text: "Until a meeting, call or night", fn: () => post("/api/desk/admin/scene", { scene: sc.id, until: "next" }, `${sc.label} until a meeting, call or night`) },
                 { text: "For 1 hour", fn: () => post("/api/desk/admin/scene", { scene: sc.id, until: "hour" }, `${sc.label} for 1 hour`) },
                 { text: "Tomorrow morning (08:00)", fn: () => post("/api/desk/admin/scene", { scene: sc.id, until: "tomorrow" }, `${sc.label} until tomorrow`) },
                 { text: "Until I change it", fn: () => post("/api/desk/admin/scene", { scene: sc.id, until: "keep" }, `${sc.label} kept until changed`) },
