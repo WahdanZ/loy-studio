@@ -110,7 +110,7 @@
   }
 
   const UNTIL_TEXT = {
-    next: "until the next automatic change",
+    next: "until a meeting, call or night",
     hour: "held",
     tomorrow: "held until tomorrow morning",
     ts: "held",

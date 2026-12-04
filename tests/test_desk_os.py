@@ -280,25 +280,27 @@ def test_a_held_scene_keeps_lower_rules_out_but_not_a_meeting(tmp_path, until):
     asyncio.run(body())
 
 
-def test_until_next_lets_the_next_rule_take_over(tmp_path):
+def test_until_next_lets_a_meeting_take_over_but_not_away(tmp_path):
     async def body():
         desk, _ = make(tmp_path)
         _rules_on(desk)
         await desk.set_scene("focus", until="next")
-        await desk.evaluate(IDLE)
-        assert desk.scene == "away" and not desk.manual
+        await desk.evaluate(IDLE)  # away is not allowed to replace a scene picked by hand
+        assert desk.scene == "focus" and desk.manual
+        await desk.evaluate({**MEETING, "idleSeconds": 3600})
+        assert desk.scene == "meeting" and not desk.manual
     asyncio.run(body())
 
 
 def test_default_scene_pick_is_until_next(tmp_path):
-    """Phone taps and API calls without "until" keep the old behaviour: the next rule wins."""
+    """Phone taps and API calls without "until": the next meeting, call or night takes over."""
     async def body():
         desk, _ = make(tmp_path)
         _rules_on(desk)
         await desk.set_scene("focus")
         assert desk.manual_until_mode == "next"
-        await desk.evaluate(IDLE)
-        assert desk.scene == "away"
+        await desk.evaluate(MEETING)
+        assert desk.scene == "meeting"
     asyncio.run(body())
 
 

@@ -68,7 +68,7 @@ def test_rule_starts_then_returns_to_the_scene_before(tmp_path):
     asyncio.run(go())
 
 
-def test_a_scene_picked_by_hand_sticks_until_the_next_rule_start(tmp_path):
+def test_a_scene_picked_by_hand_sticks_until_a_meeting_call_or_night(tmp_path):
     async def go():
         desk, _ = hub(tmp_path)
         await desk.set_scene("coding")
@@ -79,8 +79,47 @@ def test_a_scene_picked_by_hand_sticks_until_the_next_rule_start(tmp_path):
         assert desk.scene == "focus"
         await desk.evaluate(QUIET)  # call ends: the hand-picked scene stays
         assert desk.scene == "focus"
-        await desk.evaluate({**QUIET, "idleSeconds": 20 * 60})  # a new rule starts
-        assert desk.scene == "away"
+        await desk.evaluate({**QUIET, "idleSeconds": 20 * 60})  # away does not replace a hand pick
+        assert desk.scene == "focus"
+        await desk.evaluate({"minuteOfDay": 23 * 60, "idleSeconds": 20 * 60})  # night does
+        assert desk.scene == "night"
+    asyncio.run(go())
+
+
+def test_hand_picked_meeting_stays_when_a_coding_app_comes_to_the_front(tmp_path):
+    """Regression: Meeting picked by hand flipped to Coding whenever Terminal came to the front."""
+    async def go():
+        desk, led = hub(tmp_path)
+        desk.rules_settings = R.clean_settings({"enabled": True, "rules": {"coding": True}})
+        coding = {**QUIET, "isCoding": True, "frontApp": "Terminal"}
+        await desk.evaluate(coding)  # with nothing picked, the app rule still works
+        assert desk.scene == "coding"
+        await desk.set_scene("meeting", by="you")
+        for _ in range(3):
+            await desk.evaluate(QUIET)
+            await desk.evaluate(coding)  # Terminal leaves and comes back
+            assert desk.scene == "meeting" and desk.manual
+        assert led == ["coding", "meeting"]
+        assert desk.rule_now == "coding"  # noted, not applied
+        await desk.evaluate({**coding, "inCall": True})  # a call still takes over
+        assert desk.scene == "meeting" and not desk.manual
+        await desk.set_scene("break")
+        await desk.evaluate(coding)  # call over, Terminal in front: the new pick stays
+        assert desk.scene == "break"
+    asyncio.run(go())
+
+
+def test_app_rule_applies_again_after_a_rule_restores_the_scene(tmp_path):
+    """A scene put back after a rule ends is not a hand pick, so app rules still act on it."""
+    async def go():
+        desk, _ = hub(tmp_path)
+        desk.rules_settings = R.clean_settings({"enabled": True, "rules": {"coding": True}})
+        await desk.resume_auto()
+        await desk.evaluate({**QUIET, "inCall": True})
+        await desk.evaluate(QUIET)  # call ends: scene restored, not picked
+        assert not desk.picked
+        await desk.evaluate({**QUIET, "isCoding": True, "frontApp": "Xcode"})
+        assert desk.scene == "coding"
     asyncio.run(go())
 
 
