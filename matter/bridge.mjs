@@ -23,11 +23,11 @@ import { BridgedDeviceBasicInformationServer } from "@matter/main/behaviors/brid
 import { DimmableLightDevice } from "@matter/main/devices/dimmable-light";
 import { OnOffPlugInUnitDevice } from "@matter/main/devices/on-off-plug-in-unit";
 import { AggregatorEndpoint } from "@matter/main/endpoints/aggregator";
-import { hubEndpoint, hubRequest } from "./loy_client.mjs";
+import { createHubClient } from "./loy_client.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const HUB = hubEndpoint(); // HTTPS with the hub's own certificate; LOY_URL overrides
-const LOY_BASE = HUB.base;
+// HTTPS with the hub's own certificate; LOY_URL overrides. Re-detected if the hub changes scheme.
+const HUB = createHubClient();
 const MATTER_PORT = Number(process.env.MATTER_PORT || 5540);
 const WEATHER_CITY = process.env.LOY_CITY || "Berlin";
 const REQUEST_TIMEOUT_MS = 45_000; // GIF uploads over BLE can take a while
@@ -75,7 +75,7 @@ function loadPairing() {
 }
 
 async function loyRequest(method, endpoint, payload) {
-  return hubRequest(HUB, method, endpoint, payload, {
+  return HUB.request(method, endpoint, payload, {
     timeoutMs: REQUEST_TIMEOUT_MS,
     headers: { "X-LOY-Source": "Google Home" },
   });
@@ -257,7 +257,7 @@ async function main() {
   console.log("\n========================================================");
   console.log("  LOY Studio Matter Bridge is LIVE for Google Home!");
   console.log("========================================================");
-  console.log(`  Gateway URL        : ${LOY_BASE}`);
+  console.log(`  Gateway URL        : ${HUB.hub.base}`);
   console.log(`  Matter Port        : ${MATTER_PORT}`);
   console.log(`  Manual Setup Code  : ${manualPairingCode}`);
   console.log(`  QR Pairing Payload : ${qrPairingCode}`);

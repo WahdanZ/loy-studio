@@ -5,6 +5,8 @@
  * LOY_URL, the bridge talks to https://127.0.0.1:18420 and trusts ONLY the hub certificates found on
  * this Mac (LOY_CERT, LOY_DATA_DIR, the installed app's data folder, the repo's dev data folder),
  * with full hostname checking. With no certificate found it falls back to http (TLS turned off).
+ * createHubClient() re-detects the scheme and certificate when the hub stops answering, so the
+ * bridge follows a hub that restarts on the other scheme or with a renewed certificate.
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -55,7 +57,11 @@ export function hubRequest({ base, ca }, method, endpoint, payload, { timeoutMs 
       res.setEncoding("utf8");
       res.on("data", (chunk) => { text += chunk; });
       res.on("end", () => {
-        if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
+        if (res.statusCode >= 400) {
+          const err = new Error(`HTTP ${res.statusCode}: ${text.slice(0, 200)}`);
+          err.httpStatus = res.statusCode;
+          return reject(err);
+        }
         try {
           resolve(text ? JSON.parse(text) : {});
         } catch (err) {
@@ -70,10 +76,59 @@ export function hubRequest({ base, ca }, method, endpoint, payload, { timeoutMs 
   });
 }
 
+// Failures that happen before the hub could act on the request: nothing is sent twice when we retry.
+function isConnectFailure(err) {
+  const code = String((err && err.code) || "");
+  return ["ECONNREFUSED", "ECONNRESET", "EPROTO", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID"].includes(code)
+    || code.startsWith("ERR_SSL_");
+}
+
+function otherScheme(base) {
+  const url = new URL(base);
+  url.protocol = url.protocol === "https:" ? "http:" : "https:";
+  return url.origin;
+}
+
+/**
+ * A hub client that keeps working when the hub switches between HTTP and HTTPS or renews its
+ * certificate: on a connection or TLS failure it re-reads the certificates and tries the
+ * other scheme, then keeps whichever answers. LOY_URL pins the address and turns this off.
+ */
+export function createHubClient(env = process.env) {
+  const hub = hubEndpoint(env);
+  const pinned = Boolean(env.LOY_URL);
+  const sameHub = (a, b) => a.base === b.base && a.ca.join("") === b.ca.join("");
+
+  async function request(method, endpoint, payload, opts) {
+    try {
+      return await hubRequest(hub, method, endpoint, payload, opts);
+    } catch (err) {
+      if (pinned || !isConnectFailure(err)) throw err;
+      const fresh = hubEndpoint(env);
+      const candidates = [fresh, { base: otherScheme(hub.base), ca: fresh.ca }].filter((c) => !sameHub(c, hub));
+      for (const cand of candidates) {
+        try {
+          const res = await hubRequest(cand, method, endpoint, payload, opts);
+          Object.assign(hub, cand);
+          return res;
+        } catch (retryErr) {
+          if (!isConnectFailure(retryErr)) {
+            Object.assign(hub, cand); // the hub answered on this scheme
+            throw retryErr;
+          }
+        }
+      }
+      throw err;
+    }
+  }
+  return { hub, request };
+}
+
 // `node matter/loy_client.mjs /api/status` prints the hub status (used by tests and for troubleshooting).
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const hub = hubEndpoint();
-  hubRequest(hub, "GET", process.argv[2] || "/api/status", undefined, { timeoutMs: 10_000 })
+  const { hub, request } = createHubClient();
+  request("GET", process.argv[2] || "/api/status", undefined, { timeoutMs: 10_000 })
     .then((json) => { console.log(JSON.stringify({ base: hub.base, ok: true, status: json })); })
     .catch((err) => { console.error(JSON.stringify({ base: hub.base, ok: false, error: err.message })); process.exit(1); });
 }
