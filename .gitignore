@@ -21,6 +21,12 @@ app/desk_os.json
 app/user_gifs/
 app/update.log
 app/*.corrupt-*
+app/tls/
+app/desk_*.db
+app/desk_*.db-wal
+app/desk_*.db-shm
+app/workspaces.json
+app/deck_studio.json
 matter/loy-pairing.json
 matter/node_modules/
 matter/.matter-storage/
