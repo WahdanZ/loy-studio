@@ -5710,7 +5710,7 @@ def create_app() -> web.Application:
     app.on_cleanup.append(_stop_bg_tasks)
     # One feature set, fail-closed dependencies applied in app/release_config.py.
     features = Features.from_env()
-    sec_flag, act_flag, tls_flag = features.security, features.actions, features.tls
+    act_flag, tls_flag = features.actions, features.tls
     events_flag, ctx_flag, dev_flag, notif_flag = features.events, features.context, features.dev_tasks, features.notifications
 
     tls_spki: Optional[str] = None
