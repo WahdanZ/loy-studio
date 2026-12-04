@@ -420,7 +420,7 @@ def test_ble_profile_endpoint_blocks_sliding_window_on_hardware():
 def test_brightness_accepts_every_client_shape():
     async def body(c):
         await _connect(c)
-        for payload, want in (({"action": "brightness", "level": 5}, 5),   # web UI / rumps menu bar
+        for payload, want in (({"action": "brightness", "level": 5}, 5),   # web UI
                               ({"action": "brightness", "value": 9}, 9),   # legacy menu bar / Matter
                               ({"action": "brightness", "level": 99}, 15)):
             r = await c.post("/api/control", json=payload)
