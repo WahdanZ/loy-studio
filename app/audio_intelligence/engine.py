@@ -70,6 +70,10 @@ class LocalAudioIntelligenceEngine:
         self._temp_dir: Optional[Path] = None
         self._seq = 0
 
+    @property
+    def recording_active(self) -> bool:
+        return bool(self._active and self._active["source"] == "mac_mic" and self._active["state"] == "recording")
+
     # --- Discovery (models, sources, processors) ----------------------------------------------
 
     def _model_search_dirs(self) -> List[Path]:
