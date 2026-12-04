@@ -135,6 +135,30 @@ fun DashboardScreen(
         }
     }
 
+    // Not on a desk yet, and LOY Studio is on this Wi-Fi: offer to join with one tap.
+    val link by ctl.hubClient.link.collectAsState()
+    val found by ctl.finder.found.collectAsState()
+    val joinScope = rememberCoroutineScope()
+    val joinHub = found.firstOrNull()?.takeIf { !ctl.isHosting && link is HubClient.Link.NotPaired }
+    val joinBanner: (@Composable (Modifier) -> Unit)? = joinHub?.let { hub ->
+        { modifier ->
+            Text(
+                "💻 LOY Studio found: ${hub.name} · Join the desk",
+                color = Desk.text,
+                fontSize = 15.sp,
+                modifier = modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Desk.accentBg)
+                    .border(1.dp, Desk.accent, RoundedCornerShape(12.dp))
+                    .clickableNoRipple {
+                        joinScope.launch { ctl.hubClient.join(hub.address, ctl.settings.value.deviceName) }
+                        actions.openSettings()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+
     val dim by animateFloatAsState(if (night) 0.42f else 1f, tween(600), label = "night")
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val (dx, dy) = DashLogic.burnInOffset(cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))
@@ -203,7 +227,11 @@ fun DashboardScreen(
                         Spacer(Modifier.height(14.dp))
                     }
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.Center) { main.forEach { it.content(state, dashActions) } }
+                        Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.Center) {
+                            main.forEach { it.content(state, dashActions) }
+                            // In the clock column, so the side column keeps its full height.
+                            joinBanner?.invoke(Modifier.padding(top = 14.dp))
+                        }
                         Spacer(Modifier.width(22.dp))
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { side.forEach { it.content(state, dashActions) } }
                     }
@@ -219,10 +247,9 @@ fun DashboardScreen(
                         main.forEach { it.content(state, dashActions) }
                     }
                     side.forEach { it.content(state, dashActions) }
-                    if (!controlsFirst) {
-                        Spacer(Modifier.height(18.dp))
-                        bottom.forEach { it.content(state, dashActions) }
-                    }
+                    Spacer(Modifier.height(18.dp))
+                    joinBanner?.invoke(Modifier.padding(bottom = 10.dp))
+                    if (!controlsFirst) bottom.forEach { it.content(state, dashActions) }
                 }
             }
         }
@@ -249,29 +276,9 @@ fun DashboardScreen(
             }
         }
 
-        // Not on a desk yet, and LOY Studio is on this Wi-Fi: offer to join with one tap.
-        val link by ctl.hubClient.link.collectAsState()
-        val found by ctl.finder.found.collectAsState()
-        val joinScope = rememberCoroutineScope()
-        if (!ctl.isHosting && link is HubClient.Link.NotPaired && found.isNotEmpty()) {
-            val hub = found.first()
-            Text(
-                "💻 LOY Studio found: ${hub.name} · Join the desk",
-                color = Desk.text,
-                fontSize = 15.sp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .safeDrawingPadding()
-                    .padding(12.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Desk.accentBg)
-                    .border(1.dp, Desk.accent, RoundedCornerShape(12.dp))
-                    .clickableNoRipple {
-                        joinScope.launch { ctl.hubClient.join(hub.address, ctl.settings.value.deviceName) }
-                        actions.openSettings()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+        // Off the Home page the join offer floats at the bottom; on Home it sits above the buttons.
+        if (joinBanner != null && (page != DeskPage.HOME || gridItems != null)) {
+            joinBanner(Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(12.dp))
         }
 
         // Live meeting recording indicator (always visible while recording).
