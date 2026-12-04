@@ -36,11 +36,50 @@ android {
             resValue "string", "custom_url_scheme", "io.github.wahdanz.loystudio.next"
         }
     }
+    // Release signing. The keystore lives outside the repo; the password comes from the
+    // LOY_ANDROID_STORE_PASSWORD env var or, on a Mac, the login Keychain. Without either,
+    // release builds stay unsigned, as before.
+    def releaseKeystore = file(System.getenv("LOY_ANDROID_KEYSTORE")
+            ?: "${System.getProperty('user.home')}/Library/Application Support/LOY Studio/signing/loy-release.jks")
+    def releasePassword = { ->
+        def env = System.getenv("LOY_ANDROID_STORE_PASSWORD")
+        if (env) return env
+        if (!System.getProperty("os.name").toLowerCase().contains("mac")) return null
+        try {
+            def out = providers.exec {
+                commandLine "security", "find-generic-password", "-s", "loy-android-release", "-a", "loy-release", "-w"
+                ignoreExitValue = true
+            }.standardOutput.asText.get().trim()
+            return out ?: null
+        } catch (ignored) {
+            return null
+        }
+    }
+    signingConfigs {
+        release {
+            def pw = releaseKeystore.exists() ? releasePassword() : null
+            if (pw) {
+                storeFile releaseKeystore
+                storeType "pkcs12"
+                storePassword pw
+                keyAlias System.getenv("LOY_ANDROID_KEY_ALIAS") ?: "loy-release"
+                keyPassword pw
+            }
+        }
+    }
     buildTypes {
         release {
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+    lint {
+        // Release lint would bundle :intelligence as an AAR, which AGP refuses because of its
+        // local sherpa-onnx .aar. Lint still runs on demand with ./gradlew lint.
+        checkReleaseBuilds false
     }
     splits {
         abi {
