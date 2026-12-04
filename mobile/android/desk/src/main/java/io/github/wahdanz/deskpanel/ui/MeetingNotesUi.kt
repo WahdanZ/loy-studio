@@ -19,7 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -500,6 +502,27 @@ private fun MeetingHistoryPane(
     onDelete: (String) -> Unit,
 ) {
     val fmt = remember { SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()) }
+    // Deleting removes the transcript for good, so it always asks first.
+    var confirmDelete by remember { mutableStateOf<MeetingNoteRecord?>(null) }
+    confirmDelete?.let { r ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            containerColor = Desk.card,
+            title = { Text("Delete this meeting?", color = Desk.text) },
+            text = {
+                Text(
+                    "\"${r.title}\" (${fmt.format(Date(r.startedAt))}): its transcript, notes and to-dos are removed from this phone. Share it first to keep a copy.",
+                    color = Desk.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onDelete(r.id); confirmDelete = null }) { Text("Delete", color = RECORD_RED) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("Keep", color = Desk.text) }
+            },
+        )
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -535,7 +558,7 @@ private fun MeetingHistoryPane(
                     "✕",
                     color = Desk.dim,
                     fontSize = 18.sp,
-                    modifier = Modifier.padding(4.dp).clickableNoRipple { onDelete(r.id) },
+                    modifier = Modifier.padding(4.dp).clickableNoRipple { confirmDelete = r },
                 )
             }
         }

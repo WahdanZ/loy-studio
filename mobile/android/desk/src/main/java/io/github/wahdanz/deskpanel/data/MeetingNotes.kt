@@ -33,22 +33,26 @@ data class MeetingNoteRecord(
  */
 class MeetingNotesStore(
     private val file: File,
-    private val maxRecords: Int = 50,
 ) {
+    /**
+     * Every saved meeting, newest first. A file that can't be read is set aside as
+     * `meeting_notes.json.unreadable-<time>` so the next save never overwrites it.
+     */
     fun load(): List<MeetingNoteRecord> {
         if (!file.isFile) return emptyList()
         return try {
             val arr = JSONArray(file.readText(Charsets.UTF_8))
             (0 until arr.length()).mapNotNull { i -> parseRecord(arr.optJSONObject(i)) }
         } catch (_: Exception) {
+            file.renameTo(File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}"))
             emptyList()
         }
     }
 
+    /** Keeps every meeting: one is only ever removed when the user deletes it. */
     fun save(records: List<MeetingNoteRecord>) {
-        val trimmed = records.sortedByDescending { it.startedAt }.take(maxRecords)
         val arr = JSONArray()
-        for (r in trimmed) arr.put(toJson(r))
+        for (r in records.sortedByDescending { it.startedAt }) arr.put(toJson(r))
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, "${file.name}.tmp")
         tmp.writeText(arr.toString(1), Charsets.UTF_8)

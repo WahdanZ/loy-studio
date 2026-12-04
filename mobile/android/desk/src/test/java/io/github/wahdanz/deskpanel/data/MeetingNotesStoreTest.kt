@@ -50,17 +50,30 @@ class MeetingNotesStoreTest {
     }
 
     @Test
-    fun enforcesMaxRecordsLimit() {
-        val dir = createTempDirectory("meeting_notes_cap").toFile()
+    fun keepsEveryMeetingNewestFirst() {
+        val dir = createTempDirectory("meeting_notes_all").toFile()
         try {
-            val store = MeetingNotesStore(File(dir, "meeting_notes.json"), maxRecords = 2)
-            val items = (1..5).map { i ->
-                MeetingNoteRecord(id = "mtg_$i", title = "Meeting $i", startedAt = i * 1000L)
-            }
-            store.save(items)
+            val store = MeetingNotesStore(File(dir, "meeting_notes.json"))
+            store.save((1..120).map { i -> MeetingNoteRecord(id = "mtg_$i", title = "Meeting $i", startedAt = i * 1000L) })
             val loaded = store.load()
-            assertEquals(2, loaded.size)
-            assertTrue(loaded.map { it.id } == listOf("mtg_5", "mtg_4"))
+            assertEquals(120, loaded.size)
+            assertEquals("mtg_120", loaded.first().id)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unreadableFileIsSetAsideNotOverwritten() {
+        val dir = createTempDirectory("meeting_notes_bad").toFile()
+        try {
+            val file = File(dir, "meeting_notes.json").apply { writeText("[{\"id\":\"mtg_1\", broken") }
+            val store = MeetingNotesStore(file)
+            assertTrue(store.load().isEmpty())
+            store.save(listOf(MeetingNoteRecord(id = "mtg_2", title = "New", startedAt = 2L)))
+            val kept = dir.listFiles()!!.single { it.name.startsWith("meeting_notes.json.unreadable-") }
+            assertEquals("[{\"id\":\"mtg_1\", broken", kept.readText())
+            assertEquals(listOf("mtg_2"), store.load().map { it.id })
         } finally {
             dir.deleteRecursively()
         }
