@@ -159,6 +159,10 @@ fun DashboardScreen(
         }
     }
 
+    // With the Controller preset the Home buttons sit at the top, so the tap bar and the
+    // meeting prompt move to the bottom instead of covering them.
+    val overlaysAtBottom = page == DeskPage.HOME && gridItems == null &&
+        PresetHome.controlsFirst(DisplayRole.fromKey(settings.displayRole))
     val dim by animateFloatAsState(if (night) 0.42f else 1f, tween(600), label = "night")
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val (dx, dy) = DashLogic.burnInOffset(cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))
@@ -306,7 +310,7 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(if (overlaysAtBottom) Alignment.BottomCenter else Alignment.TopCenter)
                     .safeDrawingPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -325,12 +329,17 @@ fun DashboardScreen(
             }
         }
 
-        // Top bar: tap the screen to show it. Hides again after 15 s.
+        // Top bar (bottom with the Controller preset): tap the screen to show it. Hides again after 15 s.
         AnimatedVisibility(
             visible = barVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+            modifier = Modifier
+                .align(if (overlaysAtBottom) Alignment.BottomEnd else Alignment.TopEnd)
+                .safeDrawingPadding()
+                .padding(12.dp)
+                // Above the meeting prompt when both sit at the bottom.
+                .padding(bottom = if (overlaysAtBottom && meetingNotes.prompt != null) 64.dp else 0.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (barText.isNotEmpty()) Text(barText, color = Desk.muted, fontSize = 14.sp)
