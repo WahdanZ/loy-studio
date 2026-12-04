@@ -1449,25 +1449,6 @@ def test_http_gateway_serves_plain_http_with_standard_profile(monkeypatch: pytes
     assert "<string>--lan</string>" in plist and "<string>--http</string>" in plist
 
 
-def test_audio_routes_drive_the_recording_led_through_the_server(monkeypatch: pytest.MonkeyPatch):
-    """app/intelligence_routes.py reaches the server's recording LED through the hook bound in create_app."""
-    from app import intelligence_routes as IR
-
-    seen: List[bool] = []
-
-    async def fake_led(on: bool) -> None:
-        seen.append(on)
-    monkeypatch.setattr(S, "_led_recording", fake_led)
-
-    async def body(_c):
-        IR._recording_led(True)
-        IR._recording_led(False)
-        for _ in range(5):
-            await asyncio.sleep(0)
-        assert seen == [True, False]
-    run(body)
-
-
 # --- Automations: legacy Mac Context moves into the desk rules on start ------------------------------
 
 def test_startup_folds_mac_context_into_rules():

@@ -3,11 +3,11 @@ Mac-only /api/desk/admin/* routes for the opt-in local intelligence: audio captu
 meeting notes and the contextual assistant.
 """
 import asyncio
-from typing import Callable
 
 from aiohttp import web
 
 from app.desk_admin import DESK_KEY
+
 
 async def handle_desk_admin_audio_state(req: web.Request) -> web.Response:
     desk = req.app[DESK_KEY]
@@ -34,8 +34,6 @@ async def handle_desk_admin_audio_start(req: web.Request) -> web.Response:
         file_path=data.get("file_path"),
         title=data.get("title"),
     )
-    if desk.audio_engine.recording_active:  # live microphone capture, not file transcription
-        _recording_led(True)
     return web.json_response({"ok": True, "session": session})
 
 
@@ -58,7 +56,6 @@ async def handle_desk_admin_audio_stop(req: web.Request) -> web.Response:
     if not desk.audio_intelligence_enabled or desk.audio_engine is None:
         return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
     session = await desk.audio_engine.stop_session()
-    _recording_led(False)
     return web.json_response({"ok": True, "session": session})
 
 
@@ -67,7 +64,6 @@ async def handle_desk_admin_audio_cancel(req: web.Request) -> web.Response:
     if not desk.audio_intelligence_enabled or desk.audio_engine is None:
         return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
     await desk.audio_engine.cancel_session()
-    _recording_led(False)
     return web.json_response({"ok": True})
 
 
@@ -94,7 +90,6 @@ async def handle_desk_admin_audio_discard(req: web.Request) -> web.Response:
     if not desk.audio_intelligence_enabled or desk.audio_engine is None:
         return web.json_response({"error": "Local Audio Intelligence is disabled"}, status=400)
     await desk.audio_engine.discard_active_session()
-    _recording_led(False)
     return web.json_response({"ok": True})
 
 
@@ -328,16 +323,3 @@ async def handle_desk_admin_assistant_suggestions_action(req: web.Request) -> we
     elif op == "config":
         desk.suggestions.set_enabled(bool(data.get("enabled", True)))
     return web.json_response({"ok": True, "suggestions": desk.get_contextual_suggestions(None)})
-
-
-# Set by the server (bind): turns the panel's recording indicator on or off in the background.
-_recording_led_fn: Callable[[bool], None] = lambda on: None
-
-
-def _recording_led(on: bool) -> None:
-    _recording_led_fn(on)
-
-
-def bind(*, recording_led: Callable[[bool], None]) -> None:
-    global _recording_led_fn
-    _recording_led_fn = recording_led
