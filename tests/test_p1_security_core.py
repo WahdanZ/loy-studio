@@ -70,6 +70,40 @@ def test_local_tls_identity_generation_and_permissions(tmp_path: Path) -> None:
     assert ident2.spki_sha256 == ident.spki_sha256
 
 
+def test_hub_certificate_renews_near_expiry_and_keeps_the_pinned_key(tmp_path: Path) -> None:
+    import subprocess
+    import time as _time
+
+    from app.security_core.tls import CERT_VALID_DAYS
+
+    tls_dir = tmp_path / "tls"
+    ident = ensure_hub_tls_identity(tls_dir, san_hosts=["192.168.1.42"])
+    key_before = ident.key_path.read_bytes()
+    cert_before = ident.cert_path.read_bytes()
+
+    # A healthy certificate is left alone.
+    assert ensure_hub_tls_identity(tls_dir).cert_path.read_bytes() == cert_before
+
+    # Replace it with one for the same key that expires in 10 days (inside the 30-day window).
+    subprocess.check_call(
+        ["openssl", "req", "-x509", "-key", str(ident.key_path), "-sha256", "-days", "10",
+         "-subj", "/CN=LOY Studio Local Hub", "-addext", "subjectAltName=IP:127.0.0.1",
+         "-out", str(ident.cert_path)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    renewed = ensure_hub_tls_identity(tls_dir, san_hosts=["192.168.1.42"])
+    now = _time.time()
+    assert renewed.not_after_ts is not None
+    days_left = (renewed.not_after_ts - now) / 86400
+    assert CERT_VALID_DAYS - 2 <= days_left <= 397  # fresh validity, never longer than 397 days
+    assert not renewed.needs_renewal()
+    # Same key, same SPKI: paired displays that pin the fingerprint keep working.
+    assert renewed.key_path.read_bytes() == key_before
+    assert renewed.spki_sha256 == ident.spki_sha256
+    assert (stat.S_IMODE(renewed.key_path.stat().st_mode) & 0o777) == 0o600
+    renewed.build_ssl_context()  # the re-issued certificate matches the key
+
+
 def test_pairing_qr_uri_roundtrip_and_expiry() -> None:
     spki = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     payload = build_pairing_qr_uri("192.168.1.10", 18420, spki, ttl_s=60, now_ts=1_700_000_000)
