@@ -60,7 +60,8 @@ class AppUpdater private constructor(private val context: Context) {
     /** A development build: signed with a debug key, so a release APK can't install over it. */
     val isDevBuild: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
-    private val prefix = if (context.packageName.endsWith(".next")) "LOY-Next-Android" else "LOY-Studio-Android"
+    /** The dev build ("LOY Dev") never takes release updates: releases only carry the main app. */
+    val isDevChannel: Boolean = io.github.wahdanz.deskpanel.data.AppChannel.isDev(context.packageName)
 
     var dailyCheck: Boolean
         get() = prefs.getBoolean(K_DAILY, false)
@@ -81,7 +82,7 @@ class AppUpdater private constructor(private val context: Context) {
                     else -> {
                         val body = r.body?.string() ?: ""
                         val rel = ReleaseCheck.parseRelease(body)
-                        val (apk, err) = ReleaseCheck.pickApk(rel.assets, prefix, Build.SUPPORTED_ABIS.toList())
+                        val (apk, err) = ReleaseCheck.pickApk(rel.assets, ReleaseCheck.APP_PREFIX, Build.SUPPORTED_ABIS.toList())
                         when {
                             !ReleaseCheck.isNewer(rel.version, currentVersion) ->
                                 State(Phase.UP_TO_DATE, latest = rel, message = "You have the latest version")
@@ -116,6 +117,10 @@ class AppUpdater private constructor(private val context: Context) {
         val rel = s.latest
         val apk = s.apk
         if (rel == null || apk == null) return@withContext
+        if (isDevChannel) {
+            fail("LOY Dev doesn't take release updates. Install LOY Studio for those.")
+            return@withContext
+        }
         if (isDevBuild) {
             fail("This is a development build. Release updates can't install over it; install the release app once by hand.")
             return@withContext

@@ -34,12 +34,14 @@ class ReleaseCheckTest {
     fun picksThisPhonesReleaseApkAndNeverADebugOne() {
         val assets = listOf(
             a("LOY-Studio-Android-arm64-v8a-debug.apk"), a("LOY-Studio-Android-universal-debug.apk"),
-            a("LOY-Next-Android-arm64-v8a.apk"), a("LOY-Studio-Android-universal.apk"),
+            a("LOY-Dev-Android-arm64-v8a.apk"), a("LOY-Studio-Android-universal.apk"),
             a("LOY-Studio-Android-arm64-v8a.apk"), a("LOY-Studio-macOS-arm64.zip"),
         )
         assertEquals("LOY-Studio-Android-arm64-v8a.apk", ReleaseCheck.pickApk(assets, "LOY-Studio-Android", listOf("arm64-v8a")).first?.name)
         assertEquals("LOY-Studio-Android-universal.apk", ReleaseCheck.pickApk(assets, "LOY-Studio-Android", listOf("x86_64")).first?.name)
-        assertEquals("LOY-Next-Android-arm64-v8a.apk", ReleaseCheck.pickApk(assets, "LOY-Next-Android", listOf("arm64-v8a")).first?.name)
+        assertEquals("LOY-Studio-Android-arm64-v8a.apk", ReleaseCheck.pickApk(assets, ReleaseCheck.APP_PREFIX, listOf("arm64-v8a")).first?.name)
+        val noMain = assets.filterNot { it.name.startsWith("LOY-Studio-Android-") && !it.name.contains("debug") }
+        assertNull(ReleaseCheck.pickApk(noMain, ReleaseCheck.APP_PREFIX, listOf("arm64-v8a")).first) // never a Dev APK
         val onlyDebug = assets.filter { it.name.contains("debug") }
         val (none, err) = ReleaseCheck.pickApk(onlyDebug, "LOY-Studio-Android", listOf("arm64-v8a"))
         assertNull(none)

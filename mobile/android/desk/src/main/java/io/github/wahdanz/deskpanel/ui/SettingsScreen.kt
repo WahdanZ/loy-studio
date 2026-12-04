@@ -46,6 +46,8 @@ import io.github.wahdanz.deskpanel.standby.StandByPages
 import io.github.wahdanz.deskpanel.standby.TouchBarLayoutMode
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.update.AppUpdater
+import io.github.wahdanz.deskpanel.data.AppBackup
+import io.github.wahdanz.deskpanel.data.BackupIo
 import kotlinx.coroutines.launch
 
 class SettingsActions(
@@ -367,9 +369,95 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                     onClick = { ctl.prefs.update { it.copy(nightFrom = from, nightTo = to) } })
             }
         }
+        Section("Backup & restore") { BackupRestore() }
         Section("About") { AboutUpdates() }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/**
+ * Settings, layouts and meetings to one file, and back. Secrets (Mac pairing, API keys) stay on the
+ * phone, so after a restore the phone joins the Mac again.
+ */
+@Composable
+private fun BackupRestore() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val version = remember { AppUpdater.get(ctx).currentVersion }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<AppBackup.Backup?>(null) }
+
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            msg = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupIo.write(ctx, uri, BackupIo.export(ctx, version)) }
+                "Backup saved"
+            }.getOrElse { "Not saved: ${it.message}" }
+        }
+    }
+    val open = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupIo.read(ctx, uri) } }
+                .onSuccess { pending = it; msg = null }
+                .onFailure { msg = it.message ?: "Can't read that file" }
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DeskButton("Save backup…", onClick = { save.launch(BackupIo.fileName()) })
+        DeskButton("Share backup", onClick = {
+            scope.launch {
+                msg = runCatching {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupIo.export(ctx, version) }
+                    shareBackup(ctx, text); null
+                }.getOrElse { "Not shared: ${it.message}" }
+            }
+        })
+        DeskButton("Restore…", onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
+    }
+    Hint("One file with your settings, desk layouts, deck and every meeting. Mac pairing and API keys are not included: after a restore, join the Mac again.")
+    msg?.let { Text(it, color = Desk.dim, fontSize = 13.sp) }
+
+    pending?.let { b ->
+        val date = java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(b.createdAt))
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text("From $date (LOY ${b.appVersion}).\n${b.meetingCount} meetings are added to the ones on this phone. " +
+                    "Settings and layouts are replaced. LOY restarts afterwards.")
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    pending = null
+                    scope.launch {
+                        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupIo.restore(ctx, b) } }
+                            .onSuccess { BackupIo.restartApp(ctx) }
+                            .onFailure { msg = "Not restored: ${it.message}" }
+                    }
+                }) { Text("Restore") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pending = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun shareBackup(context: android.content.Context, text: String) {
+    val dir = java.io.File(context.cacheDir, "backups").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+    val file = java.io.File(dir, BackupIo.fileName()).apply { writeText(text, Charsets.UTF_8) }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "application/json"
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(android.content.Intent.createChooser(send, "Share backup").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Version, "Check for updates", release notes and the optional daily check (notify only). */
@@ -387,7 +475,7 @@ private fun AboutUpdates() {
         DeskButton(if (st.phase == AppUpdater.Phase.CHECKING) "Checking…" else "Check for updates", enabled = !busy,
             onClick = { scope.launch { updater.check() } })
         if (st.phase == AppUpdater.Phase.READY || (st.apk != null && st.phase == AppUpdater.Phase.ERROR)) {
-            DeskButton("Install ${st.latest?.version ?: ""}", enabled = !busy && !updater.isDevBuild,
+            DeskButton("Install ${st.latest?.version ?: ""}", enabled = !busy && !updater.isDevBuild && !updater.isDevChannel,
                 onClick = { scope.launch { updater.downloadAndInstall() } })
         }
     }

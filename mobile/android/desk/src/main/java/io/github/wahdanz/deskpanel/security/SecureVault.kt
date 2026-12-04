@@ -173,7 +173,7 @@ class SecureVault(
         const val NEXT_KEY_ALIAS = "loy_next_vault_aes256_v1"
 
         fun create(context: Context): SecureVault {
-            val isNext = context.packageName.endsWith(".next")
+            val isNext = io.github.wahdanz.deskpanel.data.AppChannel.isDev(context.packageName)
             val prefsName = if (isNext) NEXT_PREFS_NAME else PREFS_NAME
             val alias = if (isNext) NEXT_KEY_ALIAS else AndroidKeystoreCipher.DEFAULT_KEY_ALIAS
             val sp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
