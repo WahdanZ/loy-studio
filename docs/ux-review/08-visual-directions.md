@@ -2,7 +2,7 @@
 
 [← Index](README.md) · Rendered comparison: `screenshots/proposed/visual_directions.png` (source `prototype/directions.html`)
 
-![Three directions](screenshots/proposed/visual_directions.png)
+_The rendered comparison image is in git history (see the [index](README.md))._
 
 ## Directions
 

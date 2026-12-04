@@ -1,6 +1,6 @@
 # 09 · Design System
 
-[← Index](README.md) · Canonical tokens: [`prototype/tokens.css`](prototype/tokens.css) · Reference components: [`prototype/proto.css`](prototype/proto.css)
+[← Index](README.md) · Canonical tokens: [`app/static/tokens.css`](../../app/static/tokens.css) · Reference components: `prototype/proto.css` in git history
 
 Constraints honoured: plain CSS custom properties, no build step, no framework. Works in pywebview (WebKit), mobile Safari/Chrome, Android WebView (Capacitor) and the Android Compose app (port the values to `Theme.kt`).
 

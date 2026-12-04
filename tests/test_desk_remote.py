@@ -1,5 +1,5 @@
 """
-Desk OS remote role (docs/desk-remote-plan.md): role grants, admin_state filtering,
+Desk OS remote role (docs/desk-os.md, "Remote mode"): role grants, admin_state filtering,
 remote admin actions, security boundaries, and HTTP/WebSocket round trips.
 """
 from __future__ import annotations

@@ -1,6 +1,6 @@
 # 05 · Desktop Redesign: Screen by Screen
 
-[← Index](README.md) · Visual side-by-side: [compare.html](compare.html) · Live: [prototype/index.html](prototype/index.html)
+[← Index](README.md) · The side-by-side viewer and prototype are in git history (see the [index](README.md)).
 
 Each section follows the same pattern: **Before** (current screenshot + issues) → **Low-fi** (structure) → **High-fi** (prototype screenshot) → **Decisions** → **How to verify**.
 
