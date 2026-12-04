@@ -73,7 +73,7 @@ object BackupIo {
 
     /** Starts the app again so every screen reads the restored data. */
     fun restartApp(context: Context) {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        val launch = Intent(context, io.github.wahdanz.deskpanel.DeskActivity::class.java)
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(launch)
         Runtime.getRuntime().exit(0)
