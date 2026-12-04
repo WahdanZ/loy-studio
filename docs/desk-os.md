@@ -198,8 +198,15 @@ toggled with the **Remote** checkbox next to **Alerts** in the Desk card).
   with `{"type": "admin_error", "error": "..."}`.
 - On Android (`LOY Desk`), first open shows a **Display / Remote / Host** picker (Host is "Coming
   soon", switchable in Settings). When **Remote** is picked and granted by the Mac, LOY Desk shows
-  the Remote control screen (`Now`, `Join requests`, `Displays`, per-display `Layout`, `Rules`)
-  with Apps one swipe away.
+  the Remote control screen (`Now`, `Join requests`, `Screens` with alerts and remove) with Apps
+  one swipe away. Layouts and rules are edited only in Deck Studio and Automations on the Mac; the
+  hub still accepts the `layout` and `rules` admin actions for older phones. A phone **Host** (no
+  Mac) keeps its own `Layouts` and `Rules` tabs.
+- Each phone is a **Display** (glanceable, e.g. Galaxy A17) or a **Controller** (control deck
+  first, e.g. Galaxy Z Flip5), with a separate **Shared room privacy** switch. StandBy pages follow
+  the preset unless the user picks their own list. Older roles move once on upgrade
+  (`RoleMigration`): interactive control → Controller; information, hybrid, ambient and shared room
+  → Display, keeping the pages the phone showed; shared room also turns privacy on.
 
 ## Host on a phone
 

@@ -180,7 +180,8 @@ fun StandByScreen(
     onSelectProfileOverride: (String?) -> Unit = {},
     onSelectWorkspace: (String) -> Unit = {},
     onNotificationAction: (String, String) -> Unit = { _, _ -> },
-    displayRole: DisplayRole = DisplayRole.HYBRID,
+    displayRole: DisplayRole = DisplayRole.DISPLAY,
+    roomSafe: Boolean = false,
     clockStyle: ClockStyle = ClockStyle.MINIMAL,
     onClockStyleChange: (ClockStyle) -> Unit = {},
     touchBarLayout: TouchBarLayoutMode = TouchBarLayoutMode.STREAM_DECK,
@@ -289,21 +290,21 @@ fun StandByScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (!displayRole.roomSafeDefault) {
+                        if (!roomSafe) {
                             LoyStatusPill(
                                 label = "✦ Assistant",
                                 color = Desk.accent,
                                 onClick = { showAssistant = true },
                             )
                         }
-                        if (!displayRole.roomSafeDefault && meetingSummary != null) {
+                        if (!roomSafe && meetingSummary != null) {
                             LoyStatusPill(
                                 label = if (meetingSummary.reviewed) "Summary ✓" else "Summary",
                                 color = Desk.ok,
                                 onClick = { showMeetingSummary = true },
                             )
                         }
-                        if (!displayRole.roomSafeDefault) {
+                        if (!roomSafe) {
                             LoyStatusPill(
                                 label = if (remoteCaption != null) "CC · Live" else "CC",
                                 color = if (remoteCaption != null) Desk.ok else Desk.accent,
@@ -354,7 +355,7 @@ fun StandByScreen(
                     PremiumTodayPage(
                         model = model,
                         viewport = viewport,
-                        displayRole = displayRole,
+                        roomSafe = roomSafe,
                         notificationInbox = notificationInbox,
                         adaptiveContext = adaptiveContext,
                         onOpenInbox = { showInbox = true },
@@ -370,7 +371,7 @@ fun StandByScreen(
                 StandByPage.TIMELINE -> PremiumTimelinePage(
                     model = model,
                     viewport = viewport,
-                    displayRole = displayRole,
+                    roomSafe = roomSafe,
                     eventTimeline = eventTimeline,
                     hubLink = hubLink,
                 )
@@ -385,7 +386,7 @@ fun StandByScreen(
                     StandByMusicPage(model, onMediaAction)
                 }
                 StandByPage.NOTIFICATIONS -> PremiumNotificationsPage(
-                    displayRole = displayRole,
+                    roomSafe = roomSafe,
                     notificationInbox = notificationInbox,
                     onAck = { nid -> onNotificationAction(nid, "acknowledged") },
                     onDismissLoy = { nid -> onNotificationAction(nid, "dismissed_loy") },
@@ -426,7 +427,7 @@ fun StandByScreen(
         }
 
             // Optional live-caption widget (strictly personal displays only; never shown on room_safe/shared)
-            if (remoteCaption != null && remoteCaption.text.isNotBlank() && !displayRole.roomSafeDefault) {
+            if (remoteCaption != null && remoteCaption.text.isNotBlank() && !roomSafe) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -475,7 +476,7 @@ fun StandByScreen(
                     LoyPageNavBar(
                         labels = remember(pages) { pages.map { it.label } },
                         selectedIndex = pager.currentPage,
-                        unreadCount = if (displayRole.roomSafeDefault) 0 else notificationInbox.unreadCount,
+                        unreadCount = if (roomSafe) 0 else notificationInbox.unreadCount,
                         onSelectPage = { target ->
                             manualPageOverride = true
                             scope.launch { pager.animateScrollToPage(target) }
@@ -497,7 +498,7 @@ fun StandByScreen(
             }
         }
 
-        if (showAssistant && !displayRole.roomSafeDefault) {
+        if (showAssistant && !roomSafe) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             var pttListening by remember { mutableStateOf(false) }
             var pttStatus by remember { mutableStateOf<String?>(null) }
@@ -740,7 +741,7 @@ fun StandByScreen(
             }
         }
 
-        if (showMeetingSummary && meetingSummary != null && !displayRole.roomSafeDefault) {
+        if (showMeetingSummary && meetingSummary != null && !roomSafe) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

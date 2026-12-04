@@ -249,14 +249,13 @@ private fun PremiumAnalogDial(hour24: Int, minute: Int, modifier: Modifier = Mod
 fun PremiumTodayPage(
     model: StandByUiModel,
     viewport: LoyViewport,
-    displayRole: DisplayRole,
+    roomSafe: Boolean,
     notificationInbox: NotificationInboxState,
     adaptiveContext: AdaptiveContextState?,
     onOpenInbox: () -> Unit,
 ) {
     val weekLetters = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
     val nowMin = model.hour24 * 60 + model.minute
-    val roomSafe = displayRole.roomSafeDefault
 
     val leftPane: @Composable (Modifier) -> Unit = { mod ->
         LoySurfaceCard(modifier = mod) {
@@ -389,11 +388,10 @@ fun PremiumTodayPage(
 fun PremiumTimelinePage(
     model: StandByUiModel,
     viewport: LoyViewport,
-    displayRole: DisplayRole,
+    roomSafe: Boolean,
     eventTimeline: EventTimelineState,
     hubLink: HubClient.Link,
 ) {
-    val roomSafe = displayRole.roomSafeDefault
     var filter by remember { mutableStateOf("all") }
     val filters = remember { listOf("all" to "All", "developer" to "Dev", "automation" to "Automation", "calendar" to "Calendar") }
 
@@ -738,7 +736,7 @@ fun PremiumMediaPage(
 
 @Composable
 fun PremiumNotificationsPage(
-    displayRole: DisplayRole,
+    roomSafe: Boolean,
     notificationInbox: NotificationInboxState,
     onAck: (String) -> Unit,
     onDismissLoy: (String) -> Unit,
@@ -758,12 +756,12 @@ fun PremiumNotificationsPage(
             ) {
                 LoySectionKicker("Notifications", color = Desk.warn)
                 LoyStatusPill(
-                    label = if (displayRole.roomSafeDefault) "Room-Safe" else "${notificationInbox.unreadCount} unread",
-                    color = if (notificationInbox.unreadCount > 0 && !displayRole.roomSafeDefault) Desk.warn else Desk.muted,
+                    label = if (roomSafe) "Room-Safe" else "${notificationInbox.unreadCount} unread",
+                    color = if (notificationInbox.unreadCount > 0 && !roomSafe) Desk.warn else Desk.muted,
                 )
             }
             Spacer(Modifier.height(12.dp))
-            if (displayRole.roomSafeDefault) {
+            if (roomSafe) {
                 LoyEmptyState(
                     title = "Personal notifications suppressed",
                     detail = "Shared Room displays never show private notification previews or sender details.",

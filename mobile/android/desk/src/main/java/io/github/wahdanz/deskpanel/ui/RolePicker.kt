@@ -63,7 +63,7 @@ fun RoleChoices(selected: String?, onPick: (String) -> Unit) {
         )
         RoleOption(
             title = "Remote",
-            detail = "Controls a desk hosted by LOY Studio on the Mac: scenes, timer, layouts and rules.",
+            detail = "Controls a desk hosted by LOY Studio on the Mac: scenes, focus timer and alerts. Layouts are edited in Deck Studio.",
             selected = selected == "remote",
             enabled = true,
             onClick = { onPick("remote") },

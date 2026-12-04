@@ -662,33 +662,12 @@ class DeskController(private val app: Context) {
         if (!hubClient.admin("join") { put("id", id).put("allow", allow) }) _adminError.tryEmit("Not connected")
     }
 
-    fun adminLayout(displayId: String, scene: String, items: List<LayoutItem>?) {
-        val ok = hubClient.admin("layout") {
-            put("display", displayId)
-            put("scene", scene)
-            if (items == null) {
-                put("items", JSONObject.NULL)
-            } else {
-                val arr = JSONArray()
-                for (it in items) {
-                    arr.put(JSONObject().put("card", it.card).put("w", it.w).put("h", it.h))
-                }
-                put("items", arr)
-            }
-        }
-        if (!ok) _adminError.tryEmit("Not connected")
-    }
-
     fun adminAlerts(displayId: String, on: Boolean) {
         if (!hubClient.admin("alerts") { put("display", displayId).put("on", on) }) _adminError.tryEmit("Not connected")
     }
 
     fun adminRemove(displayId: String) {
         if (!hubClient.admin("remove") { put("display", displayId) }) _adminError.tryEmit("Not connected")
-    }
-
-    fun adminRules(patch: JSONObject.() -> Unit) {
-        if (!hubClient.admin("rules") { put("patch", JSONObject().apply(patch)) }) _adminError.tryEmit("Not connected")
     }
 
     fun pressDeck(button: DeckButton) = toMac(JSONObject().put("type", "deck").put("id", button.id), "${button.emoji} ${button.label}")

@@ -51,13 +51,13 @@ import io.github.wahdanz.deskpanel.logic.DashLogic
 import io.github.wahdanz.deskpanel.logic.Meeting
 import io.github.wahdanz.deskpanel.standby.ClockStyle
 import io.github.wahdanz.deskpanel.standby.DisplayRole
+import io.github.wahdanz.deskpanel.standby.StandByPages
 import io.github.wahdanz.deskpanel.standby.MomentEvent
 import io.github.wahdanz.deskpanel.standby.TouchBarLayoutMode
 import io.github.wahdanz.deskpanel.standby.MomentPolicy
 import io.github.wahdanz.deskpanel.standby.MomentQueueState
 import io.github.wahdanz.deskpanel.standby.MomentSeverity
 import io.github.wahdanz.deskpanel.standby.StandByActivationState
-import io.github.wahdanz.deskpanel.standby.StandByPage
 import io.github.wahdanz.deskpanel.standby.StandByPolicy
 import io.github.wahdanz.deskpanel.standby.StandByScreen
 import io.github.wahdanz.deskpanel.standby.StandByTimelineSlot
@@ -342,12 +342,8 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
         val nativeTouchBarPng by ctl.hubClient.nativeTouchBarPng.collectAsState()
         val hubCaps by ctl.hubClient.capabilities.collectAsState()
         val displayRole = remember(settings.displayRole) { DisplayRole.fromKey(settings.displayRole) }
-        val resolvedPages = remember(settings.standbyPages, settings.premiumDisplayUi, displayRole) {
-            if (settings.premiumDisplayUi && settings.standbyPages == "clock,today,deck") {
-                displayRole.defaultPages
-            } else {
-                StandByPage.parseList(settings.standbyPages)
-            }
+        val resolvedPages = remember(settings.standbyPages, displayRole) {
+            StandByPages.resolve(displayRole, settings.standbyPages)
         }
         StandByScreen(
             model = uiModel,
@@ -378,6 +374,7 @@ fun DeskPanelApp(ctl: DeskController, settingsActions: SettingsActions) {
             onSelectWorkspace = { wid -> ctl.hubClient.selectDevWorkspace(wid) },
             onNotificationAction = { nid, action -> ctl.hubClient.sendNotificationAction(nid, action) },
             displayRole = displayRole,
+            roomSafe = settings.roomSafe,
             clockStyle = ClockStyle.fromKey(settings.clockStyle),
             onClockStyleChange = { st -> ctl.prefs.update { it.copy(clockStyle = st.key) } },
             touchBarLayout = TouchBarLayoutMode.fromKey(settings.touchBarLayout),

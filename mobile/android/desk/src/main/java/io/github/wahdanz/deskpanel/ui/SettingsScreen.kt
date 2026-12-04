@@ -41,6 +41,8 @@ import io.github.wahdanz.deskpanel.hub.MacList
 import io.github.wahdanz.deskpanel.standby.ClockStyle
 import io.github.wahdanz.deskpanel.standby.DisplayRole
 import io.github.wahdanz.deskpanel.standby.OrientationMode
+import io.github.wahdanz.deskpanel.standby.StandByPage
+import io.github.wahdanz.deskpanel.standby.StandByPages
 import io.github.wahdanz.deskpanel.standby.TouchBarLayoutMode
 import io.github.wahdanz.deskpanel.logic.DashLogic
 import kotlinx.coroutines.launch
@@ -132,25 +134,39 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                 }
             }
             Spacer(Modifier.height(6.dp))
-            val enabledPages = s.standbyPages.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
-            Hint("StandBy pages (tap to toggle):")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("clock" to "Clock", "today" to "Today", "deck" to "Deck", "focus" to "Focus").forEach { (pid, lbl) ->
-                    val on = pid in enabledPages
-                    DeskButton(lbl, active = on, small = true, onClick = {
-                        val next = enabledPages.toMutableSet().apply { if (on && size > 1) remove(pid) else add(pid) }
-                        ctl.prefs.update { it.copy(standbyPages = next.joinToString(",")) }
-                    })
+            val preset = DisplayRole.fromKey(s.displayRole)
+            val shownPages = StandByPages.resolve(preset, s.standbyPages)
+            val enabledPages = shownPages.map { it.id }.toSet()
+            Hint(
+                if (s.standbyPages.isBlank()) "StandBy pages (${preset.label} preset, tap to change):"
+                else "StandBy pages (your own list, tap to toggle):",
+            )
+            for (rowPages in listOf(
+                listOf(StandByPage.CLOCK, StandByPage.TODAY, StandByPage.TIMELINE, StandByPage.CONTROL_DECK, StandByPage.FOCUS),
+                listOf(StandByPage.MUSIC, StandByPage.NOTIFICATIONS, StandByPage.PIXEL, StandByPage.DEVELOPER),
+            )) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    rowPages.forEach { page ->
+                        val on = page.id in enabledPages
+                        DeskButton(page.label, active = on, small = true, onClick = {
+                            val next = when {
+                                on && shownPages.size > 1 -> shownPages - page
+                                on -> shownPages
+                                else -> shownPages + page
+                            }
+                            val csv = if (next == preset.defaultPages) "" else StandByPages.csv(next)
+                            ctl.prefs.update { it.copy(standbyPages = csv) }
+                        })
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("music" to "Music", "pixel" to "Pixel", "developer" to "Developer").forEach { (pid, lbl) ->
-                    val on = pid in enabledPages
-                    DeskButton(lbl, active = on, small = true, onClick = {
-                        val next = enabledPages.toMutableSet().apply { if (on && size > 1) remove(pid) else add(pid) }
-                        ctl.prefs.update { it.copy(standbyPages = next.joinToString(",")) }
-                    })
-                }
+            if (s.standbyPages.isNotBlank()) {
+                DeskButton("Use the ${preset.label} pages", small = true, onClick = {
+                    ctl.prefs.update { it.copy(standbyPages = "") }
+                })
             }
         }
 
@@ -269,7 +285,7 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                 }
             }
             Hint("Adaptive portrait and landscape StandBy, Timeline, and Stream Deck Touch Bar.")
-            Text("Display Role", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("This phone is a", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -283,6 +299,9 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                     )
                 }
             }
+            Hint(DisplayRole.fromKey(s.displayRole).description)
+            Toggle("Shared room privacy", s.roomSafe) { v -> ctl.prefs.update { it.copy(roomSafe = v) } }
+            Hint("Hides notification text, meeting titles, captions and the assistant on this screen.")
             Text("Orientation", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (o in OrientationMode.entries) {
