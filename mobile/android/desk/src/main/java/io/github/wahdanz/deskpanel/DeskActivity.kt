@@ -144,6 +144,7 @@ class DeskActivity : ComponentActivity() {
         super.onResume()
         hideSystemBars()
         ctl.onResume()
+        lifecycleScope.launch { io.github.wahdanz.deskpanel.update.AppUpdater.get(this@DeskActivity).maybeDailyCheck() }
         lightSensor?.let { sensorManager?.registerListener(lightListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
