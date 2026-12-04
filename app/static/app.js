@@ -180,7 +180,13 @@
       loadExploreGifs();
       loadLibrary();
     } else if (base === "automations") {
-      if (sub === "tools") activateSubPane(".seg-btn", "data-live", "liveTools");
+      if (sub === "tools") {
+        // Tools moved to Studio › Live Widgets; keep old links working.
+        navigate("studio");
+        setTimeout(() => document.querySelector('.pill[data-sub="subLive"]')?.click(), 60);
+        return;
+      }
+      if (sub === "alerts") activateSubPane(".seg-btn", "data-live", "liveAlerts");
       else if (sub === "activity") activateSubPane(".seg-btn", "data-live", "liveActivity");
       else activateSubPane(".seg-btn", "data-live", "liveRoutines");
       loadWorkSchedule();
@@ -397,7 +403,7 @@
     };
   });
 
-  // Auto Routines 2-way segmented tabs (Routines | Tools)
+  // Automations segmented tabs (Rules | Alerts | Activity)
   document.querySelectorAll(".seg-btn[data-live]").forEach((btn) => {
     btn.onclick = () => {
       document.querySelectorAll(".seg-btn[data-live]").forEach((x) => x.classList.remove("active"));
@@ -1842,6 +1848,16 @@
   const SCHED_DAYS = [
     ["mon", "M"], ["tue", "T"], ["wed", "W"], ["thu", "T"], ["fri", "F"], ["sat", "S"], ["sun", "S"],
   ];
+  const SCHED_DAY_NAMES = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+  const schedOpenRules = new Set(); // time rules whose editor is open (survives re-render after a save)
+  function schedDaysText(days) {
+    const d = SCHED_DAYS.map(([k]) => k).filter((k) => (days || []).includes(k));
+    const key = d.join(",");
+    if (d.length === 7) return "Every day";
+    if (key === "mon,tue,wed,thu,fri") return "Mon–Fri";
+    if (key === "sat,sun") return "Weekends";
+    return d.length ? d.map((k) => SCHED_DAY_NAMES[k]).join(", ") : "No days";
+  }
   const SCHED_COLORS = ["#06b6d4", "#10b981", "#3b82f6", "#a855f7", "#f59e0b", "#ec4899", "#ef4444", "#14b8a6", "#6366f1"];
   let workSchedule = { enabled: true, rules: [], matched_rule: null, available_gifs: [], now_day: "mon", now_minutes: 0 };
   let schedPreviewDay = null;
@@ -1996,16 +2012,22 @@
         return `<button type="button" class="sched-day-btn" data-day="${dk}" style="${on ? `background:${col};border-color:${col};color:#fff;` : ""}">${lbl}</button>`;
       }).join("");
 
+      const isOpen = schedOpenRules.has(rule.id);
       card.innerHTML = `
         <div class="sched-top">
-          <div class="inline" style="gap:10px;flex:1;min-width:0;flex-wrap:nowrap;">
+          <div class="inline sched-summary">
+            <span class="muted sched-prio">${idx + 1}</span>
             ${thumbHtml}
-            <div style="flex:1;min-width:0;">
-              <input type="text" data-field="name" value="${esc(rule.name || "")}" style="width:100%;font-weight:700;padding:6px 9px;" />
+            <div class="sched-when">
+              <strong>When ${esc(schedDaysText(rule.days))} ${esc(rule.start || "")}–${esc(rule.end || "")}</strong>
+              <span class="muted">→ <span data-role="target-name"></span> · ${esc(rule.name || "")}${isLive ? ' · <span class="badge online">Active</span>' : ""}</span>
             </div>
           </div>
-          <input type="checkbox" data-field="enabled" ${rule.enabled ? "checked" : ""} title="Enable / disable rule" />
+          <button type="button" class="btn sm" data-act="edit" aria-expanded="${isOpen}">${isOpen ? "Done" : "Edit"}</button>
+          <input type="checkbox" data-field="enabled" ${rule.enabled ? "checked" : ""} title="Enable / disable rule" aria-label="Enable ${esc(rule.name || "rule")}" />
         </div>
+        <div class="sched-edit${isOpen ? "" : " hidden"}">
+        <input type="text" data-field="name" value="${esc(rule.name || "")}" aria-label="Rule name" style="width:100%;font-weight:700;padding:6px 9px;" />
         <div class="sched-days-grid">${dayChipsHtml}</div>
         <div class="sched-controls-grid">
           <div class="inline" style="gap:5px;flex-wrap:nowrap;">
@@ -2028,7 +2050,15 @@
             <button class="btn sm danger icon-btn" data-act="del" title="Delete"><svg class="ico sm"><use href="#i-trash"/></svg></button>
           </div>
         </div>
+        </div>
       `;
+      const targetSel = card.querySelector('[data-field="target"]');
+      card.querySelector('[data-role="target-name"]').textContent =
+        (targetSel.selectedOptions[0] && targetSel.selectedOptions[0].textContent) || "Nothing";
+      card.querySelector('[data-act="edit"]').onclick = () => {
+        if (schedOpenRules.has(rule.id)) schedOpenRules.delete(rule.id); else schedOpenRules.add(rule.id);
+        renderWorkSchedule();
+      };
 
       card.querySelector('[data-field="enabled"]').onchange = (e) => { rule.enabled = e.target.checked; saveWorkSchedule(); };
       card.querySelector('[data-field="name"]').onchange = (e) => { rule.name = e.target.value.trim() || "Mode"; saveWorkSchedule(); };
@@ -2070,6 +2100,7 @@
         const copy = JSON.parse(JSON.stringify(rule));
         copy.id = "rule_" + Date.now();
         copy.name = `${rule.name} (Copy)`;
+        schedOpenRules.add(copy.id);
         workSchedule.rules.splice(idx + 1, 0, copy);
         saveWorkSchedule();
       };
@@ -2106,8 +2137,10 @@
   }
 
   function addNewScheduleRule() {
+    const id = "rule_" + Date.now();
+    schedOpenRules.add(id);
     workSchedule.rules.unshift({
-      id: "rule_" + Date.now(),
+      id,
       enabled: true,
       name: "New Mode",
       days: ["mon", "tue", "wed", "thu", "fri"],

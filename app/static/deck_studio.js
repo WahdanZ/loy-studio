@@ -441,7 +441,7 @@
 
   // --- 4. Automation Studio Safe Simulator (inside Automations) ----------------------------
   function renderAutomationSim() {
-    const mount = ensureMount("#wsLive", "p5AutoSim", "Automation Studio Simulator");
+    const mount = ensureMount("#liveRoutines", "p5AutoSim", "Automation Studio Simulator");
     if (!mount) return;
     mount.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">

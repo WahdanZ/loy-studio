@@ -262,3 +262,43 @@ def test_mac_agenda_is_capped_and_titles_trimmed():
     got = D.mac_agenda(items, 0)
     assert len(got) == D.AGENDA_MAX and len(got[0]["title"]) == 80
     assert D.mac_agenda(None, 0) == [] and D.mac_agenda([{"title": "a", "startsAt": "x", "endsAt": 5}], 0) == []
+
+
+# --- Mac Context folded into the rules (Automations: one rule list) --------------------------------
+
+def test_fold_mac_context_nothing_to_move():
+    assert R.fold_mac_context({"context_enabled": False}, R.clean_settings(None)) is None
+    assert R.fold_mac_context({}, R.clean_settings(None)) is None
+    assert R.fold_mac_context(None, R.clean_settings(None)) is None  # type: ignore[arg-type]
+
+
+def test_fold_mac_context_rules_off_turns_on_exactly_what_it_did():
+    smart = {"context_enabled": True, "auto_on_air": True, "auto_idle_brb": False, "auto_coding_app": True,
+             "idle_minutes": 7, "weather_city": "Berlin"}
+    cfg, rules = R.fold_mac_context(smart, R.clean_settings(None))
+    assert cfg == {**smart, "context_enabled": False}  # every other key kept
+    assert rules["enabled"] is True
+    assert rules["rules"] == {"meeting": False, "call": True, "away": False, "night": False, "coding": True,
+                              "claude": False, "meeting_soon": False}
+    assert rules["idleMinutes"] == 7
+    # Night hours and alert delivery keep their saved values.
+    assert rules["nightFrom"] == "22:00" and rules["alertLed"] is True
+
+
+def test_fold_mac_context_idle_clamped_to_rule_minimum():
+    _, rules = R.fold_mac_context({"context_enabled": True, "idle_minutes": 1}, R.clean_settings(None))
+    assert rules["idleMinutes"] == 2
+    _, rules = R.fold_mac_context({"context_enabled": True, "idle_minutes": "x"}, R.clean_settings(None))
+    assert rules["idleMinutes"] == 5
+
+
+def test_fold_mac_context_rules_already_on_only_switches_it_off():
+    saved = R.clean_settings({"enabled": True, "rules": {"coding": False, "night": True}, "idleMinutes": 15})
+    cfg, rules = R.fold_mac_context({"context_enabled": True, "auto_coding_app": True}, saved)
+    assert cfg["context_enabled"] is False
+    assert rules == saved  # the user's rules are untouched
+
+
+def test_fold_mac_context_is_idempotent():
+    cfg, rules = R.fold_mac_context({"context_enabled": True}, R.clean_settings(None))
+    assert R.fold_mac_context(cfg, rules) is None

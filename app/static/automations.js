@@ -1,23 +1,22 @@
-/* LOY Studio Unified Automations (Collapsible Rules + Persistent Activity Filter).
+/* LOY Studio Automations: Rules (one ordered list, top match wins), Alerts (pop up, then restore) and Activity.
  * Vanilla JS on window.LOYUI and tokens.css. Zero inline style= attributes.
+ * Background sources (weather, transit, calendar) live in Settings › Sources; the experimental on-device
+ * schedule and the legacy LED-only Mac Context live in Settings › Advanced; widgets live in Studio.
  */
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "loy_auto_sections_v1";
-  const SECTION_IDS = [
-    "desk_rules",
-    "desk_alerts",
-    "schedule_24h",
-    "mac_context",
-    "live_sources",
-    "webhook",
-    "hydration",
-  ];
+  // Desk scene rules in priority order (app/desk_rules.py RULES). Alerts are the rest of ruleList.
+  const RULE_SCENE = { meeting: "meeting", call: "meeting", away: "away", night: "night", coding: "coding" };
+  const RULE_WHEN = {
+    meeting: () => "When a calendar meeting is on",
+    call: () => "When you're in a call",
+    away: (r) => `When you're away for ${r.idleMinutes || 10} min`,
+    night: (r) => `During night hours (${r.nightFrom || "22:00"}–${r.nightTo || "07:00"})`,
+    coding: () => "When a coding app is in front",
+  };
 
-  let openState = null; // null until initialized from localStorage or defaults
-  let defaultsPending = false; // first visit: open the in-charge sections once real data arrives
-  let rulesShell = null; // built once so <details> and child inputs survive 2.5s polls
+  let shell = null; // built once so child inputs (and the moved schedule editor) survive 2.5s polls
   let activityFilter = "";
   let activityDom = null; // built once so filter input never loses focus
   let timelineBucket = "all"; // all | upcoming | current | observed
@@ -33,212 +32,65 @@
   let latestDesk = null;
   let latestLed = null;
 
-  function loadSavedOpen() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch (_) {
-      return null;
-    }
+  function card(cls, ...children) {
+    return window.LOYUI.h("div", { class: `card auto-card ${cls || ""}`.trim() }, ...children);
   }
 
-  function saveOpenState() {
-    if (!openState) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(openState));
-    } catch (_) {
-      /* restricted storage */
-    }
+  function cardHead(title, metaEl, ...right) {
+    const { h } = window.LOYUI;
+    return h("div", { class: "row auto-card-head" },
+      h("div", { class: "auto-card-title" }, h("h3", {}, title), metaEl || null),
+      ...right);
   }
 
-  function initOpenState(s, led) {
-    if (openState) return;
-    const saved = loadSavedOpen();
-    const sched = led && led.schedule_summary ? led.schedule_summary : null;
-    const schedActive = Boolean(sched && sched.enabled && sched.active);
-    const rulesOn = Boolean(s && s.rules && s.rules.enabled);
-    const macCtxOn = Boolean(document.getElementById("ctxEnabled")?.checked && !rulesOn);
-    openState = {
-      desk_rules: true,
-      desk_alerts: false,
-      schedule_24h: schedActive,
-      mac_context: macCtxOn,
-      live_sources: false,
-      webhook: false,
-      hydration: false,
-    };
-    if (saved) {
-      for (const id of SECTION_IDS) {
-        if (typeof saved[id] === "boolean") openState[id] = saved[id];
-      }
-    } else {
-      defaultsPending = true;
-    }
-  }
-
-  /**
-   * First visit only (nothing saved yet): the page is built before the first refresh, so open the section
-   * that is in charge once the data is in. Never saved: only the user's own toggles are remembered.
-   */
-  function applyFirstVisitDefaults(s, led) {
-    if (!defaultsPending || !rulesShell || !s) return;
-    defaultsPending = false;
-    const rulesOn = Boolean(s.rules && s.rules.enabled);
-    const sched = led && led.schedule_summary ? led.schedule_summary : null;
-    const want = {
-      schedule_24h: Boolean(sched && sched.enabled && sched.active),
-      mac_context: Boolean(!rulesOn && document.getElementById("ctxEnabled")?.checked),
-    };
-    for (const [id, open] of Object.entries(want)) {
-      if (!open) continue;
-      openState[id] = true;
-      rulesShell.sections[id].detailsEl.open = true;
-    }
-    syncExpandAllButton();
-  }
-
-  function makeSection(id, title) {
-    const { h, icon } = window.LOYUI;
-    const metaEl = h("span", { class: "auto-sec-meta" }, "");
-    const bodyEl = h("div", { class: "auto-sec-body" });
-    const summaryEl = h(
-      "summary",
-      { class: "auto-sec-summary" },
-      icon("i-right", "sm auto-chev"),
-      h("span", { class: "auto-sec-title" }, title),
-      metaEl,
-    );
-    const detailsEl = h("details", { class: "auto-section", "data-section": id }, summaryEl, bodyEl);
-    detailsEl.addEventListener("toggle", () => {
-      if (!openState) openState = {};
-      syncExpandAllButton();
-      // Opening by code (defaults, deep links) sets openState first; only a real user toggle differs here.
-      if (openState[id] === detailsEl.open) return;
-      openState[id] = detailsEl.open;
-      defaultsPending = false;
-      saveOpenState();
-    });
-    return { id, detailsEl, metaEl, bodyEl };
-  }
-
-  function syncExpandAllButton() {
-    if (!rulesShell) return;
-    const allOpen = SECTION_IDS.every((id) => rulesShell.sections[id].detailsEl.open);
-    rulesShell.toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
-  }
-
-  function buildRulesShell(s, led) {
-    const mount = document.getElementById("autoDeskRulesMount");
-    if (!mount || rulesShell) return;
-
-    initOpenState(s, led);
+  function buildShell() {
+    const rulesMount = document.getElementById("autoDeskRulesMount");
+    const alertsMount = document.getElementById("autoAlertsMount");
+    if (!rulesMount || !alertsMount || shell) return;
     const { h } = window.LOYUI;
 
+    // --- Rules pane ---
     const nowText = h("span", { class: "auto-now-text" }, "Checking active engine…");
-    const toggleAllBtn = h(
-      "button",
-      {
-        type: "button",
-        class: "btn sm ghost",
-        onclick: () => {
-          const allOpen = SECTION_IDS.every((id) => rulesShell.sections[id].detailsEl.open);
-          const next = !allOpen;
-          for (const id of SECTION_IDS) {
-            rulesShell.sections[id].detailsEl.open = next;
-            openState[id] = next;
-          }
-          saveOpenState();
-          syncExpandAllButton();
-        },
-      },
-      "Expand all",
-    );
+    const topBar = h("div", { class: "auto-top-bar" },
+      h("div", { class: "auto-now-line" }, h("strong", {}, "Now: "), nowText));
 
-    const topBar = h(
-      "div",
-      { class: "auto-top-bar" },
-      h("div", { class: "auto-now-line" }, h("strong", {}, "Now: "), nowText),
-      toggleAllBtn,
-    );
+    const rulesBody = h("div", { class: "auto-rules-body" });
+    const rulesCard = card("auto-rules-card", rulesBody);
 
-    const priorityPolicy = h(
-      "div",
-      { class: "callout auto-policy" },
-      h(
-        "div",
-        {},
-        h("strong", {}, "Priority policy: "),
-        "While a Desk rule is active (Meeting → Call → Away → Night → Coding), the 24h time rules below wait; a time rule that starts meanwhile applies once the Desk rule ends. Time rules change only the Desk Panel and show as an LED override. While Desk rules are on, Mac Context auto-switching stays off.",
-      ),
-    );
-
-    const defs = [
-      ["desk_rules", "Desk rules"],
-      ["desk_alerts", "Desk alerts"],
-      ["schedule_24h", "24h schedule"],
-      ["mac_context", "Mac Context"],
-      ["live_sources", "Live sources"],
-      ["webhook", "Alert webhook"],
-      ["hydration", "Hydration"],
-    ];
-
-    const sections = {};
-    const sectionNodes = defs.map(([id, title]) => {
-      const sec = makeSection(id, title);
-      sec.detailsEl.open = Boolean(openState[id]);
-      sections[id] = sec;
-      return sec.detailsEl;
-    });
-
-    // Move existing static schedule & routine cards cleanly into their collapsible bodies (once)
+    const timeMeta = h("span", { class: "auto-sec-meta" }, "");
+    const timeCard = card("auto-time-card",
+      cardHead("Time rules", timeMeta),
+      h("p", { class: "muted auto-hint" },
+        "24h schedule for the LED panel. Used when no rule above matches; the first matching time rule wins."));
     const legacySched = document.getElementById("wsSchedule");
     if (legacySched) {
-      const flashCard = document.getElementById("schedFlashCard");
       Array.from(legacySched.children).forEach((child) => {
         if (child.classList.contains("seg-bar")) return;
-        if (child === flashCard) return;
         child.classList.remove("card");
         child.classList.add("auto-flat-card");
-        sections.schedule_24h.bodyEl.appendChild(child);
+        timeCard.appendChild(child);
       });
-      if (flashCard) {
-        flashCard.classList.remove("card");
-        flashCard.classList.add("auto-flat-card");
-        const advWrap = h(
-          "details",
-          { class: "advanced auto-nested-adv" },
-          h("summary", {}, "Experimental · Save schedule to display memory"),
-          flashCard,
-        );
-        sections.schedule_24h.bodyEl.appendChild(advWrap);
-      }
     }
+    rulesMount.replaceChildren(topBar, rulesCard, timeCard);
 
-    const macCtx = document.getElementById("autoCardMacCtx");
-    if (macCtx) sections.mac_context.bodyEl.appendChild(macCtx);
-
-    const wx = document.getElementById("autoCardWeather");
-    const tr = document.getElementById("autoCardTransit");
-    if (wx || tr) {
-      const liveGrid = h("div", { class: "grid-2" });
-      if (wx) liveGrid.appendChild(wx);
-      if (tr) liveGrid.appendChild(tr);
-      sections.live_sources.bodyEl.appendChild(liveGrid);
-    }
-
-    const wh = document.getElementById("autoCardWebhook");
-    if (wh) sections.webhook.bodyEl.appendChild(wh);
-
+    // --- Alerts pane ---
+    const alertsBody = h("div", {});
+    const calAlert = document.getElementById("autoCardCalAlert");
+    if (calAlert) calAlert.classList.remove("hidden");
+    const alertsCard = card("auto-alerts-card", alertsBody, calAlert);
+    const hydMeta = h("span", { class: "auto-sec-meta" }, "");
+    const extras = h("div", { class: "grid-2 auto-alert-extras" });
     const hyd = document.getElementById("autoCardHydration");
-    if (hyd) sections.hydration.bodyEl.appendChild(hyd);
+    const wh = document.getElementById("autoCardWebhook");
+    if (hyd) extras.appendChild(card("", hyd));
+    if (wh) extras.appendChild(card("", wh));
+    if (hyd) hyd.querySelector(".card-header")?.appendChild(hydMeta);
+    alertsMount.replaceChildren(
+      h("p", { class: "muted auto-alerts-intro" },
+        "Alerts pop up on your screens and the LED panel, then the previous screen comes back."),
+      alertsCard, extras);
 
-    const listContainer = h("div", { class: "auto-sections-list" }, ...sectionNodes);
-    mount.replaceChildren(topBar, priorityPolicy, listContainer);
-
-    rulesShell = { nowText, toggleAllBtn, sections };
-    syncExpandAllButton();
+    shell = { nowText, rulesCard, rulesBody, timeCard, timeMeta, alertsCard, alertsBody, hydMeta };
   }
 
   /**
@@ -273,7 +125,7 @@
     if ((mode === "hour" || mode === "ts") && s.manualUntil) {
       until = `held until ${new Date(s.manualUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
     }
-    if (mode === "next" && !(s.rules && s.rules.enabled)) until = "Desk rules paused";
+    if (mode === "next" && !(s.rules && s.rules.enabled)) until = "Rules paused";
     return `Manual · ${name} (${until})`;
   }
 
@@ -285,168 +137,156 @@
     }
     if (s && !s.manual && s.auto) {
       const sc = (s.scenes || []).find((x) => x.id === s.scene);
-      return `Desk rule · ${sc ? sc.label : s.scene || "Active"} (${s.auto.reason || "automatic"})`;
+      return `Rule · ${sc ? sc.label : s.scene || "Active"} (${s.auto.reason || "automatic"})`;
     }
     if (s && s.manual && s.scene) {
       const sched24 = activeScheduleName(led);
-      return sched24 ? `${manualText(s)} · Desk Panel: 24h schedule "${sched24}"` : manualText(s);
+      return sched24 ? `${manualText(s)} · LED panel: time rule "${sched24}"` : manualText(s);
     }
     const sched24 = activeScheduleName(led);
-    if (sched24) return `24h schedule · ${sched24}`;
+    if (sched24) return `Time rule · ${sched24}`;
     if (document.getElementById("ctxEnabled")?.checked && !(s && s.rules && s.rules.enabled)) {
-      return "Mac Context auto-mode";
+      return "Legacy Mac Context (Settings › Advanced)";
     }
     return "Manual — no automation active";
   }
 
-  function updateSectionSummaries(s, led) {
-    if (!rulesShell) return;
-    const rules = (s && s.rules) || {};
-    const rulesOn = Boolean(rules.enabled);
-    const sched = led && led.schedule_summary ? led.schedule_summary : null;
-
-    // 1. Desk rules
-    if (!rulesOn) {
-      rulesShell.sections.desk_rules.metaEl.textContent = "Paused";
-    } else if (s && s.auto && s.auto.reason) {
-      rulesShell.sections.desk_rules.metaEl.textContent = `On · Active: ${s.auto.reason}`;
-    } else {
-      rulesShell.sections.desk_rules.metaEl.textContent = "On · Watching";
-    }
-
-    // 2. Desk alerts
-    const ledAlertTxt = rules.alertLed ? "LED on" : "LED off";
-    const buzzTxt = rules.alertBuzz ? "Buzz on" : "Buzz off";
-    rulesShell.sections.desk_alerts.metaEl.textContent = rulesOn
-      ? `${ledAlertTxt} · ${buzzTxt}`
-      : `Paused · ${ledAlertTxt} · ${buzzTxt}`;
-
-    // 3. 24h schedule
+  function updateSummaries(s, led) {
+    if (!shell) return;
     const ruleCardsCount = document.querySelectorAll("#schedRulesList .sched-card").length;
-    const parts24 = [scheduleOn(led) ? "On" : "Off"];
-    if (ruleCardsCount > 0) parts24.push(`${ruleCardsCount} rule${ruleCardsCount === 1 ? "" : "s"}`);
+    const parts = [scheduleOn(led) ? "On" : "Off"];
+    if (ruleCardsCount > 0) parts.push(`${ruleCardsCount} rule${ruleCardsCount === 1 ? "" : "s"}`);
     const nowName = activeScheduleName(led); // empty while the schedule is off
-    if (nowName) parts24.push(`Now: ${nowName}`);
-    rulesShell.sections.schedule_24h.metaEl.textContent = parts24.join(" · ");
+    if (nowName) parts.push(`Now: ${nowName}`);
+    shell.timeMeta.textContent = parts.join(" · ");
 
-    // 4. Mac Context
-    const ctxOn = Boolean(document.getElementById("ctxEnabled")?.checked);
-    rulesShell.sections.mac_context.metaEl.textContent = rulesOn
-      ? "Off — Desk rules in charge"
-      : (ctxOn ? "On" : "Off");
-
-    // 5. Live sources
-    const wxAuto = Boolean(document.getElementById("wxAuto")?.checked);
-    const trAuto = Boolean(document.getElementById("trAuto")?.checked);
-    const calAuto = Boolean(document.getElementById("ctxCalClock")?.checked);
-    const activeSources = [wxAuto && "Weather", trAuto && "Transit", calAuto && "Calendar"].filter(Boolean);
-    rulesShell.sections.live_sources.metaEl.textContent = activeSources.length
-      ? `Auto: ${activeSources.join(", ")}`
-      : "Weather · Transit · Calendar";
-
-    // 6. Alert webhook
-    rulesShell.sections.webhook.metaEl.textContent = "POST /api/notify";
-
-    // 7. Hydration
     const hydOn = Boolean(document.getElementById("hydEnabled")?.checked);
     const hydMin = document.getElementById("hydMin")?.value || "60";
-    rulesShell.sections.hydration.metaEl.textContent = hydOn ? `On · every ${hydMin}m` : "Off";
+    shell.hydMeta.textContent = hydOn ? `On · every ${hydMin}m` : "Off";
 
-    rulesShell.nowText.textContent = computeNowSummary(s, led);
+    shell.nowText.textContent = computeNowSummary(s, led);
   }
 
-  function renderDeskRulesBodies(s) {
-    if (!rulesShell || !s) return;
+  function sceneLabel(s, id) {
+    const sc = (s.scenes || []).find((x) => x.id === id);
+    return sc ? sc.label : id;
+  }
+
+  function ruleParams(r, rules, patchRules) {
+    const { h } = window.LOYUI;
+    if (r.id === "night") {
+      return h("label", { class: "inline muted auto-rule-param" },
+        h("input", {
+          type: "time", value: rules.nightFrom || "22:00", "aria-label": "Night starts",
+          onchange: (e) => patchRules({ nightFrom: e.target.value }, "Night start updated"),
+        }),
+        "–",
+        h("input", {
+          type: "time", value: rules.nightTo || "07:00", "aria-label": "Night ends",
+          onchange: (e) => patchRules({ nightTo: e.target.value }, "Night end updated"),
+        }));
+    }
+    if (r.id === "away") {
+      return h("label", { class: "inline muted auto-rule-param" },
+        h("input", {
+          type: "number", min: "2", max: "120", value: String(rules.idleMinutes || 10), class: "auto-num-sm",
+          "aria-label": "Away after minutes",
+          onchange: (e) => patchRules({ idleMinutes: Number(e.target.value) || 10 }, "Idle threshold updated"),
+        }),
+        "min");
+    }
+    return null;
+  }
+
+  function renderRules(s) {
+    if (!shell || !s) return;
     const { h, switchEl } = window.LOYUI;
     const rules = s.rules || {};
     const ruleMap = rules.rules || {};
-    const ruleList = s.ruleList || [];
+    const sceneRules = (s.ruleList || []).filter((r) => RULE_SCENE[r.id]);
     const patchRules = (patch, msg) => window.LOYDesk.post("/api/desk/admin/rules", patch, msg);
+    const body = shell.rulesBody;
+    if (body.contains(document.activeElement) && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
 
-    // Desk Rules body (preserve focus if user is inside it)
-    const rulesBody = rulesShell.sections.desk_rules.bodyEl;
-    if (!rulesBody.contains(document.activeElement) || !["INPUT", "SELECT"].includes(document.activeElement.tagName)) {
-      window.LOYDesk.preserveFocus(rulesBody, () => {
-        rulesBody.replaceChildren(
-          h("div", { class: "row auto-body-head" },
-            h("div", {},
-              h("p", { class: "muted" },
-                rules.enabled
-                  ? (s.auto ? `Active now: ${s.auto.reason}` : "Watching calendar, calls, idle, and night hours")
-                  : "Paused — scenes change only when you pick them",
-              ),
-            ),
-            switchEl({
-              checked: Boolean(rules.enabled),
-              ariaLabel: "Enable Desk Rules",
-              onChange: (on) => patchRules({ enabled: on }, on ? "Desk rules enabled" : "Desk rules paused"),
-            }),
-          ),
-          h("div", { class: "inline auto-rule-params" },
-            h("label", { class: "inline muted" },
-              "Night hours",
-              h("input", {
-                type: "time",
-                value: rules.nightFrom || "22:00",
-                onchange: (e) => patchRules({ nightFrom: e.target.value }, "Night start updated"),
-              }),
-              "–",
-              h("input", {
-                type: "time",
-                value: rules.nightTo || "07:00",
-                onchange: (e) => patchRules({ nightTo: e.target.value }, "Night end updated"),
-              }),
-            ),
-            h("label", { class: "inline muted" },
-              "Away after",
-              h("input", {
-                type: "number",
-                min: "2",
-                max: "120",
-                value: String(rules.idleMinutes || 10),
-                class: "auto-num-sm",
-                onchange: (e) => patchRules({ idleMinutes: Number(e.target.value) || 10 }, "Idle threshold updated"),
-              }),
-              "min",
-            ),
-          ),
-          h("div", { class: "auto-rules-list" },
-            ...ruleList.map((r, idx) => {
-              const on = Boolean(ruleMap[r.id]);
-              const isNow = s.ruleNow === r.id;
-              return h("div", { class: "list-row auto-rule-row" },
-                h("span", { class: "muted auto-rule-prio" }, `${idx + 1}`),
-                h("div", { class: "auto-rule-info" },
-                  h("div", { class: "inline" },
-                    h("strong", {}, r.label),
-                    isNow ? h("span", { class: "badge online" }, "Active") : null,
-                  ),
-                  h("div", { class: "muted" }, r.detail),
+    window.LOYDesk.preserveFocus(body, () => {
+      body.replaceChildren(
+        cardHead("Rules", h("span", { class: "auto-sec-meta" }, "Top match wins"),
+          switchEl({
+            checked: Boolean(rules.enabled),
+            label: rules.enabled ? "On" : "Paused",
+            ariaLabel: "Run rules",
+            onChange: (on) => patchRules({ enabled: on }, on ? "Rules on" : "Rules paused"),
+          })),
+        h("p", { class: "muted auto-hint" },
+          rules.enabled
+            ? (s.auto ? `Active now: ${s.auto.reason}` : "Watching calendar, calls, idle time, night hours and apps.")
+            : "Paused — scenes change only when you pick them."),
+        h("div", { class: "auto-rules-list" },
+          ...sceneRules.map((r, idx) => {
+            const on = Boolean(ruleMap[r.id]);
+            const isNow = s.ruleNow === r.id;
+            return h("div", { class: `list-row auto-rule-row${on ? "" : " is-off"}` },
+              h("span", { class: "muted auto-rule-prio" }, `${idx + 1}`),
+              h("div", { class: "auto-rule-info" },
+                h("div", { class: "inline auto-rule-when" },
+                  h("strong", {}, (RULE_WHEN[r.id] || (() => r.label))(rules)),
+                  h("span", { class: "muted", "aria-hidden": "true" }, "→"),
+                  h("span", { class: "badge auto-scene-badge" }, sceneLabel(s, RULE_SCENE[r.id])),
+                  isNow ? h("span", { class: "badge online" }, "Active") : null,
                 ),
-                switchEl({
-                  checked: on,
-                  ariaLabel: r.label,
-                  onChange: (checked) => patchRules({ rules: { [r.id]: checked } }, `${r.label} ${checked ? "on" : "off"}`),
-                }),
-              );
-            }),
+                h("div", { class: "muted auto-hint" }, r.detail),
+              ),
+              ruleParams(r, rules, patchRules),
+              switchEl({
+                checked: on,
+                ariaLabel: r.label,
+                onChange: (checked) => patchRules({ rules: { [r.id]: checked } }, `${r.label} ${checked ? "on" : "off"}`),
+              }),
+            );
+          }),
+          h("div", { class: "list-row auto-rule-row auto-rule-fallback" },
+            h("span", { class: "muted auto-rule-prio" }, `${sceneRules.length + 1}`),
+            h("div", { class: "auto-rule-info" },
+              h("div", { class: "inline auto-rule-when" },
+                h("strong", {}, "Otherwise"),
+                h("span", { class: "muted", "aria-hidden": "true" }, "→"),
+                h("span", {}, "Time rules below (LED panel), or the scene you picked")),
+            ),
           ),
-        );
-      });
-    }
+        ),
+      );
+    });
+  }
 
-    // Desk Alerts body
+  function renderAlerts(s) {
+    if (!shell || !s) return;
+    const { h, switchEl } = window.LOYUI;
+    const rules = s.rules || {};
+    const ruleMap = rules.rules || {};
+    const alertRules = (s.ruleList || []).filter((r) => !RULE_SCENE[r.id]);
+    const patchRules = (patch, msg) => window.LOYDesk.post("/api/desk/admin/rules", patch, msg);
     const cal = s.calendarAccess;
     const calText = !cal || cal === "n/a" ? null
       : cal === "authorized" ? "Mac calendar: allowed."
-        : `Mac calendar: ${({ not_determined: "not asked yet", denied: "not allowed", restricted: "blocked", write_only: "write only" })[cal] || "not available"}. Allow LOY Studio in System Settings › Privacy › Calendars, or set an ICS link under Mac Context below.`;
+        : `Mac calendar: ${({ not_determined: "not asked yet", denied: "not allowed", restricted: "blocked", write_only: "write only" })[cal] || "not available"}. Allow LOY Studio in System Settings › Privacy › Calendars, or set an ICS link in Settings › Sources.`;
 
-    const alertsBody = rulesShell.sections.desk_alerts.bodyEl;
-    window.LOYDesk.preserveFocus(alertsBody, () => {
-      alertsBody.replaceChildren(
-        h("p", { class: "muted" }, "Meeting-soon and Claude Code alerts on your screens."),
+    window.LOYDesk.preserveFocus(shell.alertsBody, () => {
+      shell.alertsBody.replaceChildren(
+        cardHead("Alerts", h("span", { class: "auto-sec-meta" }, rules.enabled ? "" : "Turn Rules on to use these")),
+        h("div", { class: "auto-rules-list" },
+          ...alertRules.map((r) => h("div", { class: "list-row auto-rule-row" },
+            h("div", { class: "auto-rule-info" },
+              h("strong", {}, r.label),
+              h("div", { class: "muted auto-hint" }, r.detail)),
+            switchEl({
+              checked: Boolean(ruleMap[r.id]),
+              disabled: !rules.enabled,
+              ariaLabel: r.label,
+              onChange: (checked) => patchRules({ rules: { [r.id]: checked } }, `${r.label} ${checked ? "on" : "off"}`),
+            }))),
+        ),
         h("div", { class: "prop-grid auto-alerts-grid" },
-          h("span", { class: "k" }, "Desk Panel"),
+          h("span", { class: "k" }, "LED panel"),
           switchEl({
             checked: Boolean(rules.alertLed),
             disabled: !rules.enabled,
@@ -1094,34 +934,39 @@
   function render(s, led, available = true) {
     latestDesk = s;
     latestLed = led;
-    buildRulesShell(s, led);
-    if (rulesShell) {
-      // Desk rules and alerts are managed on the Mac only; phones and LAN browsers can't read them.
-      for (const id of ["desk_rules", "desk_alerts"]) {
-        rulesShell.sections[id].detailsEl.classList.toggle("hidden", !available);
-      }
+    buildShell();
+    if (shell) {
+      // Rules and alerts are managed on the Mac only; phones and LAN browsers can't read them.
+      shell.rulesCard.classList.toggle("hidden", !available);
+      shell.alertsCard.classList.toggle("hidden", !available);
     }
-    if (s) renderDeskRulesBodies(s);
-    applyFirstVisitDefaults(s, led);
-    updateSectionSummaries(s, led);
+    if (s) {
+      renderRules(s);
+      renderAlerts(s);
+    }
+    updateSummaries(s, led);
     renderActivityPane(s);
   }
 
+  // Old section ids (deep links, command palette) map to the card that now holds them.
   function openSection(id) {
-    if (!rulesShell || !rulesShell.sections[id]) return;
-    rulesShell.sections[id].detailsEl.open = true;
-    openState[id] = true;
-    saveOpenState();
-    syncExpandAllButton();
-    rulesShell.sections[id].detailsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!shell) return;
+    const target = {
+      schedule_24h: shell.timeCard,
+      desk_rules: shell.rulesCard,
+      desk_alerts: shell.alertsCard,
+    }[id];
+    if (!target) return;
+    if (target === shell.alertsCard) document.querySelector('.seg-btn[data-live="liveAlerts"]')?.click();
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   window.LOYAutomations = { openSection };
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => buildRulesShell(latestDesk, latestLed));
+    document.addEventListener("DOMContentLoaded", buildShell);
   } else {
-    buildRulesShell(latestDesk, latestLed);
+    buildShell();
   }
 
   if (window.LOYDesk) {

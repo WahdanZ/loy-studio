@@ -179,3 +179,33 @@ def claude_alerts(sessions: List[Dict[str, Any]], settings: Dict[str, Any]) -> L
                         "text": f"Claude Code needs you: {x.get('project')}{tool}",
                         "led": ["CLAUDE", "NEEDS YOU"], "style": "warning"})
     return out
+
+
+def fold_mac_context(smart_cfg: Dict[str, Any], settings: Dict[str, Any]) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """Move the legacy LED-only Mac Context auto-mode (smart_config.json) into the desk rules.
+
+    It is the same idea twice ("in a call", "away", "coding app in front"), so the Automations page shows
+    one ordered rule list. Returns ``(smart_cfg, rules_settings)`` to save, or None when there is nothing
+    to move. Idempotent: the result has ``context_enabled`` off, so a second run returns None.
+
+    - Rules already on: Mac Context never ran (the desk rules own the LED), so it is only switched off.
+    - Rules off: rules turn on with exactly what Mac Context did (call, away after its idle minutes, coding)
+      and nothing it did not (meeting, night and the Claude Code / meeting-soon alerts stay off).
+    """
+    if not isinstance(smart_cfg, dict) or not smart_cfg.get("context_enabled"):
+        return None
+    cfg = {**smart_cfg, "context_enabled": False}
+    current = clean_settings(settings)
+    if current.get("enabled"):
+        return cfg, current
+    try:
+        idle = int(smart_cfg.get("idle_minutes", 5))
+    except (TypeError, ValueError):
+        idle = 5
+    rules = {rid: False for rid in current["rules"]}
+    rules.update({
+        "call": bool(smart_cfg.get("auto_on_air", True)),
+        "away": bool(smart_cfg.get("auto_idle_brb", True)),
+        "coding": bool(smart_cfg.get("auto_coding_app", True)),
+    })
+    return cfg, clean_settings({**current, "enabled": True, "rules": rules, "idleMinutes": idle})

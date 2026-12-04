@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -1465,3 +1466,38 @@ def test_audio_routes_drive_the_recording_led_through_the_server(monkeypatch: py
             await asyncio.sleep(0)
         assert seen == [True, False]
     run(body)
+
+
+# --- Automations: legacy Mac Context moves into the desk rules on start ------------------------------
+
+def test_startup_folds_mac_context_into_rules():
+    """A saved Mac Context auto-mode becomes rules once; the smart_config API keeps every key."""
+    S.SMART_CONFIG_FILE.write_text(json.dumps({**S.DEFAULT_SMART_CONFIG, "context_enabled": True,
+                                               "auto_idle_brb": False, "idle_minutes": 9,
+                                               "weather_city": "Hamburg"}))
+    app = S.create_app()
+    desk = app[S.DESK_KEY]
+    assert desk.rules_settings["enabled"] is True
+    assert desk.rules_settings["rules"]["call"] is True
+    assert desk.rules_settings["rules"]["away"] is False
+    assert desk.rules_settings["rules"]["coding"] is True
+    assert desk.rules_settings["rules"]["meeting"] is False and desk.rules_settings["rules"]["night"] is False
+    assert desk.rules_settings["idleMinutes"] == 9
+    saved = json.loads(S.SMART_CONFIG_FILE.read_text())
+    assert saved["context_enabled"] is False and saved["weather_city"] == "Hamburg"
+    on_disk = json.loads((S.DATA_DIR / "desk_os.json").read_text())
+    assert on_disk["rules"]["enabled"] is True and on_disk["rules"]["rules"]["coding"] is True
+
+    # Second start: nothing moves again, and rules the user changed since stay as they are.
+    desk.rules_settings["rules"]["coding"] = False
+    desk.save()
+    app2 = S.create_app()
+    assert app2[S.DESK_KEY].rules_settings["rules"]["coding"] is False
+    assert set(S._load_smart_config()) == set(S.DEFAULT_SMART_CONFIG)  # every legacy key still served
+
+
+def test_startup_without_mac_context_leaves_rules_alone():
+    S.SMART_CONFIG_FILE.write_text(json.dumps({**S.DEFAULT_SMART_CONFIG, "context_enabled": False}))
+    app = S.create_app()
+    assert app[S.DESK_KEY].rules_settings["enabled"] is False
+    assert json.loads(S.SMART_CONFIG_FILE.read_text())["context_enabled"] is False
