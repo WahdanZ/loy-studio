@@ -396,6 +396,7 @@
           <button class="pill" data-sub="subMedia"><svg class="ico sm"><use href="#i-grid"/></svg> Photo / Video</button>
           <button class="pill" data-sub="subTextQr">Scroll Text &amp; QR</button>
           <button class="pill" data-sub="subProc">FX &amp; Avatar</button>
+          <button class="pill" data-sub="subLive"><svg class="ico sm"><use href="#i-zap"/></svg> Live Widgets</button>
         </div>
 
         <div class="studio-layout">
@@ -669,6 +670,69 @@
               </div>
             </div>
 
+            <div id="subLive" class="sub-pane">
+              <p class="muted">Status card, countdown, scoreboard and live Mac widgets for the panel.</p>
+            <div class="card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-mic"/></svg> Room Mic &amp; Ambient</h2></div>
+              <div class="inline">
+                <label class="muted">Mic Style <input id="micStyle" type="number" min="0" max="10" value="0" style="width:56px;" /></label>
+                <button id="btnMicEnable" class="btn sm primary" style="flex:1;"><svg class="ico sm"><use href="#i-mic"/></svg> Enable Mic</button>
+              </div>
+              <div class="inline">
+                <select id="ambMode" style="flex:1;"><option value="0">Dynamic Ambient</option><option value="1">Solid Ambient</option></select>
+                <input id="ambCol" type="color" value="#3b82f6" />
+                <button id="btnAmbApply" class="btn sm">Apply</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-clock"/></svg> Desk Focus Timer</h2></div>
+              <p class="muted" style="font-size:12px;">Starts the Focus scene across your LED panel and all connected desk screens.</p>
+              <div class="row">
+                <label class="muted">Min <input id="pomoMin" type="number" min="1" max="90" value="25" style="width:62px;" /></label>
+                <span id="pomoReadout" style="font-size:20px;font-weight:700;font-family:var(--font-mono);">25:00</span>
+              </div>
+              <div class="grid-2">
+                <button id="btnPomoStart" class="btn sm primary"><svg class="ico sm"><use href="#i-play"/></svg> Start Focus</button>
+                <button id="btnPomoStop" class="btn sm">Stop</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-cpu"/></svg> macOS System &amp; Music</h2></div>
+              <div id="sysStatsReadout" class="muted">CPU: — · RAM: —</div>
+              <div id="nowPlayingReadout" class="muted">Now Playing: —</div>
+              <div class="grid-2">
+                <button id="btnSendSysWidget" class="btn sm primary">Send CPU/RAM</button>
+                <button id="btnSendNpWidget" class="btn sm">Now Playing</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h2>Status Card</h2></div>
+              <input id="cardTitle" type="text" value="IN FOCUS" placeholder="Title" />
+              <input id="cardSub" type="text" value="DO NOT DISTURB" placeholder="Subtitle" />
+              <div class="inline">
+                <input id="cardColor" type="color" value="#f43f5e" />
+                <button id="btnSendCard" class="btn primary" style="flex:1;"><svg class="ico sm"><use href="#i-send"/></svg> Send Card</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h2>Countdown &amp; Scoreboard</h2></div>
+              <div class="inline">
+                <input id="cdM" type="number" min="0" max="59" value="5" style="width:54px;" />
+                <input id="cdS" type="number" min="0" max="59" value="0" style="width:54px;" />
+                <button id="btnCdStart" class="btn sm primary" style="flex:1;">Countdown</button>
+              </div>
+              <div class="inline">
+                <input id="sbR" type="number" min="0" max="999" value="0" style="width:58px;" />
+                <input id="sbB" type="number" min="0" max="999" value="0" style="width:58px;" />
+                <button id="btnSbSet" class="btn sm" style="flex:1;">Scoreboard</button>
+              </div>
+            </div>
+            </div>
+
             <div id="subProc" class="sub-pane">
               <div class="card" style="margin-bottom:14px;">
                 <h2><svg class="ico"><use href="#i-sparkles"/></svg> Procedural FX</h2>
@@ -753,18 +817,6 @@
           <div id="schedTimelineLegend" class="inline" style="gap:8px;font-size:11.5px;"></div>
         </div>
 
-        <div id="schedFlashCard" class="card hidden" style="margin-bottom:14px;">
-          <div class="card-header">
-            <h3>Save Schedule to Display Memory (Experimental)</h3>
-            <span id="schedFlashedBadge" class="badge warning">Experimental</span>
-          </div>
-          <p class="muted" style="font-size:12px;">Writes your enabled GIF &amp; Clock rules with exact dates, weekdays, and time windows directly into the display's built-in flash memory (Slots 1–8) so it switches automatically even when your Mac is off.</p>
-          <div class="inline">
-            <label class="muted" style="font-size:12px;">From <input id="schedFlashStart" type="date" style="width:132px;" /></label>
-            <label class="muted" style="font-size:12px;">To <input id="schedFlashEnd" type="date" value="2099-12-31" style="width:132px;" /></label>
-            <button id="btnSchedFlashDevice" class="btn sm primary" style="flex:1;">💾 Flash to Display Memory</button>
-          </div>
-        </div>
 
         <div class="card">
           <div class="card-header">
@@ -779,62 +831,14 @@
       <section id="wsLive" class="workspace">
         <div class="seg-bar cols-3">
           <button type="button" class="seg-btn active" data-live="liveRoutines">Rules</button>
+          <button type="button" class="seg-btn" data-live="liveAlerts">Alerts</button>
           <button type="button" class="seg-btn" data-live="liveActivity">Activity</button>
-          <button type="button" class="seg-btn" data-live="liveTools">Tools</button>
         </div>
 
         <div id="liveRoutines" class="live-pane active">
           <div id="autoDeskRulesMount"></div>
           <div id="auto24hScheduleHost" class="hidden"></div>
           <div id="autoLegacyCardsPool" class="hidden">
-            <div id="autoCardMacCtx" class="auto-flat-card">
-              <div class="card-header"><h2><svg class="ico"><use href="#i-zap"/></svg> Mac Context Auto-Mode</h2></div>
-              <div id="macCtxReadout" class="muted">Checking your Mac…</div>
-              <label class="inline auto-label-bold"><input id="ctxEnabled" type="checkbox" /> Zero-Touch Auto-Switch</label>
-              <label class="inline muted"><input id="ctxOnAir" type="checkbox" checked /> Auto ON AIR on Camera / Zoom</label>
-              <label class="inline muted"><input id="ctxCoding" type="checkbox" checked /> Auto Coding in IDE / Terminal</label>
-              <label class="inline muted"><input id="ctxIdle" type="checkbox" checked /> Auto BRB after <input id="ctxIdleMin" type="number" min="1" max="60" value="5" class="auto-num-sm" />m idle</label>
-              <label class="inline muted"><input id="ctxCal" type="checkbox" /> Calendar 5m Meeting Alert</label>
-              <label class="inline muted"><input id="ctxCalClock" type="checkbox" /> Workday Clock + Next Meeting (Mon–Fri)</label>
-              <div class="inline">
-                <select id="ctxCalName" class="auto-grow">
-                  <option value="">All macOS Calendars</option>
-                </select>
-                <button id="btnCalRefresh" class="btn sm icon-btn" title="Refresh macOS Calendars"><svg class="ico sm"><use href="#i-refresh"/></svg></button>
-              </div>
-              <div id="ctxCalReadout" class="muted auto-hint">Calendar: pick a macOS calendar above or paste .ics URL</div>
-              <div class="inline">
-                <input id="ctxCalIcs" type="text" placeholder="Optional Google / Outlook .ics URL" class="auto-grow" />
-                <button id="btnCalClockSend" class="btn sm primary"><svg class="ico sm"><use href="#i-send"/></svg> Clock</button>
-              </div>
-            </div>
-
-            <div id="autoCardWeather" class="auto-flat-card">
-              <div class="card-header"><h2><svg class="ico"><use href="#i-cloud"/></svg> Pixel Weather + Clock</h2></div>
-              <div id="wxReadout" class="muted">Animated pixel weather + live panel clock.</div>
-              <div class="inline">
-                <input id="wxCity" type="text" value="Berlin" placeholder="City name" class="auto-grow" />
-                <button id="btnWxSend" class="btn sm primary"><svg class="ico sm"><use href="#i-send"/></svg> Send</button>
-              </div>
-              <label class="inline muted"><input id="wxAuto" type="checkbox" /> Auto-refresh every 30m</label>
-            </div>
-
-            <div id="autoCardTransit" class="auto-flat-card">
-              <div class="card-header"><h2><svg class="ico"><use href="#i-clock"/></svg> Transit Clock</h2></div>
-              <div id="trReadout" class="muted">Live U-Bahn / S-Bahn departures under the panel clock (Berlin, BVG).</div>
-              <div class="inline">
-                <button id="btnTrNear" class="btn sm">Near me</button>
-                <input id="trQuery" type="text" placeholder="Your address or a station" class="auto-grow" />
-                <button id="btnTrFind" class="btn sm">Find</button>
-              </div>
-              <div id="trResults" class="stack"></div>
-              <div class="inline">
-                <input id="trDirection" type="text" placeholder="Only towards… (optional, e.g. Wittenau)" class="auto-grow" />
-                <button id="btnTrSend" class="btn sm primary"><svg class="ico sm"><use href="#i-send"/></svg> Send</button>
-              </div>
-              <label class="inline muted"><input id="trAuto" type="checkbox" /> Keep it fresh while shown (every 3m, 06–23h)</label>
-            </div>
-
             <div id="autoCardWebhook" class="auto-flat-card">
               <div class="card-header"><h2><svg class="ico"><use href="#i-bell"/></svg> Alert Webhook</h2></div>
               <p class="muted">Shows a temporary alert, then returns to what was playing.</p>
@@ -865,72 +869,15 @@
           </div>
         </div>
 
-        <div id="liveActivity" class="live-pane">
-          <div id="autoActivityMount"></div>
+        <div id="liveAlerts" class="live-pane">
+          <div id="autoAlertsMount"></div>
+          <div id="autoCardCalAlert" class="hidden">
+            <label class="inline muted"><input id="ctxCal" type="checkbox" /> Also flash the LED 5 min before a meeting while Rules are off</label>
+          </div>
         </div>
 
-        <div id="liveTools" class="live-pane">
-          <div class="grid-3">
-            <div class="card">
-              <div class="card-header"><h2><svg class="ico"><use href="#i-mic"/></svg> Room Mic &amp; Ambient</h2></div>
-              <div class="inline">
-                <label class="muted">Mic Style <input id="micStyle" type="number" min="0" max="10" value="0" style="width:56px;" /></label>
-                <button id="btnMicEnable" class="btn sm primary" style="flex:1;"><svg class="ico sm"><use href="#i-mic"/></svg> Enable Mic</button>
-              </div>
-              <div class="inline">
-                <select id="ambMode" style="flex:1;"><option value="0">Dynamic Ambient</option><option value="1">Solid Ambient</option></select>
-                <input id="ambCol" type="color" value="#3b82f6" />
-                <button id="btnAmbApply" class="btn sm">Apply</button>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header"><h2><svg class="ico"><use href="#i-clock"/></svg> Desk Focus Timer</h2></div>
-              <p class="muted" style="font-size:12px;">Starts the Focus scene across your LED panel and all connected desk screens.</p>
-              <div class="row">
-                <label class="muted">Min <input id="pomoMin" type="number" min="1" max="90" value="25" style="width:62px;" /></label>
-                <span id="pomoReadout" style="font-size:20px;font-weight:700;font-family:var(--font-mono);">25:00</span>
-              </div>
-              <div class="grid-2">
-                <button id="btnPomoStart" class="btn sm primary"><svg class="ico sm"><use href="#i-play"/></svg> Start Focus</button>
-                <button id="btnPomoStop" class="btn sm">Stop</button>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header"><h2><svg class="ico"><use href="#i-cpu"/></svg> macOS System &amp; Music</h2></div>
-              <div id="sysStatsReadout" class="muted">CPU: — · RAM: —</div>
-              <div id="nowPlayingReadout" class="muted">Now Playing: —</div>
-              <div class="grid-2">
-                <button id="btnSendSysWidget" class="btn sm primary">Send CPU/RAM</button>
-                <button id="btnSendNpWidget" class="btn sm">Now Playing</button>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header"><h2>Status Card</h2></div>
-              <input id="cardTitle" type="text" value="IN FOCUS" placeholder="Title" />
-              <input id="cardSub" type="text" value="DO NOT DISTURB" placeholder="Subtitle" />
-              <div class="inline">
-                <input id="cardColor" type="color" value="#f43f5e" />
-                <button id="btnSendCard" class="btn primary" style="flex:1;"><svg class="ico sm"><use href="#i-send"/></svg> Send Card</button>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header"><h2>Countdown &amp; Scoreboard</h2></div>
-              <div class="inline">
-                <input id="cdM" type="number" min="0" max="59" value="5" style="width:54px;" />
-                <input id="cdS" type="number" min="0" max="59" value="0" style="width:54px;" />
-                <button id="btnCdStart" class="btn sm primary" style="flex:1;">Countdown</button>
-              </div>
-              <div class="inline">
-                <input id="sbR" type="number" min="0" max="999" value="0" style="width:58px;" />
-                <input id="sbB" type="number" min="0" max="999" value="0" style="width:58px;" />
-                <button id="btnSbSet" class="btn sm" style="flex:1;">Scoreboard</button>
-              </div>
-            </div>
-          </div>
+        <div id="liveActivity" class="live-pane">
+          <div id="autoActivityMount"></div>
         </div>
       </section>
 
@@ -1053,6 +1000,82 @@
             <button id="btnUpdSaveToken" class="btn sm">Save Token</button>
           </div>
         </div>
+
+        <div id="settingsSources" class="card" style="margin-bottom:14px;">
+          <div class="card-header">
+            <h2><svg class="ico"><use href="#i-cloud"/></svg> Sources</h2>
+            <span class="muted" style="font-size:12px;">Background jobs that refresh what the panel shows</span>
+          </div>
+          <div class="grid-3">
+            <div id="autoCardWeather" class="auto-flat-card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-cloud"/></svg> Pixel Weather + Clock</h2></div>
+              <div id="wxReadout" class="muted">Animated pixel weather + live panel clock.</div>
+              <div class="inline">
+                <input id="wxCity" type="text" value="Berlin" placeholder="City name" class="auto-grow" />
+                <button id="btnWxSend" class="btn sm primary"><svg class="ico sm"><use href="#i-send"/></svg> Send</button>
+              </div>
+              <label class="inline muted"><input id="wxAuto" type="checkbox" /> Auto-refresh every 30m</label>
+            </div>
+            <div id="autoCardTransit" class="auto-flat-card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-clock"/></svg> Transit Clock</h2></div>
+              <div id="trReadout" class="muted">Live U-Bahn / S-Bahn departures under the panel clock (Berlin, BVG).</div>
+              <div class="inline">
+                <button id="btnTrNear" class="btn sm">Near me</button>
+                <input id="trQuery" type="text" placeholder="Your address or a station" class="auto-grow" />
+                <button id="btnTrFind" class="btn sm">Find</button>
+              </div>
+              <div id="trResults" class="stack"></div>
+              <div class="inline">
+                <input id="trDirection" type="text" placeholder="Only towards… (optional, e.g. Wittenau)" class="auto-grow" />
+                <button id="btnTrSend" class="btn sm primary"><svg class="ico sm"><use href="#i-send"/></svg> Send</button>
+              </div>
+              <label class="inline muted"><input id="trAuto" type="checkbox" /> Keep it fresh while shown (every 3m, 06–23h)</label>
+            </div>
+            <div id="autoCardCalendar" class="auto-flat-card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-clock"/></svg> Calendar</h2></div>
+              <p class="muted">Feeds the Meeting rule, Meeting soon alerts and the workday clock.</p>
+              <label class="inline muted"><input id="ctxCalClock" type="checkbox" /> Workday Clock + Next Meeting (Mon–Fri)</label>
+              <div class="inline">
+                <select id="ctxCalName" class="auto-grow">
+                  <option value="">All macOS Calendars</option>
+                </select>
+                <button id="btnCalRefresh" class="btn sm icon-btn" title="Refresh macOS Calendars"><svg class="ico sm"><use href="#i-refresh"/></svg></button>
+              </div>
+              <div id="ctxCalReadout" class="muted auto-hint">Calendar: pick a macOS calendar above or paste .ics URL</div>
+              <div class="inline">
+                <input id="ctxCalIcs" type="text" placeholder="Optional Google / Outlook .ics URL" class="auto-grow" />
+                <button id="btnCalClockSend" class="btn sm primary"><svg class="ico sm"><use href="#i-send"/></svg> Clock</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details id="settingsAdvanced" class="card" style="margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:600;font-size:14px;">Advanced · Automations</summary>
+          <div style="margin-top:14px;display:flex;flex-direction:column;gap:12px;">
+            <div id="schedFlashCard" class="auto-flat-card hidden">
+          <div class="card-header">
+            <h3>Save Schedule to Display Memory (Experimental)</h3>
+            <span id="schedFlashedBadge" class="badge warning">Experimental</span>
+          </div>
+          <p class="muted" style="font-size:12px;">Writes your enabled GIF &amp; Clock rules with exact dates, weekdays, and time windows directly into the display's built-in flash memory (Slots 1–8) so it switches automatically even when your Mac is off.</p>
+          <div class="inline">
+            <label class="muted" style="font-size:12px;">From <input id="schedFlashStart" type="date" style="width:132px;" /></label>
+            <label class="muted" style="font-size:12px;">To <input id="schedFlashEnd" type="date" value="2099-12-31" style="width:132px;" /></label>
+            <button id="btnSchedFlashDevice" class="btn sm primary" style="flex:1;">💾 Flash to Display Memory</button>
+          </div>
+        </div>
+            <div id="autoCardMacCtx" class="auto-flat-card">
+              <div class="card-header"><h2><svg class="ico"><use href="#i-zap"/></svg> Legacy Mac Context (LED only)</h2></div>
+              <p class="muted auto-hint">Older LED-only switching (ON AIR, Coding, BRB GIFs). It runs only while Rules are off; on the next start LOY Studio moves it into Rules (In a call, Away, Coding app).</p>
+              <div id="macCtxReadout" class="muted">Checking your Mac…</div>
+              <label class="inline auto-label-bold"><input id="ctxEnabled" type="checkbox" /> Zero-Touch Auto-Switch</label>
+              <label class="inline muted"><input id="ctxOnAir" type="checkbox" checked /> Auto ON AIR on Camera / Zoom</label>
+              <label class="inline muted"><input id="ctxCoding" type="checkbox" checked /> Auto Coding in IDE / Terminal</label>
+              <label class="inline muted"><input id="ctxIdle" type="checkbox" checked /> Auto BRB after <input id="ctxIdleMin" type="number" min="1" max="60" value="5" class="auto-num-sm" />m idle</label>
+            </div>
+          </div>
+        </details>
 
         <details class="card">
           <summary style="cursor:pointer;font-weight:600;font-size:14px;">Developer Mode &amp; Packet Diagnostics</summary>
