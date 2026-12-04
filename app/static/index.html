@@ -69,16 +69,10 @@
 
       <nav class="nav-list">
         <div class="nav-group">
-          <div class="nav-label">Desk</div>
-          <button type="button" class="nav-item active" data-route="home" data-ws="wsHome" aria-current="page" title="Home"><svg class="ico"><use href="#i-home"/></svg><span>Home</span></button>
-          <button type="button" class="nav-item" data-route="screens" data-ws="wsDesk" title="Screens &amp; Deck Studio"><svg class="ico"><use href="#i-screens"/></svg><span>Screens</span></button>
-          <button type="button" class="nav-item" data-route="timeline" data-ws="wsLive" title="Timeline"><svg class="ico"><use href="#i-clock"/></svg><span>Timeline</span></button>
-          <button type="button" class="nav-item" data-route="automations" data-ws="wsLive" title="Automations"><svg class="ico"><use href="#i-auto"/></svg><span>Automations</span></button>
-        </div>
-        <div class="nav-group">
-          <div class="nav-label">Content</div>
-          <button type="button" class="nav-item" data-route="library" data-ws="wsExplore" title="Library (⌘4)"><svg class="ico"><use href="#i-grid"/></svg><span>Library</span></button>
-          <button type="button" class="nav-item" data-route="studio" data-ws="wsCreate" title="Studio (⌘5)"><svg class="ico"><use href="#i-brush"/></svg><span>Studio</span></button>
+          <button type="button" class="nav-item active" data-route="home" data-ws="wsHome" aria-current="page" title="Home (⌘1)"><svg class="ico"><use href="#i-home"/></svg><span>Home</span></button>
+          <button type="button" class="nav-item" data-route="screens" data-ws="wsDesk" title="Screens (⌘2)"><svg class="ico"><use href="#i-screens"/></svg><span>Screens</span></button>
+          <button type="button" class="nav-item" data-route="library" data-ws="wsExplore" title="Library and Create (⌘4)"><svg class="ico"><use href="#i-grid"/></svg><span>Library</span></button>
+          <button type="button" class="nav-item" data-route="automations" data-ws="wsLive" title="Automations (⌘3)"><svg class="ico"><use href="#i-auto"/></svg><span>Automations</span></button>
         </div>
         <div class="nav-group nav-group-bottom">
           <button type="button" class="nav-item" data-route="settings" data-ws="wsDevice" title="Settings"><svg class="ico"><use href="#i-settings"/></svg><span>Settings</span></button>
@@ -240,10 +234,11 @@
       <!-- ==================== EXPLORE & LIBRARY ==================== -->
       <section id="wsExplore" class="workspace">
         <!-- Clean 3-Way Segmented Switcher (Merges Clocks, GIFs & Library cleanly on Mobile & Desktop!) -->
-        <div class="seg-bar">
+        <div class="seg-bar cols-4">
           <button class="seg-btn active" data-exp="expClocks">Live Clocks (15)</button>
           <button id="expGifsTabBtn" class="seg-btn" data-exp="expGifs">GIFs &amp; Games</button>
           <button class="seg-btn" data-exp="expLibrary">My Library</button>
+          <button type="button" class="seg-btn" data-go="studio">Create</button>
         </div>
 
         <!-- Pane 1: Live Panel Clocks -->
@@ -389,6 +384,12 @@
 
       <!-- ==================== CREATE STUDIO ==================== -->
       <section id="wsCreate" class="workspace">
+        <div class="seg-bar cols-4 create-lib-bar">
+          <button type="button" class="seg-btn" data-go="library/clocks">Live Clocks</button>
+          <button type="button" class="seg-btn" data-go="library/gifs">GIFs &amp; Games</button>
+          <button type="button" class="seg-btn" data-go="library/saved">My Library</button>
+          <button type="button" class="seg-btn active" aria-current="page">Create</button>
+        </div>
         <div class="pill-bar no-scrollbar">
           <button class="pill active" data-sub="subPixel"><svg class="ico sm"><use href="#i-brush"/></svg> Pixel &amp; Colors</button>
           <button class="pill" data-sub="subStamps"><svg class="ico sm"><use href="#i-sparkles"/></svg> Emoji, Text &amp; Art</button>
@@ -1100,8 +1101,8 @@
   <nav class="tabbar mobile-dock" aria-label="Main navigation">
     <button type="button" class="dock-item active" data-route="home" data-ws="wsHome" aria-current="page"><svg class="ico"><use href="#i-home"/></svg><span>Home</span></button>
     <button type="button" class="dock-item" data-route="screens" data-ws="wsDesk"><svg class="ico"><use href="#i-screens"/></svg><span>Screens</span></button>
-    <button type="button" class="dock-item" data-route="automations" data-ws="wsLive"><svg class="ico"><use href="#i-auto"/></svg><span>Auto</span></button>
     <button type="button" class="dock-item" data-route="library" data-ws="wsExplore"><svg class="ico"><use href="#i-grid"/></svg><span>Library</span></button>
+    <button type="button" class="dock-item" data-route="automations" data-ws="wsLive"><svg class="ico"><use href="#i-auto"/></svg><span>Auto</span></button>
     <button type="button" class="dock-item" data-route="settings" data-ws="wsDevice"><svg class="ico"><use href="#i-settings"/></svg><span>Settings</span></button>
   </nav>
 

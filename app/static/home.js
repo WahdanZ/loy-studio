@@ -228,6 +228,91 @@
     );
   }
 
+
+  // Scene tile icons (static markup, no user data). Custom scenes fall back to a colored dot.
+  const SCENE_ICONS = {
+    coding: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+    meeting: '<circle cx="12" cy="12" r="3"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>',
+    focus: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+    break: '<path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12 3v3"/>',
+    away: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>',
+    night: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  };
+  function sceneIcon(sc) {
+    const { h } = window.LOYUI;
+    const el = h("span", { class: "sicon", "aria-hidden": "true" });
+    el.style.color = sc.color;
+    const paths = SCENE_ICONS[sc.id];
+    if (paths) {
+      el.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+    } else {
+      el.classList.add("sdot");
+      el.style.background = sc.color;
+    }
+    return el;
+  }
+
+  // One "Quick actions" row (was: Home's Pinned LED Actions, the Desk Panel's LED-only actions and Quick text).
+  // Each changes only the LED panel until the next scene change. Shared by Home and Screens › Desk Panel.
+  const QUICK_ACTIONS = [
+    { label: "Calendar clock", api: "/api/calendar_clock", body: {} },
+    { label: "Weather clock", api: "/api/weather_clock", body: {} },
+    { label: "Panel clock", api: "/api/hw_text_clock", body: {} },
+    { label: "On Air", api: "/api/gif_pack/send", body: { file: "11_mode_on_air_meeting.gif" } },
+    { label: "Coding", api: "/api/gif_pack/send", body: { file: "10_mode_coding.gif" } },
+    { label: "Do not disturb", api: "/api/gif_pack/send", body: { file: "12_mode_do_not_disturb.gif" } },
+    { label: "Ship it", api: "/api/gif_pack/send", body: { file: "27_mode_ship_it.gif" } },
+  ];
+  const quickText = { open: false, draft: "" }; // survives the 2.5 s re-render
+
+  function quickActionsRow(key = "home") {
+    const { h } = window.LOYUI;
+    const run = async (it) => {
+      try {
+        await apiJson(it.api, "POST", it.body);
+        await refresh();
+        window.LOYUI.toast(`LED only: ${it.label}`);
+      } catch (e) { window.LOYUI.toast(e.message); }
+    };
+    const input = h("input", {
+      type: "text", maxlength: "80", placeholder: "Scrolling text for the LED…", value: quickText.draft,
+      "aria-label": "Scrolling text", "data-focus-key": `qa-text:${key}`, class: "qa-text-input",
+      oninput: (e) => { quickText.draft = e.target.value; },
+      onkeydown: (e) => { if (e.key === "Enter") send(); },
+    });
+    const send = async () => {
+      const txt = quickText.draft.trim();
+      if (!txt) return;
+      try {
+        await apiJson("/api/send_text", "POST", { text: txt });
+        quickText.draft = "";
+        quickText.open = false;
+        await refresh();
+        window.LOYUI.toast(`Sent "${txt}" to LED`);
+      } catch (e) { window.LOYUI.toast(e.message); }
+    };
+    return h("div", { class: "quick-actions" },
+      h("div", { class: "qa-chips" },
+        ...QUICK_ACTIONS.map((it) => h("button", {
+          type: "button", class: "qa-chip", "data-focus-key": `qa:${key}:${it.label}`, onclick: () => run(it),
+        }, it.label)),
+        h("button", {
+          type: "button", class: `qa-chip${quickText.open ? " active" : ""}`, "aria-expanded": String(quickText.open),
+          "data-focus-key": `qa:${key}:text`,
+          onclick: () => {
+            quickText.open = !quickText.open;
+            if (deskState) notify();
+            if (quickText.open) setTimeout(() => document.querySelector(`[data-focus-key="qa-text:${key}"]`)?.focus(), 0);
+          },
+        }, "Scrolling text…"),
+      ),
+      quickText.open
+        ? h("div", { class: "inline qa-text" }, input,
+            h("button", { type: "button", class: "btn sm primary", onclick: send }, "Send"))
+        : null,
+    );
+  }
+
   function renderHome(s, led, available) {
     const mount = document.getElementById("homeDeskMount");
     const legacy = document.getElementById("homeLegacyFallback");
@@ -271,7 +356,7 @@
       h("div", { class: "now-stripe", style: `background:${scColor};` }),
       h("div", { style: "min-width:0;flex:1;" },
         h("div", { class: "now-label" }, "Your desk is in"),
-        h("div", { class: "now-scene" }, scene ? scene.label : "No scene"),
+        h("div", { class: "now-scene", style: scene ? `color:${scColor};` : "" }, scene ? scene.label : "No scene"),
         h("div", { class: "now-why" },
           h("span", { class: `badge ${timerRunning ? "accent" : (!s.manual ? "online" : "")}` }, sourceBadge),
           h("span", {}, whyText),
@@ -315,7 +400,7 @@
             }
           },
         },
-          h("span", { class: "sdot", style: `background:${sc.color};` }),
+          sceneIcon(sc),
           h("span", { class: "sname" }, sc.label),
           h("span", { class: "smeta" }, sc.mode ? "LED + screens" : (sc.id === "night" ? "LED off" : "Screens")),
           h("button", {
@@ -412,26 +497,6 @@
       onclick: () => openAddScreenSheet(s),
     }, icon("i-plus"), h("span", {}, "Add screen"));
 
-    // Pinned quick actions (delegate to existing app.js pin buttons)
-    const pinDefs = [
-      { id: "pinCalClock", label: "Calendar Clock", sub: "LED only" },
-      { id: "pinWxClock", label: "Weather Clock", sub: "LED only" },
-      { id: "pinOnAir", label: "On Air", sub: "LED only" },
-      { id: "pinCoding", label: "Coding GIF", sub: "LED only" },
-    ];
-    const pinnedRow = h("div", { class: "home-pins" },
-      ...pinDefs.map((p) => h("button", {
-        type: "button",
-        class: "btn",
-        style: "justify-content:space-between;height:auto;padding:10px 12px;",
-        onclick: () => {
-          const orig = document.getElementById(p.id);
-          if (orig) orig.click();
-          setTimeout(refresh, 900);
-        },
-      }, h("span", {}, p.label), h("span", { class: "muted", style: "font-size:11px;" }, p.sub))),
-    );
-
     // Right sidebar: Focus + Up Next + Activity
     const leftMin = timerRunning ? Math.max(0, Math.ceil((s.timer.endsAt - Date.now()) / 60000)) : s.timer.focusMin;
     const focusCard = h("div", { class: "card side-card" },
@@ -518,8 +583,10 @@
               h("button", { type: "button", class: "btn sm ghost", "data-focus-key": "home:manage", style: "margin-left:auto;", onclick: () => window.LOYRouter?.go("screens") }, "Manage all →"),
             ),
             h("div", { class: "screens-grid", style: "margin-bottom:24px;" }, ledTile, ...phoneTiles, addTile),
-            h("div", { class: "section-head" }, h("h2", {}, "Pinned LED Actions")),
-            pinnedRow,
+            h("div", { class: "section-head" },
+              h("h2", {}, "Quick actions"),
+              h("span", { class: "muted", style: "font-size:12px;" }, "LED panel only, until the next scene change")),
+            quickActionsRow("home"),
           ),
           h("div", { class: "home-side" }, focusCard, upNextCard, activityCard),
         ),
@@ -559,6 +626,7 @@
     miniGrid,
     openAddScreenSheet,
     renderJoinBanner,
+    quickActionsRow,
   };
 
   listeners.add(renderHome);

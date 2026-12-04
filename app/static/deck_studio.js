@@ -11,9 +11,6 @@
   const state = {
     studio: null,
     integrations: [],
-    context: null,
-    dev: null,
-    notifications: null,
     selectedProfileId: "android_studio",
     selectedPageIdx: 0,
     selectedSlotIdx: 0,
@@ -44,18 +41,12 @@
   }
 
   async function loadAll() {
-    const [studio, integ, ctx, dev, notif] = await Promise.all([
+    const [studio, integ] = await Promise.all([
       api("/api/desk/admin/deck-studio/state").catch(() => ({ enabled: false, action_catalog: [] })),
       api("/api/desk/admin/integrations").catch(() => ({ integrations: [] })),
-      api("/api/desk/admin/context").catch(() => null),
-      api("/api/desk/admin/dev/state").catch(() => null),
-      api("/api/desk/admin/notifications?include_history=0").catch(() => null),
     ]);
     if (!state.draftDirty) state.studio = studio;
     state.integrations = integ.integrations || [];
-    state.context = ctx;
-    state.dev = dev;
-    state.notifications = notif;
     renderAll();
   }
 
@@ -96,64 +87,6 @@
       parent.appendChild(el);
     }
     return el;
-  }
-
-  // --- 1. Home Desk Overview ---------------------------------------------------------------
-  function renderHomeOverview() {
-    const mount = ensureMount("#wsHome", "p5HomeOverview", "Desk Ecosystem Overview");
-    if (!mount) return;
-    const desk = window.LOYDesk && window.LOYDesk.state ? window.LOYDesk.state() : null;
-    const scene = (desk && desk.scene) || "idle";
-    const appName = (state.context && state.context.context && state.context.context.app_name) || "Desktop";
-    const displays = (desk && Array.isArray(desk.displays) ? desk.displays : []);
-    const onlineCount = displays.filter((d) => d.online).length;
-    const unread = (state.notifications && state.notifications.unread_count) || 0;
-    const task = state.dev && state.dev.task;
-    const nextEv = desk && Array.isArray(desk.agenda) && desk.agenda[0] ? desk.agenda[0].title : "Clear schedule";
-    const healthyCount = state.integrations.filter((i) => i.status === "connected" || i.status === "ready").length;
-
-    mount.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-        <div>
-          <h3 style="margin:0;font-size:15px;">Desk Ecosystem Overview</h3>
-          <p class="muted" style="margin:2px 0 0;font-size:12px;">Live scene, active Mac app, connected displays, developer status, and integration health.</p>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn sm" data-p5-go="screens">Open Deck Studio</button>
-          <button type="button" class="btn sm" data-p5-go="automations">Timeline &amp; Rules</button>
-          <button type="button" class="btn sm" data-p5-go="settings">Integrations</button>
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
-        <div class="card" style="padding:12px;margin:0;">
-          <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:1px;">Scene &amp; App</div>
-          <div style="font-size:15px;font-weight:600;margin-top:4px;">${scene} · ${appName}</div>
-        </div>
-        <div class="card" style="padding:12px;margin:0;">
-          <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:1px;">Connected Displays</div>
-          <div style="font-size:15px;font-weight:600;margin-top:4px;">${onlineCount} / ${displays.length} online</div>
-        </div>
-        <div class="card" style="padding:12px;margin:0;">
-          <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:1px;">Developer Task</div>
-          <div style="font-size:14px;font-weight:600;margin-top:4px;">${task ? `${task.status} (${task.passed} ok)` : "Idle"}</div>
-        </div>
-        <div class="card" style="padding:12px;margin:0;">
-          <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:1px;">Up Next &amp; Alerts</div>
-          <div style="font-size:13px;font-weight:600;margin-top:4px;">${nextEv} · ${unread} unread</div>
-        </div>
-        <div class="card" style="padding:12px;margin:0;">
-          <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:1px;">Integrations</div>
-          <div style="font-size:15px;font-weight:600;margin-top:4px;">${healthyCount} / ${state.integrations.length} active</div>
-        </div>
-      </div>
-    `;
-    mount.querySelectorAll("[data-p5-go]").forEach((b) => {
-      b.onclick = () => {
-        const target = b.getAttribute("data-p5-go");
-        if (window.LOYRouter) window.LOYRouter.go(target);
-        else location.hash = target;
-      };
-    });
   }
 
   // --- 2. 3-Pane Visual Deck Studio & Physical Desk Arrangement (inside Screens) ------------
@@ -474,7 +407,6 @@
   }
 
   function renderAll() {
-    renderHomeOverview();
     renderDeckStudio();
     renderIntegrationCenter();
     renderAutomationSim();
@@ -487,9 +419,6 @@
     }
   });
 
-  if (window.LOYDesk && typeof window.LOYDesk.subscribe === "function") {
-    window.LOYDesk.subscribe(() => renderHomeOverview());
-  }
   window.LOYDeckStudio = { reload: loadAll, state: () => state };
   document.addEventListener("DOMContentLoaded", () => {
     loadAll();

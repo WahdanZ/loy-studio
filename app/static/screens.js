@@ -147,18 +147,6 @@
     const override = s.led && s.led.override ? s.led.override : null;
     const ledStateCls = !connected ? "disconnected" : (!powerOn ? "off" : "");
 
-    const textInput = h("input", { type: "text", placeholder: "Send scrolling text to LED…", maxlength: "80", style: "flex:1;" });
-    const sendText = async () => {
-      const txt = textInput.value.trim();
-      if (!txt) return;
-      try {
-        await window.LOYDesk.apiJson("/api/send_text", "POST", { text: txt });
-        textInput.value = "";
-        await window.LOYDesk.refresh();
-        window.LOYUI.toast(`Sent "${txt}" to LED`);
-      } catch (e) { window.LOYUI.toast(e.message); }
-    };
-
     const ledCtrl = async (payload, okMsg) => {
       try {
         await window.LOYDesk.apiJson("/api/control", "POST", payload);
@@ -166,14 +154,6 @@
         if (okMsg) window.LOYUI.toast(okMsg);
       } catch (e) { window.LOYUI.toast(e.message); }
     };
-
-    const ledOnlyItems = [
-      { label: "DND", api: "/api/gif_pack/send", body: { file: "12_mode_do_not_disturb.gif" } },
-      { label: "Ship It", api: "/api/gif_pack/send", body: { file: "27_mode_ship_it.gif" } },
-      { label: "Panel Clock", api: "/api/hw_text_clock", body: {} },
-      { label: "Weather Clock", api: "/api/weather_clock", body: {} },
-      { label: "Calendar Clock", api: "/api/calendar_clock", body: {} },
-    ];
 
     return h("div", { class: "stack" },
       h("div", { class: "detail-head" },
@@ -236,25 +216,8 @@
                 value: String(bri),
                 onchange: (e) => ledCtrl({ action: "brightness", level: Number(e.target.value) }, `Brightness ${e.target.value}/15`),
               }),
-              h("span", { class: "k" }, "LED-only actions"),
-              h("div", { class: "inline", style: "gap:6px;flex-wrap:wrap;" },
-                ...ledOnlyItems.map((it) => h("button", {
-                  type: "button",
-                  class: "btn sm",
-                  onclick: async () => {
-                    try {
-                      await window.LOYDesk.apiJson(it.api, "POST", it.body);
-                      await window.LOYDesk.refresh();
-                      window.LOYUI.toast(`LED only: ${it.label}`);
-                    } catch (e) { window.LOYUI.toast(e.message); }
-                  },
-                }, it.label)),
-              ),
-              h("span", { class: "k" }, "Quick text"),
-              h("div", { class: "inline", style: "gap:6px;" },
-                textInput,
-                h("button", { type: "button", class: "btn sm", onclick: sendText }, "Send"),
-              ),
+              h("span", { class: "k" }, "Quick actions"),
+              window.LOYDesk.quickActionsRow("led"),
             ),
           )
         : null,

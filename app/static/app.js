@@ -129,7 +129,7 @@
     screens: { ws: "wsDesk", title: "Screens" },
     automations: { ws: "wsLive", title: "Automations" },
     library: { ws: "wsExplore", title: "Library" },
-    studio: { ws: "wsCreate", title: "Studio" },
+    studio: { ws: "wsCreate", title: "Create", nav: "library" }, // Create lives under Library
     settings: { ws: "wsDevice", title: "Settings" },
   };
   let currentRoute = "home";
@@ -161,8 +161,9 @@
 
     if (window.LOYUI) window.LOYUI.closeInspector();
     document.querySelectorAll(".workspace").forEach((el) => el.classList.toggle("active", el.id === wsId));
+    const navBase = meta.nav || base;
     document.querySelectorAll("[data-route]").forEach((el) => {
-      const isCurrent = el.dataset.route === base;
+      const isCurrent = el.dataset.route === navBase;
       el.classList.toggle("active", isCurrent);
       if (isCurrent) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
@@ -239,7 +240,7 @@
       ["Displays", "Screens"],
       ["Auto Routines & 24h Schedule", "Automations"],
       ["Gallery & My Library", "Library"],
-      ["Create Studio", "Studio"],
+      ["Create Studio", "Library › Create"],
       ["Device & Phone QR", "Settings"],
     ];
     let close = null;
@@ -297,7 +298,7 @@
       { label: "Go to Automations", cat: "Navigate", fn: () => navigate("automations") },
       { label: "Go to 24h Schedule", cat: "Navigate", fn: () => navigate("automations/schedule") },
       { label: "Go to Library", cat: "Navigate", fn: () => navigate("library") },
-      { label: "Go to Studio", cat: "Navigate", fn: () => navigate("studio") },
+      { label: "Go to Create (Library)", cat: "Navigate", fn: () => navigate("studio") },
       { label: "Go to Settings", cat: "Navigate", fn: () => navigate("settings") },
       ...["coding", "meeting", "focus", "break", "away", "night"].map((id) => ({
         label: `Switch scene: ${id[0].toUpperCase() + id.slice(1)}`,
@@ -401,6 +402,11 @@
       const pane = $(btn.dataset.exp);
       if (pane) pane.classList.add("active");
     };
+  });
+
+  // Library ⇄ Create tabs live in two workspaces: these buttons switch route instead of pane.
+  document.querySelectorAll(".seg-btn[data-go]").forEach((btn) => {
+    btn.onclick = () => navigate(btn.dataset.go);
   });
 
   // Automations segmented tabs (Rules | Alerts | Activity)
