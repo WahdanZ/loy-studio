@@ -34,15 +34,17 @@ android {
         prod {
             dimension "channel"
         }
-        nextgen {
+        // Development build: installs beside LOY Studio with its own data and an amber icon.
+        // Never attached to a GitHub release and never offered by the in-app updater.
+        dev {
             dimension "channel"
-            applicationIdSuffix ".next"
-            versionNameSuffix "-next"
-            resValue "string", "app_name", "LOY Next"
-            resValue "string", "title_activity_main", "LOY Next"
-            resValue "string", "desk_app_name", "LOY Next Desk"
-            resValue "string", "package_name", "io.github.wahdanz.loystudio.next"
-            resValue "string", "custom_url_scheme", "io.github.wahdanz.loystudio.next"
+            applicationIdSuffix ".dev"
+            versionNameSuffix "-dev"
+            resValue "string", "app_name", "LOY Dev"
+            resValue "string", "title_activity_main", "LOY Dev"
+            resValue "string", "desk_app_name", "LOY Dev Desk"
+            resValue "string", "package_name", "io.github.wahdanz.loystudio.dev"
+            resValue "string", "custom_url_scheme", "io.github.wahdanz.loystudio.dev"
         }
     }
     // Release signing. The keystore lives outside the repo; the password comes from the

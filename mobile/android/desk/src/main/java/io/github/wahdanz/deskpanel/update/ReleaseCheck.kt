@@ -13,6 +13,8 @@ object ReleaseCheck {
     /** Same public key as UPDATE_PUBLIC_KEY_HEX in app/update_signing.py (a test keeps them equal). */
     const val PUBLIC_KEY_HEX = "d7855fed5f1c51ec6b6a646fc92abc8a3e952a76fe2ada4b89164d7891d39b3c"
     const val REPO = "WahdanZ/loy-studio"
+    /** Releases carry one Android app, LOY Studio. Dev builds are never attached to a release. */
+    const val APP_PREFIX = "LOY-Studio-Android"
     const val MAX_APK_BYTES = 400L * 1024 * 1024
     const val MAX_MANIFEST_BYTES = 64 * 1024
 
@@ -62,8 +64,8 @@ object ReleaseCheck {
     }
 
     /**
-     * The release-signed APK for this app and CPU. [prefix] is "LOY-Studio-Android" (main app) or
-     * "LOY-Next-Android" (Next). Debug APKs are never picked. Returns the asset or an error message.
+     * The release-signed APK for this CPU, named "[prefix]-<abi>.apk" (normally [APP_PREFIX]), else
+     * the universal one. Debug APKs are never picked. Returns the asset or an error message.
      */
     fun pickApk(assets: List<Asset>, prefix: String, abis: List<String>): Pair<Asset?, String?> {
         val apks = assets.filter {

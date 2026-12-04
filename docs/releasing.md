@@ -23,9 +23,8 @@ only, and phones find no Android update.
 | `LOY_ANDROID_STORE_PASSWORD` | Its password: `security find-generic-password -s loy-android-release -a loy-release -w` |
 | `LOY_ANDROID_KEY_ALIAS` | Optional, defaults to `loy-release`. |
 
-The release then also carries `LOY-Studio-Android-{arm64-v8a,universal}.apk` and
-`LOY-Next-Android-{arm64-v8a,universal}.apk`. The phone picks the one for its app and CPU, never a
-`*-debug.apk`, checks the signed checksum and that the APK has the same signing key as the
+The release then carries `LOY-Studio-Android-{arm64-v8a,universal}.apk` instead of the debug APKs.
+The phone picks the one for its CPU, never a `*-debug.apk`, checks the signed checksum and that the APK has the same signing key as the
 installed app, and hands it to Android's installer, which asks the user to confirm.
 
 A phone running a debug build (signed with a development key) can't take release updates: Android
@@ -34,3 +33,14 @@ reinstall, which clears the app's data, so back it up first.
 
 Locally, `./gradlew :app:assembleProdRelease` signs with the same key when the keystore is in
 `~/Library/Application Support/LOY Studio/signing/` and its password is in the login Keychain.
+
+## One Android app
+
+Users install **LOY Studio** (`io.github.wahdanz.loystudio`). **LOY Dev** (`.dev`, amber icon) is the
+development build: it installs beside it with its own data, is built by CI as an artifact, and is
+never attached to a release or offered by the updater.
+
+Moving data between the two (or from the old "LOY Next" build, or across the one-time debug →
+release reinstall): Settings › Backup & restore › Save backup… in the old app, then Restore… in the
+new one. Settings and layouts are replaced, meetings are added; Mac pairing and API keys are not in
+the file, so join the Mac again afterwards.

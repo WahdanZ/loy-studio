@@ -88,9 +88,9 @@ jobs:
         run: |
           npm ci
           npm run android
-      - name: Intelligence, Desk & App (prod + nextgen) unit tests & debug APKs
+      - name: Intelligence, Desk & App (LOY Studio + LOY Dev) unit tests & debug APKs
         working-directory: mobile/android
-        run: ./gradlew --no-daemon :intelligence:testDebugUnitTest :desk:testDebugUnitTest :app:testProdDebugUnitTest :app:testNextgenDebugUnitTest :app:assembleProdDebug :app:assembleNextgenDebug
+        run: ./gradlew --no-daemon :intelligence:testDebugUnitTest :desk:testDebugUnitTest :app:testProdDebugUnitTest :app:testDevDebugUnitTest :app:assembleProdDebug :app:assembleDevDebug
       - name: Unit test summary
         if: always() && hashFiles('mobile/android/desk/build/test-results/testDebugUnitTest/*.xml') != ''
         working-directory: mobile/android/desk/build/test-results/testDebugUnitTest
@@ -100,8 +100,7 @@ jobs:
           echo "Desk unit tests: $tests run, $failed failed" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Name the APK
         run: |
-          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-arm64-v8a-debug.apk LOY-Next-Android-arm64-v8a-debug.apk
-          cp mobile/android/app/build/outputs/apk/nextgen/debug/app-nextgen-universal-debug.apk LOY-Next-Android-universal-debug.apk
+          cp mobile/android/app/build/outputs/apk/dev/debug/app-dev-arm64-v8a-debug.apk LOY-Dev-Android-arm64-v8a-debug.apk
           cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-arm64-v8a-debug.apk LOY-Studio-Android-arm64-v8a-debug.apk
           cp mobile/android/app/build/outputs/apk/prod/debug/app-prod-universal-debug.apk LOY-Studio-Android-universal-debug.apk
       - name: Signed release APKs (tags only, when the signing secrets exist)
@@ -116,14 +115,12 @@ jobs:
           export LOY_ANDROID_KEYSTORE="$RUNNER_TEMP/loy-release.jks"
           printf '%s' "$LOY_ANDROID_KEYSTORE_B64" | base64 -d > "$LOY_ANDROID_KEYSTORE"
           [ -n "$LOY_ANDROID_KEY_ALIAS" ] || unset LOY_ANDROID_KEY_ALIAS
-          ./gradlew --no-daemon :app:assembleProdRelease :app:assembleNextgenRelease
+          ./gradlew --no-daemon :app:assembleProdRelease
           rm -f "$LOY_ANDROID_KEYSTORE"
           out=app/build/outputs/apk
           # An unsigned build is named *-release-unsigned.apk, so these copies fail if signing did not happen.
           cp "$out/prod/release/app-prod-arm64-v8a-release.apk" "$GITHUB_WORKSPACE/LOY-Studio-Android-arm64-v8a.apk"
           cp "$out/prod/release/app-prod-universal-release.apk" "$GITHUB_WORKSPACE/LOY-Studio-Android-universal.apk"
-          cp "$out/nextgen/release/app-nextgen-arm64-v8a-release.apk" "$GITHUB_WORKSPACE/LOY-Next-Android-arm64-v8a.apk"
-          cp "$out/nextgen/release/app-nextgen-universal-release.apk" "$GITHUB_WORKSPACE/LOY-Next-Android-universal.apk"
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
           for f in "$GITHUB_WORKSPACE"/LOY-*-Android-*.apk; do
             case "$f" in *debug*) continue ;; esac
@@ -137,16 +134,18 @@ jobs:
           path: |
             LOY-Studio-Android-arm64-v8a.apk
             LOY-Studio-Android-universal.apk
-            LOY-Next-Android-arm64-v8a.apk
-            LOY-Next-Android-universal.apk
+          if-no-files-found: error
+      - name: Upload LOY Dev (development build, never released)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: LOY-Dev-Android-debug
+          path: LOY-Dev-Android-arm64-v8a-debug.apk
           if-no-files-found: error
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: LOY-Studio-Android-debug
           path: |
-            LOY-Next-Android-arm64-v8a-debug.apk
-            LOY-Next-Android-universal-debug.apk
             LOY-Studio-Android-arm64-v8a-debug.apk
             LOY-Studio-Android-universal-debug.apk
           if-no-files-found: error
@@ -227,7 +226,15 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-assets
+          # LOY-Studio-* only: the LOY Dev build is never part of a release.
+          pattern: LOY-Studio-*
           merge-multiple: true
+      - name: Ship the signed Android app instead of the debug one when there is one
+        run: |
+          if [ -f release-assets/LOY-Studio-Android-arm64-v8a.apk ]; then
+            rm -f release-assets/LOY-Studio-Android-*-debug.apk
+          fi
+          ls -la release-assets
       - name: Checksums & signature for the in-app updater
         env:
           LOY_UPDATE_SIGNING_KEY: ${{ secrets.LOY_UPDATE_SIGNING_KEY }}

@@ -87,12 +87,9 @@ class Prefs internal constructor(
     isNextFlavor: Boolean = false,
 ) {
     constructor(context: Context) : this(
-        context.getSharedPreferences(
-            if (context.packageName.endsWith(".next")) "desk_panel_next" else "desk_panel",
-            Context.MODE_PRIVATE,
-        ),
+        context.getSharedPreferences(AppChannel.prefsName(AppBackup.DESK, context.packageName), Context.MODE_PRIVATE),
         SecureVault.create(context),
-        isNextFlavor = context.packageName.endsWith(".next"),
+        isNextFlavor = AppChannel.isDev(context.packageName),
     )
 
     val vaultHealth: VaultHealth get() = vault.health
