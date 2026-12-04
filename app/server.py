@@ -3729,7 +3729,6 @@ async def _stop_bg_tasks(app: web.Application) -> None:
 def create_app() -> web.Application:
     app = web.Application(client_max_size=32 * 1024 * 1024, middlewares=[errors_and_headers_middleware, lan_access.local_auth_middleware])
     desk_admin.bind(get_state=lambda: state)  # read at call time: tests swap the server's state
-    intelligence_routes.bind(recording_led=lambda on: _spawn_led_task(_led_recording(on)))
     app.on_startup.append(_start_bg_tasks)
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
@@ -3783,6 +3782,10 @@ def create_app() -> web.Application:
         _fold_mac_context_into_rules(desk)
     except Exception:  # never block startup on a settings move
         log.exception("Mac Context to rules move failed; left as is")
+    if desk.audio_engine is not None:
+        # The engine reports every start/end of live mic capture (incl. pause and mic errors): the LED REC
+        # indicator follows it (layer 1 of app/led_policy.py).
+        desk.audio_engine.on_recording_change = lambda on: _spawn_led_task(_led_recording(on))
     if desk.pixel_orchestrator is not None:
         desk.pixel_orchestrator.attach_hardware(_pixel_upload)
     app.router.add_get("/", handle_index)
@@ -3948,7 +3951,7 @@ async def handle_desk_admin_pixel_state(req: web.Request) -> web.Response:
         "hardware": {
             "connected": ble_connected,
             "device_name": state.device_name or "",
-            "device_address": state.device_address or "",
+            "device_address": state.address or "",
             "width": state.width,
             "height": state.height,
         },

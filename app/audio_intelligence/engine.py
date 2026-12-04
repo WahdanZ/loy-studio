@@ -52,11 +52,16 @@ class LocalAudioIntelligenceEngine:
         *,
         on_caption: Optional[CaptionCallback] = None,
         on_state: Optional[CaptionCallback] = None,
+        on_recording_change: Optional[Callable[[bool], None]] = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.store = AudioSessionStore(self.data_dir / "audio_sessions.db")
         self._on_caption = on_caption
         self._on_state = on_state
+        # Called with True/False whenever live mic capture starts or ends (pause, stop, cancel, mic error),
+        # so the LED REC indicator never outlives the capture. Assignable after construction.
+        self.on_recording_change = on_recording_change
+        self._recording_reported = False
 
         self.whisper_bin = _find_bin("whisper-cli", ("/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"))
         self.ffmpeg_bin = _find_bin("ffmpeg", ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"))
@@ -73,6 +78,18 @@ class LocalAudioIntelligenceEngine:
     @property
     def recording_active(self) -> bool:
         return bool(self._active and self._active["source"] == "mac_mic" and self._active["state"] == "recording")
+
+    def _report_recording(self) -> None:
+        """Tell the listener when recording_active changed since the last report (edge-triggered)."""
+        now = self.recording_active
+        if now == self._recording_reported:
+            return
+        self._recording_reported = now
+        if self.on_recording_change is not None:
+            try:
+                self.on_recording_change(now)
+            except Exception:  # an indicator must never break the session
+                pass
 
     # --- Discovery (models, sources, processors) ----------------------------------------------
 
@@ -323,6 +340,7 @@ class LocalAudioIntelligenceEngine:
             self._worker_task = asyncio.create_task(self._run_file_session(validated_file))
         else:
             self._worker_task = asyncio.create_task(self._run_mic_session())
+        self._report_recording()
         return self.state_snapshot()["active_session"]
 
     async def pause_session(self) -> Dict[str, Any]:
@@ -334,6 +352,7 @@ class LocalAudioIntelligenceEngine:
             self._active["resumed_at_ms"] = None
         self._active["state"] = "paused"
         self._pause_evt.clear()
+        self._report_recording()
         await self._emit_caption(text="", is_final=False, state="paused")
         return self.state_snapshot()["active_session"]
 
@@ -343,6 +362,7 @@ class LocalAudioIntelligenceEngine:
         self._active["state"] = "recording"
         self._active["resumed_at_ms"] = int(time.time() * 1000)
         self._pause_evt.set()
+        self._report_recording()
         await self._emit_caption(text="", is_final=False, state="listening")
         return self.state_snapshot()["active_session"]
 
@@ -378,6 +398,7 @@ class LocalAudioIntelligenceEngine:
             self._active["resumed_at_ms"] = None
         self._active["state"] = "stopped"
         self._active["partial_text"] = ""
+        self._report_recording()
         self._cleanup_temp()
         await self._emit_caption(text="", is_final=True, state="stopped")
         # Respect privacy preference: only auto-save if user explicitly opted in
@@ -399,6 +420,7 @@ class LocalAudioIntelligenceEngine:
                     pass
             await self._emit_caption(text="", is_final=True, state="stopped")
         self._active = None
+        self._report_recording()
         self._cleanup_temp()
 
     async def save_active_session(self, title: Optional[str] = None) -> Dict[str, Any]:
@@ -540,8 +562,13 @@ class LocalAudioIntelligenceEngine:
                 idx += 1
         except asyncio.CancelledError:
             pass
+        except Exception as exc:  # capture/transcription crash: end the session visibly, not silently
+            if self._active is not None and self._active.get("state") == "recording":
+                self._active["state"] = "error"
+                self._active["error"] = str(exc)[:160] or "Microphone capture failed."
         finally:
             await self._terminate_capture()
+            self._report_recording()  # a mic error or crash ends capture: the REC indicator goes off
             self._cleanup_temp()
 
     async def _transcribe_chunk(self, chunk_path: Path, start_ms: int, end_ms: int, dur_s: float) -> None:

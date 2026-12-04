@@ -1449,25 +1449,6 @@ def test_http_gateway_serves_plain_http_with_standard_profile(monkeypatch: pytes
     assert "<string>--lan</string>" in plist and "<string>--http</string>" in plist
 
 
-def test_audio_routes_drive_the_recording_led_through_the_server(monkeypatch: pytest.MonkeyPatch):
-    """app/intelligence_routes.py reaches the server's recording LED through the hook bound in create_app."""
-    from app import intelligence_routes as IR
-
-    seen: List[bool] = []
-
-    async def fake_led(on: bool) -> None:
-        seen.append(on)
-    monkeypatch.setattr(S, "_led_recording", fake_led)
-
-    async def body(_c):
-        IR._recording_led(True)
-        IR._recording_led(False)
-        for _ in range(5):
-            await asyncio.sleep(0)
-        assert seen == [True, False]
-    run(body)
-
-
 # --- Automations: legacy Mac Context moves into the desk rules on start ------------------------------
 
 def test_startup_folds_mac_context_into_rules():
@@ -1501,3 +1482,22 @@ def test_startup_without_mac_context_leaves_rules_alone():
     app = S.create_app()
     assert app[S.DESK_KEY].rules_settings["enabled"] is False
     assert json.loads(S.SMART_CONFIG_FILE.read_text())["context_enabled"] is False
+
+
+def test_pixel_state_reports_hardware(monkeypatch: pytest.MonkeyPatch):
+    """Regression: GET /api/desk/admin/pixel/state returned 500 (it read a missing state.device_address)."""
+    monkeypatch.setenv("LOY_NEXTGEN_PIXEL_DISPLAY", "1")
+
+    async def body(c):
+        before = await c.get("/api/desk/admin/pixel/state")
+        assert before.status == 200, await before.text()
+        hw = (await before.json())["hardware"]
+        assert hw["connected"] is False and hw["device_address"] == ""
+        await _connect(c)
+        S.state.address = "mock-address"
+        r = await c.get("/api/desk/admin/pixel/state")
+        assert r.status == 200, await r.text()
+        hw = (await r.json())["hardware"]
+        assert hw["connected"] is True and hw["device_address"] == "mock-address"
+        assert (hw["width"], hw["height"]) == (64, 64)
+    run(body)

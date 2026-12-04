@@ -272,3 +272,55 @@ def test_recording_active_means_live_microphone_capture_only(tmp_path):
     assert not eng.recording_active
     eng._active = {"source": "local_file", "state": "recording"}
     assert not eng.recording_active
+
+
+def test_recording_change_follows_pause_resume_stop_and_mic_error(tmp_path):
+    """The LED REC indicator listener hears every start/end of live mic capture, once per change."""
+    from app.audio_intelligence import LocalAudioIntelligenceEngine
+
+    calls: List[bool] = []
+    eng = LocalAudioIntelligenceEngine(tmp_path, on_recording_change=calls.append)
+
+    async def _run():
+        eng._active = {"source": "mac_mic", "state": "recording", "resumed_at_ms": 1, "accumulated_ms": 0,
+                       "partial_text": "", "segments": [], "session_id": "s", "language": "en",
+                       "model_id": "m", "processor_id": "mac_metal", "title": "T", "started_at_ms": 1,
+                       "bookmarks": [], "saved": False, "error": None}
+        eng._report_recording()
+        eng._report_recording()  # no change, no second call
+        assert calls == [True]
+        await eng.pause_session()
+        assert calls == [True, False]
+        await eng.resume_session()
+        assert calls == [True, False, True]
+        await eng.stop_session()
+        assert calls == [True, False, True, False]
+        # Mic error inside the capture worker: state becomes "error" and the indicator turns off.
+        eng._active["state"] = "recording"
+        eng._report_recording()
+        eng._temp_dir = tmp_path / "t"
+        eng._temp_dir.mkdir()
+        eng.ffmpeg_bin = "/usr/bin/false"
+        eng._cancel_flag = False
+        eng._pause_evt.set()
+        await eng._run_mic_session()
+        assert eng._active["state"] == "error"
+        assert calls[-2:] == [True, False]
+        # Cancel after a fresh start also turns it off.
+        eng._active["state"] = "recording"
+        eng._report_recording()
+        await eng.cancel_session()
+        assert calls[-1] is False and eng._active is None
+
+    asyncio.run(_run())
+
+
+def test_recording_change_listener_errors_never_break_the_session(tmp_path):
+    from app.audio_intelligence import LocalAudioIntelligenceEngine
+
+    def boom(_on: bool) -> None:
+        raise RuntimeError("indicator down")
+    eng = LocalAudioIntelligenceEngine(tmp_path, on_recording_change=boom)
+    eng._active = {"source": "mac_mic", "state": "recording"}
+    eng._report_recording()  # must not raise
+    assert eng.recording_active
