@@ -82,6 +82,8 @@ data class DashState(
     val clockSize: Float,
     /** Height of the card's cell in dp on the hub grid; 0 = not on a grid. Short cells get compact cards. */
     val cellHeight: Float = 0f,
+    /** The LED card (live mirror) is on this page too, so the Screens card leaves out its own LED picture. */
+    val ledMirrorShown: Boolean = false,
 ) {
     val inGrid: Boolean get() = cellHeight > 0f
     val compact: Boolean get() = cellHeight in 1f..150f
@@ -375,8 +377,11 @@ private fun DisplaysCard(s: DashState, a: DashActions) {
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         val led = s.displays.firstOrNull { it.first.kind == DisplayKind.LED }
-        if (led != null) LedBezel(led.second)
-        Spacer(Modifier.size(14.dp))
+        // One LED picture per page: the live mirror when it is shown, else this stand-in.
+        if (led != null && !s.ledMirrorShown) {
+            LedBezel(led.second)
+            Spacer(Modifier.size(14.dp))
+        }
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Screens", color = Desk.dim, fontSize = 14.sp)
             for ((d, st) in s.displays) DisplayRow(d, st, a)

@@ -183,6 +183,7 @@ fun DashboardScreen(
                 ledStatus = ledStatus,
                 hubUrl = ctl.activeHubUrl,
                 clockSize = clock,
+                ledMirrorShown = gridItems?.any { it.card == "led" } ?: (page == DeskPage.HOME && "led" in enabled),
             )
             val cards = DashCards.all.filter { it.page == page && it.id in enabled }
             val controlsFirst = PresetHome.controlsFirst(DisplayRole.fromKey(settings.displayRole))
