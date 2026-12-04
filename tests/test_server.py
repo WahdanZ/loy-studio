@@ -32,6 +32,9 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from app import server as S  # noqa: E402
 from app import update_signing as U  # noqa: E402
+from app import lan as LAN
+from app import updater as UPD
+from app import work_schedule as WS  # noqa: E402
 from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin  # noqa: E402
 from app.storage import read_json  # noqa: E402
 from protocol import TLV, MockTransport, PacketParser  # noqa: E402
@@ -97,7 +100,7 @@ def fresh_server(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(S, "LAN_AUTH", LanAuthStore(S.LAN_AUTH_FILE))
     monkeypatch.setattr(S, "LOGIN_LIMITER", LoginRateLimiter())
     monkeypatch.setattr(S, "MockTransport", PanelMock)
-    S._schedule_cache.update(mtime=None, data=None)
+    WS._schedule_cache.update(mtime=None, data=None)
     yield
 
 
@@ -459,8 +462,8 @@ def test_malformed_rules_rejected_and_never_break_status():
                                                                 "start": "09:00", "end": "10:00"}]})
         assert r.status == 200
         # A hand-edited, broken file must not take /api/status (and every WebSocket) down
-        S.SCHEDULE_FILE.write_text('{"enabled": true, "rules": [{"kind": "gif"}, 42]}')
-        S._schedule_cache.update(mtime=None, data=None)
+        WS.SCHEDULE_FILE.write_text('{"enabled": true, "rules": [{"kind": "gif"}, 42]}')
+        WS._schedule_cache.update(mtime=None, data=None)
         assert (await c.get("/api/status")).status == 200
     run(body)
 
@@ -542,10 +545,10 @@ def test_verify_release_paths():
 def test_release_asset_matches_os_and_cpu(monkeypatch: pytest.MonkeyPatch):
     assets = [{"name": "LOY-Studio-macOS-arm64.zip"}, {"name": "LOY-Studio-Windows-x64.zip"}, {"name": "SHA256SUMS"}]
     monkeypatch.setattr(S.sys, "platform", "darwin")
-    monkeypatch.setattr(S, "_machine_arch", lambda: "arm64")
-    assert S._pick_release_asset(assets)[0]["name"] == "LOY-Studio-macOS-arm64.zip"
-    monkeypatch.setattr(S, "_machine_arch", lambda: "x64")  # Intel Mac must not get the arm64 build
-    chosen, err = S._pick_release_asset(assets)
+    monkeypatch.setattr(UPD, "_machine_arch", lambda: "arm64")
+    assert UPD._pick_release_asset(assets)[0]["name"] == "LOY-Studio-macOS-arm64.zip"
+    monkeypatch.setattr(UPD, "_machine_arch", lambda: "x64")  # Intel Mac must not get the arm64 build
+    chosen, err = UPD._pick_release_asset(assets)
     assert chosen is None and "CPU" in err
 
 
@@ -657,7 +660,7 @@ def test_now_playing_shows_catalog_label_not_filename():
 
 
 def test_lan_ip_picker_ignores_vpn_tunnels():
-    picked = S._pick_best_lan_ip([
+    picked = LAN._pick_best_lan_ip([
         ("utun3", "10.10.4.21"),
         ("utun4", "100.64.12.9"),
         ("lo0", "127.0.0.1"),
@@ -666,7 +669,7 @@ def test_lan_ip_picker_ignores_vpn_tunnels():
     ])
     assert picked == "192.168.1.42"
     # Still works if physical Wi-Fi itself is on a 10.0.0.x home router
-    assert S._pick_best_lan_ip([("utun0", "10.10.0.5"), ("en0", "10.0.0.15")]) == "10.0.0.15"
+    assert LAN._pick_best_lan_ip([("utun0", "10.10.0.5"), ("en0", "10.0.0.15")]) == "10.0.0.15"
 
 
 def test_game_launch_blanks_via_slot3_and_exit_restores_live_slot():
@@ -1368,13 +1371,13 @@ def test_update_token_never_borrows_user_credentials(monkeypatch: pytest.MonkeyP
 
     def boom(*a: Any, **kw: Any) -> Any:
         raise AssertionError("must not run a subprocess for the update token")
-    monkeypatch.setattr(S.subprocess, "check_output", boom)
-    S.GH_TOKEN_FILE.unlink(missing_ok=True)
-    assert S._get_github_token() == ""
+    monkeypatch.setattr(UPD.subprocess, "check_output", boom)
+    UPD.GH_TOKEN_FILE.unlink(missing_ok=True)
+    assert UPD._get_github_token() == ""
     monkeypatch.setenv("LOY_GITHUB_TOKEN", "ghp_env")
-    assert S._get_github_token() == "ghp_env"
-    S.atomic_write_text_private(S.GH_TOKEN_FILE, "ghp_saved")
-    assert S._get_github_token() == "ghp_saved"
+    assert UPD._get_github_token() == "ghp_env"
+    UPD.atomic_write_text_private(UPD.GH_TOKEN_FILE, "ghp_saved")
+    assert UPD._get_github_token() == "ghp_saved"
 
 
 # ---------------------------------------------------------------------------

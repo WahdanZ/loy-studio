@@ -17,19 +17,15 @@ import functools
 import hashlib
 import hmac
 import io
-import ipaddress
 import json
 import logging
-import math
 import os
 import re
-import secrets
 import shutil
 import socket
 import ssl
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -38,8 +34,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Set
 
-from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
-from PIL import Image, ImageDraw, ImageSequence
+from aiohttp import WSMsgType, web
+from PIL import Image, ImageDraw
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -121,7 +117,6 @@ from app.creative import (
 )
 from app.security import LanAuthStore, LoginRateLimiter, host_allowed, same_origin
 from app.storage import atomic_write_json, read_json
-from app.update_signing import verify_release
 from app.smart_features import (
     detect_mac_context,
     fetch_open_meteo_weather,
@@ -138,68 +133,48 @@ from app.transit import fetch_departures, render_transit_bg_gif, search_stops, s
 
 log = logging.getLogger("loy.server")
 
-BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", PROJECT_ROOT))
-STATIC_DIR = BUNDLE_ROOT / "app" / "static"
-GIFS_DIR = BUNDLE_ROOT / "gifs"
-
-
-def _resolve_data_dir() -> Path:
-    """Use a persistent data folder outside the .app bundle when frozen, or `app/` in dev."""
-    override = os.environ.get("LOY_DATA_DIR", "").strip()
-    if override:  # tests / custom installs
-        target = Path(override).expanduser()
-        target.mkdir(parents=True, exist_ok=True)
-        return target
-    if getattr(sys, "frozen", False):
-        exe_path = Path(sys.executable).resolve()
-        app_bundle = next((p for p in exe_path.parents if p.suffix == ".app"), None)
-        if sys.platform == "darwin" and app_bundle is not None:
-            # Always keep macOS user data outside the .app bundle so in-app updates never wipe it
-            # and macOS App Translocation / codesign never breaks.
-            target = Path.home() / "Library" / "Application Support" / "LOY Studio"
-            try:
-                target.mkdir(parents=True, exist_ok=True)
-            except OSError:
-                target = Path.home() / ".loy-studio"
-                target.mkdir(parents=True, exist_ok=True)
-            # One-time migration from legacy inside-bundle LOY-Studio-Data if present
-            legacy = exe_path.parent / "LOY-Studio-Data"
-            if legacy.is_dir() and not any(target.iterdir()):
-                try:
-                    for item in legacy.iterdir():
-                        dst = target / item.name
-                        if not dst.exists():
-                            if item.is_dir():
-                                shutil.copytree(item, dst)
-                            else:
-                                shutil.copy2(item, dst)
-                except Exception:
-                    pass
-            return target
-        candidate = exe_path.parent / "LOY-Studio-Data"
-        try:
-            candidate.mkdir(parents=True, exist_ok=True)
-            test_file = candidate / ".write_test"
-            test_file.write_text("ok", encoding="utf-8")
-            test_file.unlink(missing_ok=True)
-            return candidate
-        except OSError:
-            fallback = Path.home() / ".loy-studio"
-            fallback.mkdir(parents=True, exist_ok=True)
-            return fallback
-    return Path(__file__).resolve().parent
-
-
-DATA_DIR = _resolve_data_dir()
-LIBRARY_FILE = DATA_DIR / "local_library.json"
-LAST_DEVICE_FILE = DATA_DIR / ".last_device.json"
-SCHEDULE_FILE = DATA_DIR / "work_schedule.json"
-SMART_CONFIG_FILE = DATA_DIR / "smart_config.json"
-LAN_AUTH_FILE = DATA_DIR / ".lan_auth.json"
-GH_TOKEN_FILE = DATA_DIR / ".github_token"
-NOW_PLAYING_FILE = DATA_DIR / ".now_playing.json"
-DISPLAY_STATE_FILE = DATA_DIR / ".display_state.json"
-USER_GIFS_DIR = DATA_DIR / "user_gifs"  # GIFs saved by the user (never inside the read-only app bundle)
+from app import updater  # noqa: E402  (in-app self-updater; see app/updater.py)
+from app.lan import _detect_lan_ip  # noqa: E402  (see app/lan.py)
+from app.clock_render import (  # noqa: E402  (see app/clock_render.py)
+    _draw_pixel_text,
+    _draw_centered_text,
+    _render_custom_clock_frames,
+    _frames_rgb_to_gif_bytes,
+    _render_hw_clock_shape_pil,
+    _render_hw_clock_shape_bg,
+    _draw_preview_text,
+    _build_hw_clock_regions,
+)
+from app.work_schedule import (  # noqa: E402  (see app/work_schedule.py)
+    DAY_KEYS,
+    DEFAULT_WORK_SCHEDULE,
+    MAX_RULES,
+    _normalize_rule,
+    _load_work_schedule,
+    _save_work_schedule,
+    _hhmm_to_min,
+    _match_schedule_rule,
+    _rule_brief,
+    _rule_device_programs,
+)
+from app.web_gifs import (  # noqa: E402  (see app/web_gifs.py)
+    _resize_gif_bytes,
+    handle_gif_search,
+    _fetch_public_https,
+)
+from app.paths import (  # noqa: E402  (data folder and bundled assets; see app/paths.py)
+    _resolve_gif,
+    DATA_DIR,
+    DISPLAY_STATE_FILE,
+    GIFS_DIR,
+    LAN_AUTH_FILE,
+    LAST_DEVICE_FILE,
+    LIBRARY_FILE,
+    NOW_PLAYING_FILE,
+    SMART_CONFIG_FILE,
+    STATIC_DIR,
+    USER_GIFS_DIR,
+)
 
 # ---------------------------------------------------------------------------
 # Program slot map (CLAUDE.md constraint 3). The ONLY place slot numbers are defined.
@@ -234,7 +209,6 @@ DEVICE_SCHEDULE_DISABLED_MSG = (
 from app.release_config import RELEASE_VERSION, Features, apply_release_profile_to_env
 
 APP_VERSION = RELEASE_VERSION
-GITHUB_REPO = "WahdanZ/loy-studio"
 
 
 LAN_AUTH = LanAuthStore(LAN_AUTH_FILE)
@@ -263,160 +237,6 @@ DEFAULT_SMART_CONFIG: Dict[str, Any] = {
     "transit_products": "subway,suburban",
     "transit_refresh_min": 3,
 }
-
-DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-
-DEFAULT_WORK_SCHEDULE: Dict[str, Any] = {
-    # Off until the user turns it on: a fresh install must not override what they just picked.
-    "enabled": False,
-    "rules": [
-        {"id": "wk_coffee", "enabled": True, "name": "Morning Coffee", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "08:00", "end": "09:00", "kind": "gif", "target": "13_mode_coffee_break.gif", "brightness": 10},
-        {"id": "wk_focus", "enabled": True, "name": "Deep Focus", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "09:00", "end": "12:00", "kind": "gif", "target": "09_mode_deep_focus.gif", "brightness": 12},
-        {"id": "wk_lunch", "enabled": True, "name": "Lunch Break", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "12:00", "end": "13:00", "kind": "gif", "target": "13_mode_coffee_break.gif", "brightness": 11},
-        {"id": "wk_code", "enabled": True, "name": "Coding Sprint", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "13:00", "end": "17:00", "kind": "gif", "target": "10_mode_coding.gif", "brightness": 12},
-        {"id": "wk_vibe", "enabled": True, "name": "Afternoon Lo-Fi", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "17:00", "end": "19:00", "kind": "gif", "target": "16_mode_music_vibe.gif", "brightness": 9},
-        {"id": "wk_clock", "enabled": True, "name": "Evening Clock", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "19:00", "end": "22:30", "kind": "hw_clock", "target": "hw_neon_ring", "brightness": 7},
-        {"id": "we_coffee", "enabled": True, "name": "Weekend Coffee", "days": ["sat", "sun"], "start": "09:00", "end": "13:00", "kind": "gif", "target": "13_mode_coffee_break.gif", "brightness": 10},
-        {"id": "we_play", "enabled": True, "name": "Weekend Gaming", "days": ["sat", "sun"], "start": "13:00", "end": "22:30", "kind": "gif", "target": "15_mode_gaming_chill.gif", "brightness": 11},
-        {"id": "night_done", "enabled": True, "name": "Night / Done", "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "start": "22:30", "end": "08:00", "kind": "gif", "target": "18_mode_done_offline.gif", "brightness": 2},
-    ],
-}
-
-
-_VPN_IFACE_PREFIXES = (
-    "lo", "utun", "tun", "tap", "ppp", "ipsec", "wg", "tailscale",
-    "zt", "awdl", "llw", "anpi", "bridge", "gif", "stf",
-    "vmnet", "veth", "docker", "br-", "virbr", "vboxnet",
-)
-
-
-def _is_usable_lan_ipv4(ip: str) -> bool:
-    parts = ip.split(".")
-    if len(parts) != 4:
-        return False
-    try:
-        a, b, c, d = (int(p) for p in parts)
-    except ValueError:
-        return False
-    if not all(0 <= x <= 255 for x in (a, b, c, d)):
-        return False
-    if a in (0, 127):  # loopback / unspecified
-        return False
-    if a == 169 and b == 254:  # link-local
-        return False
-    if a == 100 and 64 <= b <= 127:  # CGNAT / Tailscale
-        return False
-    return True
-
-
-def _pick_best_lan_ip(candidates: List[tuple[str, str]]) -> Optional[str]:
-    """Pick the best physical LAN IPv4 from (iface_name, ip) pairs, skipping VPN/virtual tunnels."""
-    scored: List[tuple[int, str]] = []
-    for iface, ip in candidates:
-        name = iface.lower().strip()
-        if any(name.startswith(pfx) for pfx in _VPN_IFACE_PREFIXES):
-            continue
-        if not _is_usable_lan_ipv4(ip):
-            continue
-        # Lower score = higher priority
-        if name == "en0":
-            prio = 0
-        elif name.startswith(("en", "eth", "wlan", "wlp", "wl")):
-            prio = 10
-        else:
-            prio = 30
-        # Within same interface tier, prefer home/office LAN ranges (192.168.*, 172.16-31.*) over 10.*
-        if ip.startswith("192.168."):
-            prio += 0
-        elif ip.startswith("172.") and 16 <= int(ip.split(".")[1]) <= 31:
-            prio += 1
-        elif ip.startswith("10."):
-            prio += 2
-        else:
-            prio += 5
-        scored.append((prio, ip))
-    if not scored:
-        return None
-    scored.sort(key=lambda item: item[0])
-    return scored[0][1]
-
-
-def _detect_lan_ip() -> str:
-    """Detect the real local Wi-Fi / Ethernet LAN IP, ignoring VPN tunnels (utun/tun/10.10.*)."""
-    candidates: List[tuple[str, str]] = []
-
-    if sys.platform == "darwin":
-        # 1. Fast path: macOS ipconfig for physical Wi-Fi / Ethernet interfaces (en0..en6)
-        for iface in ("en0", "en1", "en2", "en3", "en4", "en5", "en6"):
-            try:
-                out = subprocess.check_output(
-                    ["/usr/sbin/ipconfig", "getifaddr", iface],
-                    text=True,
-                    stderr=subprocess.DEVNULL,
-                    timeout=1.0,
-                ).strip()
-                if out:
-                    candidates.append((iface, out))
-            except Exception:
-                continue
-        best = _pick_best_lan_ip(candidates)
-        if best:
-            return best
-        # 2. Fallback: parse ifconfig output excluding VPN/virtual interfaces
-        try:
-            out = subprocess.check_output(["/sbin/ifconfig"], text=True, stderr=subprocess.DEVNULL, timeout=1.5)
-            cur_iface = ""
-            for line in out.splitlines():
-                if line and not line[0].isspace() and ":" in line:
-                    cur_iface = line.split(":", 1)[0].strip()
-                elif cur_iface and "\tinet " in line:
-                    m = re.search(r"\binet (\d+\.\d+\.\d+\.\d+)\b", line)
-                    if m:
-                        candidates.append((cur_iface, m.group(1)))
-            best = _pick_best_lan_ip(candidates)
-            if best:
-                return best
-        except Exception:
-            pass
-    elif sys.platform.startswith("linux"):
-        try:
-            out = subprocess.check_output(
-                ["ip", "-4", "-o", "addr", "show", "scope", "global"],
-                text=True,
-                stderr=subprocess.DEVNULL,
-                timeout=1.5,
-            )
-            for line in out.splitlines():
-                parts = line.split()
-                if len(parts) >= 4:
-                    candidates.append((parts[1], parts[3].split("/", 1)[0]))
-            best = _pick_best_lan_ip(candidates)
-            if best:
-                return best
-        except Exception:
-            pass
-    else:
-        # Windows / generic: inspect local host addresses first
-        try:
-            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-                candidates.append(("lan", info[4][0]))
-            best = _pick_best_lan_ip(candidates)
-            if best:
-                return best
-        except OSError:
-            pass
-
-    # Final fallback: UDP route probe preferring 192.168.* over 10.* VPN routes
-    for target in ("192.168.255.255", "172.16.255.255", "10.255.255.255"):
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect((target, 1))
-                ip = s.getsockname()[0]
-                if _is_usable_lan_ipv4(ip):
-                    return ip
-        except OSError:
-            continue
-    return "127.0.0.1"
 
 
 class ControllerState:
@@ -668,18 +488,6 @@ def _parse_hex_rgb(hex_color: str) -> tuple[int, int, int]:
     if len(c) != 6:
         raise ValueError(f"Invalid hex color: {hex_color}")
     return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
-
-
-def _resolve_gif(name: str) -> Optional[Path]:
-    """Find a GIF by bare file name in the bundled pack or the user's saved GIFs (no path traversal)."""
-    fname = Path(str(name or "")).name
-    if not fname:
-        return None
-    for base in (GIFS_DIR, USER_GIFS_DIR):
-        cand = base / fname
-        if cand.is_file():
-            return cand
-    return None
 
 
 def _gif_url(path: Path) -> str:
@@ -1711,220 +1519,6 @@ async def handle_library_delete(req: web.Request) -> web.Response:
 from app.pixel_design import FONT_3X5 as _FONT_3X5
 
 
-def _draw_pixel_text(
-    img: Image.Image, text: str, x: int, y: int, color: tuple[int, int, int], scale: int = 1
-) -> None:
-    px = img.load()
-    w, h = img.size
-    cx = x
-    for ch in text.upper():
-        glyph = _FONT_3X5.get(ch, _FONT_3X5[" "])
-        for ry, row in enumerate(glyph):
-            for rx, bit in enumerate(row):
-                if bit == "1":
-                    for sy in range(scale):
-                        for sx in range(scale):
-                            tx, ty = cx + rx * scale + sx, y + ry * scale + sy
-                            if 0 <= tx < w and 0 <= ty < h:
-                                px[tx, ty] = color
-        cx += 4 * scale
-
-
-def _draw_centered_text(
-    img: Image.Image, text: str, y: int, color: tuple[int, int, int], scale: int = 1
-) -> None:
-    w = img.size[0]
-    tw = (len(text) * 4 - 1) * scale
-    _draw_pixel_text(img, text, max(0, (w - tw) // 2), y, color, scale=scale)
-
-
-def _render_custom_clock_frames(
-    width: int,
-    height: int,
-    *,
-    design: str = "digital",
-    fg: tuple[int, int, int] = (5, 217, 232),
-    accent: tuple[int, int, int] = (255, 42, 109),
-    bg: tuple[int, int, int] = (0, 0, 0),
-    use_12h: bool = False,
-    blink_colon: bool = True,
-) -> List[bytes]:
-    now = datetime.datetime.now()
-    hour = now.hour % 12 or 12 if use_12h else now.hour
-    ampm = "PM" if now.hour >= 12 else "AM"
-    minute = now.minute
-    second = now.second
-    weekday = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"][now.weekday()]
-    dim_fg = (max(15, fg[0] // 4), max(15, fg[1] // 4), max(15, fg[2] // 4))
-
-    no_blink = design in ("analog", "analog_round", "analog_square", "binary_bcd")
-    frame_states = [True, False] if (blink_colon and not no_blink) else [True]
-    frames_out: List[bytes] = []
-
-    for colon_on in frame_states:
-        img = Image.new("RGB", (width, height), bg)
-        draw = ImageDraw.Draw(img)
-        sep = ":" if colon_on else " "
-
-        if design in ("analog", "analog_round"):
-            cx, cy = width // 2, height // 2
-            radius = max(4, min(width, height) // 2 - 2)
-            draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], outline=fg)
-            for i in range(12):
-                ang = math.radians(i * 30 - 90)
-                r_in = radius - (3 if i % 3 == 0 else 2)
-                x0, y0 = int(round(cx + r_in * math.cos(ang))), int(round(cy + r_in * math.sin(ang)))
-                x1, y1 = int(round(cx + (radius - 1) * math.cos(ang))), int(round(cy + (radius - 1) * math.sin(ang)))
-                draw.line([(x0, y0), (x1, y1)], fill=accent if i % 3 == 0 else fg)
-            h_ang = math.radians(((hour % 12) + minute / 60.0) * 30 - 90)
-            m_ang = math.radians(minute * 6 - 90)
-            s_ang = math.radians(second * 6 - 90)
-            draw.line([(cx, cy), (int(cx + radius * 0.48 * math.cos(h_ang)), int(cy + radius * 0.48 * math.sin(h_ang)))], fill=fg, width=2 if width >= 48 else 1)
-            draw.line([(cx, cy), (int(cx + radius * 0.72 * math.cos(m_ang)), int(cy + radius * 0.72 * math.sin(m_ang)))], fill=(255, 255, 255))
-            draw.line([(cx, cy), (int(cx + radius * 0.80 * math.cos(s_ang)), int(cy + radius * 0.80 * math.sin(s_ang)))], fill=accent)
-            draw.rectangle([cx - 1, cy - 1, cx + 1, cy + 1], fill=(255, 255, 255))
-
-        elif design == "analog_square":
-            pad = 2
-            draw.rounded_rectangle([pad, pad, width - 1 - pad, height - 1 - pad], radius=max(3, width // 8), outline=fg, width=1)
-            cx, cy = width // 2, height // 2
-            r = min(width, height) // 2 - 4
-            for i in range(12):
-                ang = math.radians(i * 30 - 90)
-                tx = int(round(cx + r * math.cos(ang)))
-                ty = int(round(cy + r * math.sin(ang)))
-                if 0 <= tx < width and 0 <= ty < height:
-                    img.putpixel((tx, ty), accent if i % 3 == 0 else fg)
-            if width >= 48:
-                _draw_pixel_text(img, f"{now.day:02d}", cx + r // 2 - 4, cy - 2, accent, scale=1)
-            h_ang = math.radians(((hour % 12) + minute / 60.0) * 30 - 90)
-            m_ang = math.radians(minute * 6 - 90)
-            s_ang = math.radians(second * 6 - 90)
-            draw.line([(cx, cy), (int(cx + r * 0.50 * math.cos(h_ang)), int(cy + r * 0.50 * math.sin(h_ang)))], fill=fg, width=2 if width >= 48 else 1)
-            draw.line([(cx, cy), (int(cx + r * 0.75 * math.cos(m_ang)), int(cy + r * 0.75 * math.sin(m_ang)))], fill=(255, 255, 255))
-            draw.line([(cx, cy), (int(cx + r * 0.82 * math.cos(s_ang)), int(cy + r * 0.82 * math.sin(s_ang)))], fill=accent)
-            draw.rectangle([cx - 1, cy - 1, cx + 1, cy + 1], fill=(255, 255, 255))
-
-        elif design == "stacked_big":
-            # Giant 2-row HH over MM filling 64x64
-            sc = 4 if (width >= 64 and height >= 64) else (2 if width >= 32 else 1)
-            row_h = 5 * sc
-            gap = max(2, (height - 2 * row_h) // 3)
-            _draw_centered_text(img, f"{hour:02d}", gap, fg, scale=sc)
-            _draw_centered_text(img, f"{minute:02d}", gap * 2 + row_h, accent, scale=sc)
-            if colon_on and width >= 32:
-                draw.rectangle([width - 4, height // 2 - 1, width - 2, height // 2 + 1], fill=(255, 255, 255))
-
-        elif design == "neon_ring":
-            # Circular glowing seconds ring with digital time inside
-            cx, cy = width // 2, height // 2
-            r = min(width, height) // 2 - 2
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=dim_fg, width=2 if width >= 48 else 1)
-            end_deg = -90 + int((second / 60.0) * 360)
-            draw.arc([cx - r, cy - r, cx + r, cy + r], start=-90, end=max(-85, end_deg), fill=accent, width=2 if width >= 48 else 1)
-            sc = 2 if width >= 56 else 1
-            _draw_centered_text(img, f"{hour:02d}{sep}{minute:02d}", cy - (5 * sc) // 2 - (3 if width >= 48 else 0), fg, scale=sc)
-            if width >= 48:
-                _draw_centered_text(img, f"{now.month:02d}/{now.day:02d}", cy + (5 * sc) // 2 + 2, accent, scale=1)
-
-        elif design == "flip_card":
-            # Retro split-flap flip clock cards for HH and MM
-            pad = 2
-            mid = width // 2
-            card_top = max(4, height // 5)
-            card_bot = height - card_top - (6 if height >= 48 else 2)
-            for x0, x1 in [(pad, mid - 2), (mid + 2, width - 1 - pad)]:
-                draw.rounded_rectangle([x0, card_top, x1, card_bot], radius=4, fill=(24, 30, 48), outline=dim_fg)
-            sc = 3 if width >= 64 else (2 if width >= 32 else 1)
-            th = 5 * sc
-            ty = card_top + (card_bot - card_top - th) // 2
-            tw = (2 * 4 - 1) * sc
-            _draw_pixel_text(img, f"{hour:02d}", pad + ((mid - 2 - pad) - tw) // 2, ty, fg, scale=sc)
-            _draw_pixel_text(img, f"{minute:02d}", mid + 2 + ((width - 1 - pad - (mid + 2)) - tw) // 2, ty, accent, scale=sc)
-            # Split hinge line across both cards
-            hy = (card_top + card_bot) // 2
-            draw.line([(pad, hy), (width - 1 - pad, hy)], fill=bg, width=1)
-            if height >= 48:
-                _draw_centered_text(img, f"{weekday} {now.month:02d}/{now.day:02d}", card_bot + 3, dim_fg if not colon_on else fg, scale=1)
-
-        elif design == "binary_bcd":
-            # 6-column Binary Coded Decimal (H H M M S S)
-            digits = [hour // 10, hour % 10, minute // 10, minute % 10, second // 10, second % 10]
-            col_colors = [fg, fg, (255, 255, 255), (255, 255, 255), accent, accent]
-            margin_x = max(3, width // 10)
-            step_x = (width - 2 * margin_x) // 6
-            dot_r = max(1, min(step_x, height // 7) // 2 - 1)
-            top_y = max(4, height // 6)
-            step_y = max(4, (height - top_y - 12) // 4)
-            for c_idx, val in enumerate(digits):
-                cx = margin_x + c_idx * step_x + step_x // 2
-                for bit in range(4):
-                    cy = top_y + (3 - bit) * step_y + dot_r
-                    is_on = bool((val >> bit) & 1)
-                    fill = col_colors[c_idx] if is_on else (22, 28, 44)
-                    draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=fill)
-            if height >= 32:
-                _draw_centered_text(img, f"{hour:02d}:{minute:02d}:{second:02d}", height - 8, dim_fg, scale=1)
-
-        elif design == "digital_sec":
-            sc = 2 if width >= 64 else 1
-            _draw_centered_text(img, f"{hour:02d}{sep}{minute:02d}", height // 2 - 5 * sc, fg, scale=sc)
-            _draw_centered_text(img, f"{second:02d}S" if not use_12h else f"{second:02d} {ampm}", height // 2 + 4, accent, scale=max(1, sc - 1))
-
-        elif design == "digital_date":
-            sc = 2 if (width >= 48 and height >= 24) else 1
-            th = 5 * sc
-            _draw_centered_text(img, weekday, max(2, height // 2 - th - 9), accent, scale=1)
-            _draw_centered_text(img, f"{hour:02d}{sep}{minute:02d}", max(1, height // 2 - th // 2), fg, scale=sc)
-            _draw_centered_text(img, f"{now.month:02d}/{now.day:02d}", min(height - 7, height // 2 + th // 2 + 5), accent, scale=1)
-
-        elif design == "neon_bar":
-            # Corner cyber brackets + time + seconds progress bar
-            b = max(4, width // 8)
-            for pts in [
-                [(1, b), (1, 1), (b, 1)],
-                [(width - 1 - b, 1), (width - 2, 1), (width - 2, b)],
-                [(1, height - 1 - b), (1, height - 2), (b, height - 2)],
-                [(width - 1 - b, height - 2), (width - 2, height - 2), (width - 2, height - 1 - b)],
-            ]:
-                draw.line(pts, fill=accent)
-            sc = 2 if width >= 48 else 1
-            _draw_centered_text(img, f"{hour:02d}{sep}{minute:02d}", (height - 5 * sc) // 2 - 3, fg, scale=sc)
-            bar_w = max(1, int((second / 59.0) * (width - 10)))
-            draw.rectangle([5, height - 9, width - 6, height - 5], outline=dim_fg)
-            draw.rectangle([6, height - 8, 5 + bar_w, height - 6], fill=accent)
-
-        else:
-            # Classic digital HH:MM
-            sc = 3 if width >= 64 else (2 if width >= 48 else 1)
-            _draw_centered_text(img, f"{hour:02d}{sep}{minute:02d}", (height - 5 * sc) // 2, fg, scale=sc)
-            if use_12h and height >= 32:
-                _draw_centered_text(img, ampm, height - 8, accent, scale=1)
-
-        frames_out.append(img.tobytes())
-    return frames_out
-
-
-def _frames_rgb_to_gif_bytes(
-    frames_rgb: List[bytes], width: int, height: int, delay_ms: int = 200
-) -> bytes:
-    pil_frames = [
-        Image.frombytes("RGB", (width, height), raw).convert("P", palette=Image.Palette.ADAPTIVE)
-        for raw in frames_rgb
-    ]
-    buf = io.BytesIO()
-    pil_frames[0].save(
-        buf,
-        format="GIF",
-        save_all=True,
-        append_images=pil_frames[1:],
-        duration=max(20, int(delay_ms)),
-        loop=0,
-        disposal=2,
-    )
-    return buf.getvalue()
-
-
 async def handle_export_gif(req: web.Request) -> web.Response:
     """Create a real animated GIF from editor frames, optionally uploading it to the display."""
     body = await req.json()
@@ -2047,184 +1641,6 @@ async def present_gif(raw_name: str, src: str) -> web.Response:
     )
 
 
-def _render_hw_clock_shape_pil(
-    width: int, height: int, shape: str, fg: tuple[int, int, int], accent: tuple[int, int, int], bg: tuple[int, int, int]
-) -> Optional[Image.Image]:
-    """Generate a PIL RGB image for the shape/bezel background of multi-region hardware RTC clocks."""
-    if shape in ("custom", "hw_minimal", "hw_seconds", "hw_date_time", "hw_stacked"):
-        return None
-    img = Image.new("RGB", (width, height), bg)
-    draw = ImageDraw.Draw(img)
-    dim_fg = (max(20, fg[0] // 3), max(20, fg[1] // 3), max(20, fg[2] // 3))
-    dim_acc = (max(20, accent[0] // 3), max(20, accent[1] // 3), max(20, accent[2] // 3))
-
-    if shape == "hw_neon_ring":
-        cx, cy = width // 2, height // 2
-        r = min(width, height) // 2 - 2
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=accent, width=2)
-        draw.ellipse([cx - r + 3, cy - r + 3, cx + r - 3, cy + r - 3], outline=dim_fg, width=1)
-    elif shape == "hw_flip_cards":
-        pad = 2
-        mid = width // 2
-        top, bot = 8, height - 10
-        draw.rounded_rectangle([pad, top, mid - 2, bot], radius=4, fill=(18, 24, 40), outline=dim_fg)
-        draw.rounded_rectangle([mid + 2, top, width - 1 - pad, bot], radius=4, fill=(18, 24, 40), outline=dim_fg)
-        hy = (top + bot) // 2
-        draw.line([(pad, hy), (width - 1 - pad, hy)], fill=bg, width=1)
-    elif shape == "hw_cyber_frame":
-        b = max(6, width // 6)
-        for pts in [
-            [(1, b), (1, 1), (b, 1)],
-            [(width - 1 - b, 1), (width - 2, 1), (width - 2, b)],
-            [(1, height - 1 - b), (1, height - 2), (b, height - 2)],
-            [(width - 1 - b, height - 2), (width - 2, height - 2), (width - 2, height - 1 - b)],
-        ]:
-            draw.line(pts, fill=accent, width=2)
-        draw.rectangle([4, 4, width - 5, height - 5], outline=dim_fg, width=1)
-    elif shape == "hw_synthwave_sun":
-        cx, cy = width // 2, height // 2 - 4
-        r = min(width, height) // 2 - 6
-        px = img.load()
-        for y in range(max(0, cy - r), min(height, cy + r + 1)):
-            frac = (y - (cy - r)) / max(1, 2 * r)
-            if frac > 0.52 and (y % 4 == 0):
-                continue
-            r_col = 255
-            g_col = int(205 * (1.0 - frac) + 30 * frac)
-            b_col = int(40 * (1.0 - frac) + 170 * frac)
-            for x in range(max(0, cx - r), min(width, cx + r + 1)):
-                if (x - cx) ** 2 + (y - cy) ** 2 <= r * r:
-                    px[x, y] = (r_col // 2, g_col // 2, b_col // 2)
-        horizon = int(height * 0.68)
-        draw.line([(0, horizon), (width - 1, horizon)], fill=(255, 42, 180))
-        for gy in (horizon + 5, horizon + 11, height - 2):
-            if gy < height:
-                draw.line([(0, gy), (width - 1, gy)], fill=(120, 18, 95))
-        for gx in range(-2, 5):
-            bx = int(width // 2 + gx * 16)
-            tx = int(width // 2 + gx * 6)
-            draw.line([(tx, horizon), (bx, height - 1)], fill=(120, 18, 95))
-    elif shape == "hw_pipboy_hud":
-        hud_col = (20, 220, 110)
-        hud_dim = (8, 70, 35)
-        draw.rectangle([2, 6, width - 3, height - 3], outline=hud_dim)
-        draw.line([(4, 4), (width - 5, 4)], fill=hud_col)
-        for tx in range(6, width - 5, 6):
-            draw.line([(tx, 2), (tx, 5)], fill=hud_col if tx % 12 == 0 else hud_dim)
-        for x0, y0, x1, y1 in [(1, 7, 9, 7), (width - 10, 7, width - 2, 7), (1, height - 2, 9, height - 2), (width - 10, height - 2, width - 2, height - 2)]:
-            draw.line([(x0, y0), (x1, y1)], fill=hud_col, width=2)
-        draw.line([(6, height // 2 + 5), (width - 7, height // 2 + 5)], fill=hud_dim)
-    elif shape == "hw_gameboy_retro":
-        draw.rounded_rectangle([1, 1, width - 2, height - 2], radius=5, fill=(32, 36, 44), outline=(85, 92, 108), width=2)
-        draw.rectangle([9, 8, width - 6, height - 9], fill=(12, 30, 14), outline=(45, 90, 45))
-        draw.ellipse([3, 22, 6, 25], fill=(255, 40, 40))
-        draw.line([(12, 4), (width - 10, 4)], fill=(140, 45, 95))
-        draw.line([(12, 5), (width - 10, 5)], fill=(50, 75, 165))
-    elif shape == "hw_matrix_terminal":
-        draw.rounded_rectangle([2, 2, width - 3, height - 3], radius=4, fill=(4, 10, 8), outline=(25, 120, 65))
-        draw.line([(3, 11), (width - 4, 11)], fill=(25, 120, 65))
-        draw.rectangle([6, 5, 8, 7], fill=(255, 75, 85))
-        draw.rectangle([11, 5, 13, 7], fill=(255, 200, 50))
-        draw.rectangle([16, 5, 18, 7], fill=(40, 220, 110))
-        draw.line([(23, 6), (width - 8, 6)], fill=(18, 65, 38))
-    elif shape == "hw_galaxy_stars":
-        px = img.load()
-        for y in range(height):
-            for x in range(width):
-                px[x, y] = (2, 4, 14)
-        stars = [(6, 7), (16, 5), (29, 9), (42, 6), (8, 22), (56, 20), (5, 44), (14, 55), (34, 58), (52, 54), (58, 38), (22, 49)]
-        for i, (sx, sy) in enumerate(stars):
-            if 0 <= sx < width and 0 <= sy < height:
-                c = (255, 250, 200) if i % 3 == 0 else (130, 175, 255)
-                px[sx, sy] = c
-        draw.ellipse([width - 16, 4, width - 5, 15], fill=(255, 225, 110))
-        draw.ellipse([width - 13, 3, width - 3, 13], fill=(2, 4, 14))
-    elif shape == "hw_arcade_cabinet":
-        draw.rectangle([1, 1, width - 2, height - 2], outline=(255, 200, 30), width=2)
-        draw.rectangle([4, 4, width - 5, height - 5], outline=(5, 217, 232), width=1)
-        for cx0, cy0 in [(2, 2), (width - 8, 2), (2, height - 8), (width - 8, height - 8)]:
-            for dy in range(0, 6, 2):
-                for dx in range(0, 6, 2):
-                    if ((dx + dy) // 2) % 2 == 0:
-                        draw.rectangle([cx0 + dx, cy0 + dy, cx0 + dx + 1, cy0 + dy + 1], fill=(255, 42, 109))
-        draw.line([(6, height - 20), (width - 7, height - 20)], fill=(255, 42, 109))
-    elif shape == "hw_heart_bezel":
-        heart_col = accent
-        for hx, hy in [(4, 4), (width - 10, 4), (4, height - 9), (width - 10, height - 9)]:
-            for dx, dy in [(1, 0), (3, 0), (0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, 2), (2, 2), (3, 2), (2, 3)]:
-                if 0 <= hx + dx < width and 0 <= hy + dy < height:
-                    img.putpixel((hx + dx, hy + dy), heart_col)
-        mid_y = height // 2 + 4
-        ekg = [(4, mid_y), (18, mid_y), (22, mid_y - 5), (26, mid_y + 6), (30, mid_y - 8), (34, mid_y + 4), (38, mid_y), (width - 5, mid_y)]
-        draw.line(ekg, fill=dim_acc, width=1)
-    elif shape == "hw_gradient_pill":
-        px = img.load()
-        for y in range(2, height - 2):
-            for x in range(2, width - 2):
-                on_outer = (x in (2, 3, width - 3, width - 4) or y in (2, 3, height - 3, height - 4))
-                dx = min(x - 2, width - 3 - x)
-                dy = min(y - 2, height - 3 - y)
-                if on_outer and (dx + dy >= 5):
-                    frac = (x + y) / float(width + height)
-                    r_c = int(5 + 245 * frac)
-                    g_c = int(225 * (1.0 - frac) + 45 * frac)
-                    b_c = int(245)
-                    px[x, y] = (r_c, g_c, b_c)
-        draw.rounded_rectangle([6, 6, width - 7, height - 7], radius=6, outline=dim_fg)
-    else:
-        return None
-    return img
-
-
-def _render_hw_clock_shape_bg(
-    width: int, height: int, shape: str, fg: tuple[int, int, int], accent: tuple[int, int, int], bg: tuple[int, int, int]
-) -> Optional[bytes]:
-    """Generate a YSTP01 shape/bezel background for multi-region hardware RTC clocks."""
-    img = _render_hw_clock_shape_pil(width, height, shape, fg, accent, bg)
-    return encode_ystp01([img.tobytes()], width, height) if img is not None else None
-
-
-_PREVIEW_FONT_3X5: Dict[str, List[str]] = {
-    "0": ["###", "#.#", "#.#", "#.#", "###"],
-    "1": [".#.", "##.", ".#.", ".#.", "###"],
-    "2": ["###", "..#", "###", "#..", "###"],
-    "3": ["###", "..#", "###", "..#", "###"],
-    "4": ["#.#", "#.#", "###", "..#", "..#"],
-    "5": ["###", "#..", "###", "..#", "###"],
-    "6": ["###", "#..", "###", "#.#", "###"],
-    "7": ["###", "..#", "..#", "..#", "..#"],
-    "8": ["###", "#.#", "###", "#.#", "###"],
-    "9": ["###", "#.#", "###", "..#", "###"],
-    ":": ["...", ".#.", "...", ".#.", "..."],
-    "/": ["..#", "..#", ".#.", "#..", "#.."],
-    "-": ["...", "...", "###", "...", "..."],
-    "s": ["...", ".##", "#..", ".#.", "##."],
-    " ": ["...", "...", "...", "...", "..."],
-}
-
-
-def _draw_preview_text(img: Image.Image, text: str, rx: int, ry: int, rw: int, rh: int, color: tuple[int, int, int], font_size: int) -> None:
-    scale = 2 if (font_size >= 16 and len(text) * 8 <= rw + 2) else 1
-    ch_w = 3 * scale
-    ch_h = 5 * scale
-    gap = scale
-    total_w = len(text) * (ch_w + gap) - gap
-    sx = rx + max(0, (rw - total_w) // 2)
-    sy = ry + max(0, (rh - ch_h) // 2)
-    px = img.load()
-    for i, ch in enumerate(text):
-        glyph = _PREVIEW_FONT_3X5.get(ch, _PREVIEW_FONT_3X5[" "])
-        gx = sx + i * (ch_w + gap)
-        for r_i, row in enumerate(glyph):
-            for c_i, bit in enumerate(row):
-                if bit == "#":
-                    for dy in range(scale):
-                        for dx in range(scale):
-                            tx, ty = gx + c_i * scale + dx, sy + r_i * scale + dy
-                            if 0 <= tx < img.width and 0 <= ty < img.height:
-                                px[tx, ty] = color
-
-
 async def handle_hw_clock_preview(req: web.Request) -> web.Response:
     """Render a crisp 64x64 live PNG preview of any creative Hardware RTC Clock."""
     shape = req.match_info.get("shape", "hw_neon_ring")
@@ -2257,86 +1673,6 @@ async def handle_hw_clock_preview(req: web.Request) -> web.Response:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return web.Response(body=buf.getvalue(), content_type="image/png", headers={"Cache-Control": "no-cache"})
-
-
-def _build_hw_clock_regions(
-    shape: str, w: int, h: int, fg: tuple[int, int, int], accent: tuple[int, int, int], bg: tuple[int, int, int]
-) -> Optional[List[Dict[str, Any]]]:
-    """Return multi-region hardware RTC text_clock layout for all 15 built-in creative clock shapes."""
-    if shape == "hw_minimal":
-        return [{"template": "{hh}:{mm}", "x": 0, "y": 0, "w": w, "h": h, "color": fg, "bg_color": bg, "font_size": 24 if w >= 64 else 16}]
-    if shape == "hw_seconds":
-        return [
-            {"template": "{hh}:{mm}", "x": 0, "y": 4, "w": w, "h": h // 2, "color": fg, "bg_color": bg, "font_size": 20 if w >= 64 else 12},
-            {"template": "{ss}", "x": 0, "y": h // 2, "w": w, "h": h // 2 - 4, "color": accent, "bg_color": bg, "font_size": 16 if w >= 64 else 12},
-        ]
-    if shape == "hw_date_time":
-        return [
-            {"template": "{MM}/{DD}", "x": 0, "y": 4, "w": w, "h": h // 3, "color": accent, "bg_color": bg, "font_size": 12},
-            {"template": "{hh}:{mm}:{ss}", "x": 0, "y": h // 3, "w": w, "h": (h * 2) // 3 - 4, "color": fg, "bg_color": bg, "font_size": 16},
-        ]
-    if shape == "hw_stacked":
-        return [
-            {"template": "{hh}", "x": 0, "y": 0, "w": w, "h": h // 2, "color": fg, "bg_color": bg, "font_size": 24 if w >= 64 else 16},
-            {"template": "{mm}", "x": 0, "y": h // 2, "w": w, "h": h // 2, "color": accent, "bg_color": bg, "font_size": 24 if w >= 64 else 16},
-        ]
-    if shape == "hw_neon_ring":
-        return [
-            {"template": "{hh}:{mm}", "x": 6, "y": h // 4, "w": w - 12, "h": h // 3, "color": fg, "bg_color": bg, "font_size": 16},
-            {"template": "{MM}/{DD}", "x": 10, "y": (h * 7) // 12, "w": w - 20, "h": h // 4, "color": accent, "bg_color": bg, "font_size": 12},
-        ]
-    if shape == "hw_flip_cards":
-        mid = w // 2
-        return [
-            {"template": "{hh}", "x": 3, "y": 10, "w": mid - 6, "h": h - 22, "color": fg, "bg_color": (18, 24, 40), "font_size": 20 if w >= 64 else 12},
-            {"template": "{mm}", "x": mid + 3, "y": 10, "w": mid - 6, "h": h - 22, "color": accent, "bg_color": (18, 24, 40), "font_size": 20 if w >= 64 else 12},
-        ]
-    if shape == "hw_cyber_frame":
-        return [
-            {"template": "{hh}:{mm}:{ss}", "x": 6, "y": 12, "w": w - 12, "h": h // 2 - 4, "color": fg, "bg_color": bg, "font_size": 16},
-            {"template": "{YYYY}-{MM}-{DD}", "x": 6, "y": h // 2 + 6, "w": w - 12, "h": h // 3, "color": accent, "bg_color": bg, "font_size": 12},
-        ]
-    if shape == "hw_synthwave_sun":
-        return [
-            {"template": "{hh}:{mm}", "x": 4, "y": 14, "w": w - 8, "h": 22, "color": (255, 245, 160), "bg_color": bg, "font_size": 16},
-            {"template": "{MM}/{DD}", "x": 8, "y": 44, "w": w - 16, "h": 16, "color": (5, 240, 255), "bg_color": bg, "font_size": 12},
-        ]
-    if shape == "hw_pipboy_hud":
-        return [
-            {"template": "{hh}:{mm}:{ss}", "x": 4, "y": 13, "w": w - 8, "h": 22, "color": (50, 255, 130), "bg_color": bg, "font_size": 16},
-            {"template": "{YYYY}-{MM}-{DD}", "x": 4, "y": 40, "w": w - 8, "h": 18, "color": (20, 200, 100), "bg_color": bg, "font_size": 12},
-        ]
-    if shape == "hw_gameboy_retro":
-        return [
-            {"template": "{hh}:{mm}", "x": 11, "y": 14, "w": w - 18, "h": 22, "color": (155, 240, 95), "bg_color": (12, 30, 14), "font_size": 16},
-            {"template": "{MM}/{DD}", "x": 11, "y": 37, "w": w - 18, "h": 14, "color": (105, 195, 75), "bg_color": (12, 30, 14), "font_size": 12},
-        ]
-    if shape == "hw_matrix_terminal":
-        return [
-            {"template": "{hh}:{mm}:{ss}", "x": 5, "y": 17, "w": w - 10, "h": 22, "color": (60, 255, 140), "bg_color": (4, 10, 8), "font_size": 16},
-            {"template": "{MM}/{DD}", "x": 5, "y": 41, "w": w - 10, "h": 16, "color": (5, 217, 232), "bg_color": (4, 10, 8), "font_size": 12},
-        ]
-    if shape == "hw_galaxy_stars":
-        return [
-            {"template": "{hh}:{mm}", "x": 4, "y": 17, "w": w - 8, "h": 22, "color": (255, 235, 150), "bg_color": (2, 4, 14), "font_size": 16},
-            {"template": "{MM}/{DD}", "x": 8, "y": 41, "w": w - 16, "h": 14, "color": (155, 190, 255), "bg_color": (2, 4, 14), "font_size": 12},
-        ]
-    if shape == "hw_arcade_cabinet":
-        return [
-            {"template": "{hh}:{mm}", "x": 6, "y": 14, "w": w - 12, "h": 24, "color": (255, 215, 45), "bg_color": bg, "font_size": 16},
-            {"template": "{ss}s", "x": 8, "y": 45, "w": w - 16, "h": 13, "color": (5, 230, 255), "bg_color": bg, "font_size": 12},
-        ]
-    if shape == "hw_heart_bezel":
-        return [
-            {"template": "{hh}:{mm}", "x": 6, "y": 11, "w": w - 12, "h": 20, "color": fg, "bg_color": bg, "font_size": 16},
-            {"template": "{MM}/{DD}", "x": 10, "y": 42, "w": w - 20, "h": 15, "color": accent, "bg_color": bg, "font_size": 12},
-        ]
-    if shape == "hw_gradient_pill":
-        return [
-            {"template": "{hh}:{mm}", "x": 8, "y": 15, "w": w - 16, "h": 22, "color": (255, 255, 255), "bg_color": bg, "font_size": 16},
-            {"template": ":{ss}", "x": 12, "y": 39, "w": w - 24, "h": 15, "color": (5, 230, 255), "bg_color": bg, "font_size": 12},
-        ]
-    return None
 
 
 async def handle_hw_text_clock(req: web.Request) -> web.Response:
@@ -2435,182 +1771,6 @@ async def handle_qrcode(req: web.Request) -> web.Response:
             now_playing=dict(kind="canvas", title="QR Code", subtitle=f"{text[:30]} · via {src}", source=src),
         )
     return web.json_response(out)
-
-
-def _resize_gif_bytes(raw_gif: bytes, width: int, height: int, max_frames: int = 36) -> bytes:
-    """Resize an arbitrary web GIF down to (width, height) for fast BLE transfer."""
-    with Image.open(io.BytesIO(raw_gif)) as img:
-        frames_out: List[Image.Image] = []
-        durations: List[int] = []
-        total = getattr(img, "n_frames", 1)
-        step = max(1, math.ceil(total / max_frames))
-        for idx, frame in enumerate(ImageSequence.Iterator(img)):
-            if idx % step != 0:
-                continue
-            dur = int(frame.info.get("duration", 100)) * step
-            durations.append(max(40, min(2000, dur)))
-            rgb = frame.convert("RGB")
-            # Center-crop to square/target aspect ratio before resizing
-            src_w, src_h = rgb.size
-            target_ratio = width / height
-            src_ratio = src_w / max(1, src_h)
-            if src_ratio > target_ratio:
-                new_w = int(src_h * target_ratio)
-                left = (src_w - new_w) // 2
-                rgb = rgb.crop((left, 0, left + new_w, src_h))
-            else:
-                new_h = int(src_w / target_ratio)
-                top = (src_h - new_h) // 2
-                rgb = rgb.crop((0, top, src_w, top + new_h))
-            resized = rgb.resize((width, height), Image.Resampling.BILINEAR)
-            frames_out.append(resized.convert("P", palette=Image.Palette.ADAPTIVE))
-        if not frames_out:
-            raise ValueError("GIF contained no readable frames")
-        buf = io.BytesIO()
-        frames_out[0].save(
-            buf,
-            format="GIF",
-            save_all=True,
-            append_images=frames_out[1:],
-            duration=durations if len(durations) > 1 else durations[0],
-            loop=0,
-            disposal=2,
-        )
-        return buf.getvalue()
-
-
-async def handle_gif_search(req: web.Request) -> web.Response:
-    """
-    Opt-in online GIF search (Tenor or GIPHY). Zero outbound requests unless explicitly called.
-    Query params: q, provider (tenor|giphy), api_key (optional for tenor v1), limit (default 12).
-    """
-    q = (req.query.get("q") or "").strip()
-    provider = (req.query.get("provider") or "wikimedia").lower()
-    api_key = (req.query.get("api_key") or "").strip()
-    limit = max(1, min(24, int(req.query.get("limit", "12"))))
-
-    timeout = ClientTimeout(total=12)
-    results: List[Dict[str, Any]] = []
-    headers = {"User-Agent": "LOYStudio/1.0 (local offline pixel controller)"}
-    try:
-        async with ClientSession(timeout=timeout, headers=headers) as session:
-            if provider == "wikimedia":
-                search_term = f"{q} animation" if q else "pixel art animation"
-                params = {
-                    "action": "query",
-                    "generator": "search",
-                    "gsrsearch": f"filetype:bitmap {search_term} gif",
-                    "gsrnamespace": "6",
-                    "gsrlimit": str(min(30, limit * 2)),
-                    "prop": "imageinfo",
-                    "iiprop": "url|mime|size",
-                    "format": "json",
-                }
-                async with session.get("https://commons.wikimedia.org/w/api.php", params=params) as resp:
-                    data = await resp.json()
-                    pages = (data.get("query") or {}).get("pages") or {}
-                    for page in pages.values():
-                        ii = (page.get("imageinfo") or [{}])[0]
-                        url = ii.get("url", "")
-                        if ii.get("mime") == "image/gif" and url:
-                            title = (page.get("title") or "GIF").replace("File:", "")
-                            results.append({"id": str(page.get("pageid", "")), "title": title, "preview": url, "url": url})
-                            if len(results) >= limit:
-                                break
-            elif provider == "giphy":
-                if not api_key:
-                    return web.json_response(
-                        {"error": "Enter a free GIPHY API key (from developers.giphy.com) or switch provider to Tenor."},
-                        status=400,
-                    )
-                endpoint = "https://api.giphy.com/v1/gifs/search" if q else "https://api.giphy.com/v1/gifs/trending"
-                params = {"api_key": api_key, "limit": str(limit), "rating": "g"}
-                if q:
-                    params["q"] = q
-                async with session.get(endpoint, params=params) as resp:
-                    data = await resp.json()
-                    if resp.status != 200:
-                        return web.json_response({"error": data.get("meta", {}).get("msg", f"GIPHY HTTP {resp.status}")}, status=resp.status)
-                    for item in data.get("data", []):
-                        imgs = item.get("images", {})
-                        preview = (imgs.get("fixed_width_small") or imgs.get("fixed_width") or imgs.get("original") or {}).get("url")
-                        full = (imgs.get("fixed_width") or imgs.get("original") or {}).get("url")
-                        if preview and full:
-                            results.append({"id": item.get("id", ""), "title": item.get("title") or "GIF", "preview": preview, "url": full})
-            else:
-                # Tenor v2 if user supplied a Google Tenor key; otherwise Tenor v1 public demo key
-                if api_key and len(api_key) > 20:
-                    endpoint = "https://tenor.googleapis.com/v2/search" if q else "https://tenor.googleapis.com/v2/featured"
-                    params = {"key": api_key, "limit": str(limit), "media_filter": "tinygif,gif"}
-                    if q:
-                        params["q"] = q
-                    async with session.get(endpoint, params=params) as resp:
-                        data = await resp.json()
-                        if resp.status != 200:
-                            return web.json_response({"error": str(data.get("error", f"Tenor HTTP {resp.status}"))}, status=resp.status)
-                        for item in data.get("results", []):
-                            mf = item.get("media_formats", {})
-                            preview = (mf.get("tinygif") or mf.get("gif") or {}).get("url")
-                            full = (mf.get("tinygif") or mf.get("gif") or {}).get("url")
-                            if preview and full:
-                                results.append({"id": item.get("id", ""), "title": item.get("content_description") or "GIF", "preview": preview, "url": full})
-                else:
-                    key = api_key or "LIVDSRZULELA"
-                    endpoint = "https://g.tenor.com/v1/search" if q else "https://g.tenor.com/v1/trending"
-                    params = {"key": key, "limit": str(limit), "media_filter": "minimal"}
-                    if q:
-                        params["q"] = q
-                    async with session.get(endpoint, params=params) as resp:
-                        data = await resp.json()
-                        if resp.status != 200:
-                            return web.json_response({"error": f"Tenor HTTP {resp.status}"}, status=resp.status)
-                        for item in data.get("results", []):
-                            media = (item.get("media") or [{}])[0]
-                            preview = (media.get("tinygif") or media.get("gif") or {}).get("url")
-                            full = (media.get("tinygif") or media.get("gif") or {}).get("url")
-                            if preview and full:
-                                results.append({"id": item.get("id", ""), "title": item.get("content_description") or "GIF", "preview": preview, "url": full})
-        return web.json_response({"ok": True, "provider": provider, "results": results})
-    except Exception as exc:
-        return web.json_response({"error": f"GIF API request failed: {exc}"}, status=502)
-
-
-MAX_REMOTE_GIF_BYTES = 12 * 1024 * 1024
-
-
-def _assert_public_host(host: str) -> None:
-    """Block SSRF: refuse hosts that resolve to loopback/private/link-local/reserved addresses."""
-    if not host:
-        raise ValueError("URL has no host")
-    infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
-    for info in infos:
-        addr = ipaddress.ip_address(info[4][0])
-        if (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved
-                or addr.is_multicast or addr.is_unspecified):
-            raise ValueError(f"Refusing to fetch from a local/private address ({host})")
-
-
-async def _fetch_public_https(url: str, max_bytes: int = MAX_REMOTE_GIF_BYTES) -> bytes:
-    """Download a public HTTPS resource with SSRF checks on every redirect hop and a size cap."""
-    async with ClientSession(timeout=ClientTimeout(total=20)) as session:
-        for _hop in range(4):
-            parts = urllib.parse.urlsplit(url)
-            if parts.scheme != "https":
-                raise ValueError("Only https:// GIF URLs are allowed")
-            await asyncio.to_thread(_assert_public_host, parts.hostname or "")
-            async with session.get(url, allow_redirects=False) as resp:
-                if resp.status in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
-                    url = urllib.parse.urljoin(url, resp.headers["Location"])
-                    continue
-                if resp.status != 200:
-                    raise ValueError(f"Failed to fetch GIF (HTTP {resp.status})")
-                buf = bytearray()
-                async for chunk in resp.content.iter_chunked(65536):
-                    buf.extend(chunk)
-                    if len(buf) > max_bytes:
-                        raise ValueError(f"GIF is larger than {max_bytes // (1024 * 1024)} MB")
-                return bytes(buf)
-        raise ValueError("Too many redirects")
 
 
 async def handle_gif_fetch_send(req: web.Request) -> web.Response:
@@ -3117,122 +2277,6 @@ async def _work_scheduler_loop() -> None:
             log.exception("Work scheduler tick failed")
 
 
-_HHMM_RE = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
-RULE_KINDS = ("gif", "hw_clock", "power_off")
-MAX_RULES = 50
-
-
-def _normalize_rule(rule: Any, idx: int, *, strict: bool) -> Dict[str, Any]:
-    """Validate one schedule rule. strict=True also checks the target exists (on save)."""
-    if not isinstance(rule, dict):
-        raise ValueError(f"Rule {idx + 1} is not an object")
-    name = str(rule.get("name") or f"Rule {idx + 1}").strip()[:60]
-    kind = str(rule.get("kind", "gif"))
-    if kind not in RULE_KINDS:
-        raise ValueError(f"Rule '{name}': kind must be one of {', '.join(RULE_KINDS)}")
-    start, end = str(rule.get("start", "")).strip(), str(rule.get("end", "")).strip()
-    if not _HHMM_RE.match(start) or not _HHMM_RE.match(end):
-        raise ValueError(f"Rule '{name}': start/end must be HH:MM")
-    days = [d for d in (str(x).lower() for x in (rule.get("days") or [])) if d in DAY_KEYS]
-    if not days:
-        raise ValueError(f"Rule '{name}': pick at least one day")
-    target = str(rule.get("target", "")).strip()[:120]
-    if strict and kind == "gif" and _resolve_gif(target) is None:
-        raise ValueError(f"Rule '{name}': GIF not found: {target}")
-    bri = rule.get("brightness")
-    out: Dict[str, Any] = {
-        "id": str(rule.get("id") or f"r_{secrets.token_hex(4)}")[:40],
-        "enabled": bool(rule.get("enabled", True)),
-        "name": name,
-        "days": [d for d in DAY_KEYS if d in days],
-        "start": start,
-        "end": end,
-        "kind": kind,
-        "target": target,
-        "brightness": None if bri in (None, "") else max(1, min(15, int(bri))),
-    }
-    for key in ("color", "accent"):
-        val = rule.get(key)
-        if isinstance(val, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", val.strip()):
-            out[key] = "#" + val.strip().lstrip("#")
-    return out
-
-
-_schedule_cache: Dict[str, Any] = {"mtime": None, "data": None}
-
-
-def _load_work_schedule() -> Dict[str, Any]:
-    """Load + validate the schedule (cached by file mtime; status_dict calls this on every broadcast)."""
-    try:
-        mtime = SCHEDULE_FILE.stat().st_mtime_ns
-    except OSError:
-        mtime = None
-    if mtime is not None and _schedule_cache["mtime"] == mtime and _schedule_cache["data"] is not None:
-        return json.loads(json.dumps(_schedule_cache["data"]))
-    data = _load_work_schedule_uncached()
-    try:
-        _schedule_cache.update(mtime=SCHEDULE_FILE.stat().st_mtime_ns, data=json.loads(json.dumps(data)))
-    except OSError:
-        pass
-    return data
-
-
-def _load_work_schedule_uncached() -> Dict[str, Any]:
-    def _default() -> Dict[str, Any]:
-        data = json.loads(json.dumps(DEFAULT_WORK_SCHEDULE))
-        _save_work_schedule(data)
-        return data
-
-    data = read_json(SCHEDULE_FILE, _default, validate=lambda d: isinstance(d, dict) and isinstance(d.get("rules"), list))
-    rules: List[Dict[str, Any]] = []
-    for idx, raw in enumerate(data.get("rules", [])[:MAX_RULES]):
-        try:
-            rules.append(_normalize_rule(raw, idx, strict=False))
-        except (ValueError, TypeError) as exc:
-            log.warning("Ignoring invalid schedule rule: %s", exc)
-    data["rules"] = rules
-    return data
-
-
-def _save_work_schedule(data: Dict[str, Any]) -> None:
-    atomic_write_json(SCHEDULE_FILE, data)
-
-
-def _hhmm_to_min(hhmm: str) -> int:
-    try:
-        h, m = str(hhmm).strip().split(":")
-        return max(0, min(1439, int(h) * 60 + int(m)))
-    except Exception:
-        return 0
-
-
-def _match_schedule_rule(rules: List[Dict[str, Any]], now: Optional[datetime.datetime] = None) -> Optional[Dict[str, Any]]:
-    now = now or datetime.datetime.now()
-    day_key = DAY_KEYS[now.weekday()]
-    prev_day_key = DAY_KEYS[(now.weekday() - 1) % 7]
-    cur_min = now.hour * 60 + now.minute
-    for rule in rules:
-        if not isinstance(rule, dict) or not rule.get("enabled", True):
-            continue
-        days = [str(d).lower() for d in rule.get("days", [])]
-        s_min = _hhmm_to_min(rule.get("start", "00:00"))
-        e_min = _hhmm_to_min(rule.get("end", "00:00"))
-        if s_min <= e_min:
-            if day_key in days and s_min <= cur_min < e_min:
-                return rule
-        else:
-            # Overnight window (e.g., 22:30 -> 08:00): the part after midnight belongs to the previous day's rule
-            if (day_key in days and cur_min >= s_min) or (prev_day_key in days and cur_min < e_min):
-                return rule
-    return None
-
-
-def _rule_brief(rule: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not rule:
-        return None
-    return {"name": rule.get("name", "Rule"), "start": rule.get("start", ""), "end": rule.get("end", "")}
-
-
 def _build_schedule_summary(now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     """Compute what is scheduled right now and what comes up next for synced display across all devices."""
     now = now or datetime.datetime.now()
@@ -3265,29 +2309,6 @@ def _clock_regions_or_default(shape: str, w: int, h: int, fg: tuple, accent: tup
     return _build_hw_clock_regions(shape or "hw_neon_ring", w, h, fg, accent, bg) or [
         {"template": "{hh}:{mm}", "x": 6, "y": 16, "w": w - 12, "h": 21, "color": fg, "bg_color": bg, "font_size": 16},
         {"template": "{MM}/{DD}", "x": 10, "y": 37, "w": w - 20, "h": 16, "color": accent, "bg_color": bg, "font_size": 12},
-    ]
-
-
-def _shift_days(days: List[str], offset: int) -> List[str]:
-    idx = {d: i for i, d in enumerate(DAY_KEYS)}
-    return [DAY_KEYS[(idx[d] + offset) % 7] for d in days if d in idx]
-
-
-def _rule_device_programs(rule: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """
-    Turn one schedule rule into 1-2 on-device programs (PERIOD_PRO has a single weekday mask
-    per program). An overnight rule on specific days needs a second program for the part
-    after midnight, which belongs to the FOLLOWING days.
-    """
-    days = rule.get("days") or list(DAY_KEYS)
-    s_t, e_t = str(rule.get("start", "08:00")), str(rule.get("end", "18:00"))
-    if _hhmm_to_min(s_t) <= _hhmm_to_min(e_t):
-        return [{"days": days, "windows": [f"{s_t}-{e_t}"]}]
-    if set(days) == set(DAY_KEYS):
-        return [{"days": days, "windows": [f"{s_t}-23:59", f"00:00-{e_t}"]}]
-    return [
-        {"days": days, "windows": [f"{s_t}-23:59"]},
-        {"days": _shift_days(days, 1), "windows": [f"00:00-{e_t}"]},
     ]
 
 
@@ -3898,356 +2919,6 @@ async def handle_auto_cycle(req: web.Request) -> web.Response:
     _save_smart_config(cfg)
     state.broadcast_soon("status_update", state.status_dict())
     return web.json_response({"ok": True, "auto_cycle_enabled": enabled})
-
-
-# ---------------------------------------------------------------------------
-# In-App Self-Updater (GitHub Releases — supports public & private repos)
-# ---------------------------------------------------------------------------
-
-def _parse_semver(v: str) -> tuple[int, ...]:
-    nums = [int(p) for p in re.findall(r"\d+", str(v or "0"))]
-    return tuple(nums[:3] + [0] * max(0, 3 - len(nums)))
-
-
-def _get_github_token() -> str:
-    """Optional token for a private fork: one the user saved in Settings, else LOY_GITHUB_TOKEN.
-
-    The official repo is public, so the update check normally runs anonymously. We never borrow
-    the user's general credentials (`gh auth token`, a shell-wide GITHUB_TOKEN): those carry far
-    more scope than reading releases and would leave the machine on every update check.
-    """
-    try:
-        tok = GH_TOKEN_FILE.read_text(encoding="utf-8").strip() if GH_TOKEN_FILE.exists() else ""
-    except OSError:
-        tok = ""
-    return tok or (os.environ.get("LOY_GITHUB_TOKEN") or "").strip()
-
-
-def _machine_arch() -> str:
-    import platform
-
-    m = platform.machine().lower()
-    if m in ("arm64", "aarch64"):
-        return "arm64"
-    if m in ("x86_64", "amd64"):
-        return "x64"
-    return m
-
-
-def _pick_release_asset(assets: List[Dict[str, Any]]) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """Choose the portable zip for this OS *and* CPU. Returns (asset, error)."""
-    want_os = "macos" if sys.platform == "darwin" else ("windows" if sys.platform == "win32" else "linux")
-    arch = _machine_arch()
-    arch_aliases = {"arm64": ("arm64", "aarch64", "universal"), "x64": ("x64", "x86_64", "amd64", "intel", "universal")}
-    zips = [a for a in assets if str(a.get("name", "")).lower().endswith(".zip") and want_os in str(a.get("name", "")).lower()]
-    if not zips:
-        return None, f"No {want_os} build in this release"
-    for alias in arch_aliases.get(arch, (arch,)):
-        for a in zips:
-            if alias in str(a.get("name", "")).lower():
-                return a, None
-    named_archs = [al for als in arch_aliases.values() for al in als]
-    untagged = [a for a in zips if not any(al in str(a.get("name", "")).lower() for al in named_archs)]
-    if untagged:
-        return untagged[0], None
-    return None, f"This release has no {want_os} build for your CPU ({arch})"
-
-
-def _check_github_update() -> Dict[str, Any]:
-    from app.smart_features import _build_ssl_context
-
-    tok = _get_github_token()
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": f"LOY-Studio/{APP_VERSION}"}
-    req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest", headers=headers)
-    if tok:
-        req.add_unredirected_header("Authorization", f"Bearer {tok}")
-    try:
-        with urllib.request.urlopen(req, timeout=8, context=_build_ssl_context()) as r:
-            rel = json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        if e.code in (401, 403, 404):
-            return {
-                "ok": False,
-                "current_version": APP_VERSION,
-                "auth_needed": True,
-                "error": "GitHub refused the update check. For a private fork, add a read-only token in Device → App Updates.",
-            }
-        raise
-
-    tag = str(rel.get("tag_name") or "").lstrip("vV")
-    assets = rel.get("assets") or []
-    chosen, asset_error = _pick_release_asset(assets)
-    by_name = {str(a.get("name", "")): a for a in assets}
-    sums = by_name.get("SHA256SUMS")
-    sig = by_name.get("SHA256SUMS.sig")
-    return {
-        "ok": True,
-        "current_version": APP_VERSION,
-        "latest_version": tag,
-        "update_available": _parse_semver(tag) > _parse_semver(APP_VERSION),
-        "release_url": rel.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases",
-        "release_notes": (rel.get("body") or "")[:600],
-        "asset_name": chosen.get("name") if chosen else None,
-        "asset_error": asset_error,
-        "asset_api_url": chosen.get("url") if chosen else None,
-        "asset_download_url": chosen.get("browser_download_url") if chosen else None,
-        "sums_url": (sums or {}).get("url"),
-        "sig_url": (sig or {}).get("url"),
-        "signed_release": bool(sig),
-        "is_portable": bool(getattr(sys, "frozen", False)),
-        "has_token": bool(tok),
-    }
-
-
-async def handle_update_check(_req: web.Request) -> web.Response:
-    try:
-        info = await asyncio.to_thread(_check_github_update)
-        return web.json_response(info)
-    except Exception as exc:
-        return web.json_response({"ok": False, "current_version": APP_VERSION, "error": str(exc)}, status=500)
-
-
-async def handle_update_token(req: web.Request) -> web.Response:
-    """Loopback-only (middleware)."""
-    body = await req.json()
-    tok = str(body.get("token") or "").strip()
-    if tok:
-        if len(tok) > 400 or any(c.isspace() for c in tok):
-            return web.json_response({"error": "That does not look like a GitHub token"}, status=400)
-        atomic_write_text_private(GH_TOKEN_FILE, tok)
-    else:
-        GH_TOKEN_FILE.unlink(missing_ok=True)
-    return web.json_response({"ok": True, "has_token": bool(tok)})
-
-
-def atomic_write_text_private(path: Path, text: str) -> None:
-    from app.storage import atomic_write_text
-
-    atomic_write_text(path, text, private=True)
-
-
-def _github_download(url: str, dest: Optional[Path], tok: str, max_bytes: int) -> bytes:
-    """Download a release asset via the API URL. The token is never forwarded on the CDN redirect."""
-    from app.smart_features import _build_ssl_context
-
-    req = urllib.request.Request(url, headers={"Accept": "application/octet-stream", "User-Agent": f"LOY-Studio/{APP_VERSION}"})
-    if tok and urllib.parse.urlsplit(url).hostname == "api.github.com":
-        req.add_unredirected_header("Authorization", f"Bearer {tok}")
-    h = hashlib.sha256()
-    buf = bytearray()
-    total = 0
-    with urllib.request.urlopen(req, timeout=120, context=_build_ssl_context()) as r:
-        out = dest.open("wb") if dest else None
-        try:
-            for chunk in iter(lambda: r.read(1 << 20), b""):
-                total += len(chunk)
-                if total > max_bytes:
-                    raise ValueError("Download is larger than expected")
-                h.update(chunk)
-                if out:
-                    out.write(chunk)
-                else:
-                    buf.extend(chunk)
-        finally:
-            if out:
-                out.close()
-    return h.hexdigest().encode("ascii") if dest else bytes(buf)
-
-
-# The swap scripts take every path as a positional argument (never string-interpolated into
-# shell code), wait for this process to exit, then atomically swap and relaunch.
-_MAC_SWAP_SH = r'''#!/bin/sh
-LOG="$1"; OLD_PID="$2"; NEW_APP="$3"; TARGET="$4"; TMP_DIR="$5"
-STAGE="$TARGET.new"; BACKUP="$TARGET.old"
-echo "=== LOY Studio update started $(date) ===" > "$LOG"
-echo "Installing $NEW_APP -> $TARGET (waiting for PID $OLD_PID)" >> "$LOG"
-i=0
-while kill -0 "$OLD_PID" 2>/dev/null && [ $i -lt 120 ]; do sleep 0.25; i=$((i + 1)); done
-sleep 0.4
-rm -rf "$STAGE" "$BACKUP" >> "$LOG" 2>&1
-if ! ditto "$NEW_APP" "$STAGE" >> "$LOG" 2>&1; then echo "ERROR: ditto failed" >> "$LOG"; exit 1; fi
-xattr -cr "$STAGE" >> "$LOG" 2>&1 || true
-if [ -e "$TARGET" ]; then
-  if ! mv "$TARGET" "$BACKUP" >> "$LOG" 2>&1; then echo "ERROR: could not move existing app to backup" >> "$LOG"; rm -rf "$STAGE"; exit 1; fi
-fi
-if ! mv "$STAGE" "$TARGET" >> "$LOG" 2>&1; then
-  echo "ERROR: could not move staged app into place; restoring backup" >> "$LOG"
-  [ -e "$BACKUP" ] && mv "$BACKUP" "$TARGET" >> "$LOG" 2>&1
-  exit 1
-fi
-rm -rf "$BACKUP" >> "$LOG" 2>&1 || true
-echo "Launching $TARGET" >> "$LOG"
-open -n "$TARGET" >> "$LOG" 2>&1 || open "$TARGET" >> "$LOG" 2>&1
-rm -rf "$TMP_DIR" >> "$LOG" 2>&1 || true
-echo "=== Update complete $(date) ===" >> "$LOG"
-'''
-
-_WIN_SWAP_BAT = (
-    "@echo off\r\n"
-    "setlocal\r\n"
-    'set "NEW_EXE=%~1"\r\n'
-    'set "TARGET=%~2"\r\n'
-    'set "TMP_DIR=%~3"\r\n'
-    'set "OLD_PID=%~4"\r\n'
-    ":waitloop\r\n"
-    'tasklist /FI "PID eq %OLD_PID%" 2>nul | find "%OLD_PID%" >nul\r\n'
-    "if not errorlevel 1 (\r\n"
-    "  timeout /t 1 /nobreak >nul\r\n"
-    "  goto waitloop\r\n"
-    ")\r\n"
-    'copy /y "%NEW_EXE%" "%TARGET%.new" >nul\r\n'
-    "if errorlevel 1 exit /b 1\r\n"
-    'move /y "%TARGET%.new" "%TARGET%" >nul\r\n'
-    'start "" "%TARGET%"\r\n'
-    'rmdir /s /q "%TMP_DIR%" >nul 2>&1\r\n'
-)
-
-_update_lock = asyncio.Lock()
-
-
-async def handle_update_apply(_req: web.Request) -> web.Response:
-    """Loopback-only (middleware). Download, VERIFY, then swap & relaunch."""
-    if _update_lock.locked():
-        return web.json_response({"ok": False, "error": "An update is already in progress"}, status=409)
-    async with _update_lock:
-        return await _apply_update()
-
-
-async def _apply_update() -> web.Response:
-    try:
-        info = await asyncio.to_thread(_check_github_update)
-    except Exception as exc:
-        return web.json_response({"ok": False, "error": f"Update check failed: {exc}"}, status=500)
-
-    if not info.get("ok"):
-        return web.json_response(info, status=400)
-    asset_url = info.get("asset_api_url") or info.get("asset_download_url")
-    if not asset_url:
-        return web.json_response({"ok": False, "error": info.get("asset_error") or "No matching portable asset found"}, status=404)
-
-    if not getattr(sys, "frozen", False):
-        return web.json_response({
-            "ok": True,
-            "mode": "browser",
-            "release_url": info["release_url"],
-            "message": "Running from source — open the Release URL or run git pull.",
-        })
-    if not info.get("sums_url"):
-        return web.json_response({
-            "ok": False,
-            "error": "This release has no SHA256SUMS, so it can't be verified. Download it manually from the release page.",
-            "release_url": info["release_url"],
-        }, status=400)
-
-    tok = _get_github_token()
-    tmp_dir = Path(tempfile.mkdtemp(prefix="loy_update_"))
-    asset_name = str(info.get("asset_name") or "update.zip")
-    zip_path = tmp_dir / Path(asset_name).name
-
-    try:
-        sums = await asyncio.to_thread(_github_download, info["sums_url"], None, tok, 64 * 1024)
-        sig = await asyncio.to_thread(_github_download, info["sig_url"], None, tok, 4096) if info.get("sig_url") else None
-        zip_sha = (await asyncio.to_thread(_github_download, asset_url, zip_path, tok, 600 * 1024 * 1024)).decode("ascii")
-        verdict = verify_release(sums, sig, asset_name, zip_sha)
-        log.info("Update %s verified (sha256 %s, signed=%s)", asset_name, zip_sha, verdict["signed"])
-    except Exception as exc:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-        log.warning("Update download/verification failed: %s", exc)
-        return web.json_response({"ok": False, "error": f"Update not installed: {exc}"}, status=500)
-
-    install_path = ""
-    log_path = str(DATA_DIR / "update.log")
-    cur_pid = os.getpid()
-
-    try:
-        if sys.platform == "darwin":
-            exe_path = Path(sys.executable).resolve()
-            app_bundle = next((p for p in exe_path.parents if p.suffix == ".app"), None)
-            if not app_bundle:
-                return web.json_response({"ok": False, "error": "Could not locate .app bundle path"}, status=500)
-
-            extract_dir = tmp_dir / "extracted"
-            extract_dir.mkdir(exist_ok=True)
-            await asyncio.to_thread(subprocess.check_call, ["ditto", "-x", "-k", str(zip_path), str(extract_dir)])
-            new_app = next(extract_dir.rglob("*.app"), None)
-            if not new_app:
-                return web.json_response({"ok": False, "error": "Downloaded archive did not contain a .app bundle"}, status=500)
-
-            # macOS App Translocation (read-only random mount) or a non-writable parent: install to Applications
-            is_translocated = "/AppTranslocation/" in str(app_bundle)
-            if is_translocated or not os.access(app_bundle.parent, os.W_OK):
-                apps_dir = Path("/Applications")
-                if apps_dir.is_dir() and os.access(apps_dir, os.W_OK):
-                    target_app = apps_dir / new_app.name
-                else:
-                    user_apps = Path.home() / "Applications"
-                    user_apps.mkdir(parents=True, exist_ok=True)
-                    target_app = user_apps / new_app.name
-            else:
-                target_app = app_bundle
-
-            install_path = str(target_app)
-            swap_sh = tmp_dir / "swap.sh"
-            swap_sh.write_text(_MAC_SWAP_SH, encoding="utf-8")
-            swap_sh.chmod(0o700)
-            # Gracefully disconnect BLE (waits for any transfer) before launching the swap script
-            await shutdown_ble("in-app update")
-            subprocess.Popen(
-                ["/bin/sh", str(swap_sh), log_path, str(cur_pid), str(new_app), str(target_app), str(tmp_dir)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-        elif sys.platform == "win32":
-            import zipfile
-
-            exe_path = Path(sys.executable).resolve()
-            extract_dir = tmp_dir / "extracted"
-
-            def _extract_win() -> None:
-                with zipfile.ZipFile(zip_path, "r") as zf:
-                    zf.extractall(extract_dir)
-
-            await asyncio.to_thread(_extract_win)
-            new_exe = next(extract_dir.rglob("*.exe"), None)
-            if not new_exe:
-                return web.json_response({"ok": False, "error": "Downloaded archive did not contain an .exe"}, status=500)
-
-            install_path = str(exe_path)
-            bat = tmp_dir / "swap.bat"
-            bat.write_text(_WIN_SWAP_BAT, encoding="utf-8")
-            await shutdown_ble("in-app update")
-            subprocess.Popen(
-                ["cmd", "/c", str(bat), str(new_exe), str(exe_path), str(tmp_dir), str(cur_pid)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=0x00000008,
-            )
-        else:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            return web.json_response({
-                "ok": True,
-                "mode": "browser",
-                "release_url": info["release_url"],
-                "message": "Auto-replace is supported on macOS & Windows; opened GitHub Release page.",
-            })
-    except Exception as exc:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-        log.exception("Preparing update install failed")
-        return web.json_response({"ok": False, "error": f"Install preparation failed: {exc}"}, status=500)
-
-    # Exit shortly after returning HTTP 200 so the swap script replaces & relaunches cleanly
-    asyncio.get_running_loop().call_later(0.6, lambda: os._exit(0))
-    return web.json_response({
-        "ok": True,
-        "restarting": True,
-        "latest_version": info["latest_version"],
-        "install_path": install_path,
-        "log_path": log_path,
-        "signed": verdict["signed"],
-    })
 
 
 async def handle_calendars_list(req: web.Request) -> web.Response:
@@ -5822,9 +4493,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/calendar_clock", handle_calendar_clock)
     app.router.add_post("/api/auto_cycle", handle_auto_cycle)
     app.router.add_get("/api/calendars", handle_calendars_list)
-    app.router.add_get("/api/update/check", handle_update_check)
-    app.router.add_post("/api/update/token", handle_update_token)
-    app.router.add_post("/api/update/apply", handle_update_apply)
+    updater.add_routes(app.router, before_restart=shutdown_ble)
     app.router.add_get("/api/smart_config", handle_smart_config)
     app.router.add_get("/display", handle_display_page)
     app.router.add_post("/api/desk/join", handle_desk_join)
