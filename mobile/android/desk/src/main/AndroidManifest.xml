@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Live speech-to-text during meetings (only when the user taps Record). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- In-app updates: hands a verified release APK to Android's installer (the user confirms). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <!-- The app drawer lists every launchable app. -->
@@ -24,6 +26,9 @@
     </queries>
 
     <application>
+        <receiver
+            android:name="io.github.wahdanz.deskpanel.update.UpdateInstallReceiver"
+            android:exported="false" />
         <activity
             android:name="io.github.wahdanz.deskpanel.DeskActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
