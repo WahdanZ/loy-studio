@@ -6372,13 +6372,40 @@ def resolve_port(host: str, requested_port: int, *, strict: bool = False, max_tr
     raise RuntimeError(f"No free port found in range {requested_port}..{requested_port + max_tries}")
 
 
+def headless_serves_http(*, http: bool, https: bool, lan: bool, data_dir: Path) -> bool:
+    """
+    Should the headless server use plain HTTP? HTTPS is the default. --http / --https decide
+    explicitly. Without either, an existing --lan gateway that has never served HTTPS (it has
+    saved state but no hub certificate yet) stays on HTTP, so Home Assistant and Shortcuts
+    automations that call http:// keep working after an upgrade.
+    """
+    if https:
+        return False
+    if http:
+        return True
+    if not lan or (data_dir / "tls" / "hub.crt").exists():
+        return False
+    return any((data_dir / name).exists() for name in (
+        ".display_state.json", ".last_device.json", ".lan_auth.json", "smart_config.json", "work_schedule.json",
+    ))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="LOY Studio 2.0 — Local Mac BLE Gateway & Web Studio")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     parser.add_argument("--lan", action="store_true", help="Enable local Wi-Fi access (binds 0.0.0.0 with pairing token)")
     parser.add_argument("--port", type=int, default=18420, help="Bind port (default 18420)")
     parser.add_argument("--strict-port", action="store_true", help="Exit with error instead of picking the next free port")
+    scheme_opts = parser.add_mutually_exclusive_group()
+    scheme_opts.add_argument("--http", action="store_true",
+                             help="Serve plain HTTP (gateway for Home Assistant / Shortcuts). Turns off the features that need TLS.")
+    scheme_opts.add_argument("--https", action="store_true", help="Serve HTTPS (the default for new installs)")
     args = parser.parse_args()
+    if headless_serves_http(http=args.http, https=args.https, lan=args.lan, data_dir=DATA_DIR):
+        # An explicit LOY_NEXTGEN_*=0 wins over the release profile; features that need TLS turn off with it.
+        os.environ["LOY_NEXTGEN_TLS"] = "0"
+        if not args.http:
+            print("Existing LAN gateway: staying on HTTP. Start with --https to switch (see automation/local-automation.md).")
     host = "0.0.0.0" if args.lan else args.host
     state.lan_enabled = args.lan or (host == "0.0.0.0")
     port = resolve_port(host, args.port, strict=args.strict_port)

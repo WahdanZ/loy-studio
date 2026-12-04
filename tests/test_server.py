@@ -1375,3 +1375,49 @@ def test_update_token_never_borrows_user_credentials(monkeypatch: pytest.MonkeyP
     assert S._get_github_token() == "ghp_env"
     S.atomic_write_text_private(S.GH_TOKEN_FILE, "ghp_saved")
     assert S._get_github_token() == "ghp_saved"
+
+
+# ---------------------------------------------------------------------------
+# Headless gateway: HTTPS by default, --http (and upgraded HTTP gateways) stay on plain HTTP
+# ---------------------------------------------------------------------------
+
+def test_headless_scheme_choice(tmp_path: Path):
+    choose = S.headless_serves_http
+    assert not choose(http=False, https=False, lan=False, data_dir=tmp_path)  # new localhost install
+    assert not choose(http=False, https=False, lan=True, data_dir=tmp_path)  # new LAN install
+    assert choose(http=True, https=False, lan=True, data_dir=tmp_path)
+    (tmp_path / ".display_state.json").write_text("{}")
+    assert choose(http=False, https=False, lan=True, data_dir=tmp_path)  # upgraded gateway, never had TLS
+    assert not choose(http=False, https=False, lan=False, data_dir=tmp_path)
+    assert not choose(http=False, https=True, lan=True, data_dir=tmp_path)
+    (tmp_path / "tls").mkdir()
+    (tmp_path / "tls" / "hub.crt").write_text("cert")
+    assert not choose(http=False, https=False, lan=True, data_dir=tmp_path)  # already on HTTPS
+    assert choose(http=True, https=False, lan=True, data_dir=tmp_path)
+
+
+def test_http_gateway_serves_plain_http_with_standard_profile(monkeypatch: pytest.MonkeyPatch):
+    """--http sets LOY_NEXTGEN_TLS=0 before the profile is applied: no TLS context, the REST API works over http."""
+    from app.release_config import Features, apply_release_profile_to_env
+
+    env: Dict[str, str] = {"LOY_NEXTGEN_TLS": "0"}
+    apply_release_profile_to_env(env)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    feats = Features.from_env()
+    assert not feats.tls and not feats.actions and not feats.deck_studio  # features that need TLS are off
+    assert feats.security and feats.pixel_display
+
+    app = S.create_app()
+    assert app.get(S.DESK_TLS_CTX_KEY) is None
+
+    async def body(c):
+        assert c.make_url("/").scheme == "http"
+        assert (await c.get("/api/status")).status == 200
+        await _connect(c)
+        r = await c.post("/api/control", json={"action": "brightness", "level": 10})
+        assert r.status == 200, await r.text()
+    run(body)
+
+    plist = (ROOT / "macos" / "com.loystudio.gateway.plist").read_text()
+    assert "<string>--lan</string>" in plist and "<string>--http</string>" in plist

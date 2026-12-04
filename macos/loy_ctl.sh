@@ -12,11 +12,13 @@ PLIST_DST="$HOME/Library/LaunchAgents/com.loystudio.gateway.plist"
 PORT="${LOY_PORT:-18420}"
 DATA_DIR="${LOY_DATA_DIR:-$ROOT/app}"
 CERT="$DATA_DIR/tls/hub.crt"
-# The server uses HTTPS (standard release profile) unless TLS was turned off.
-if [[ "${LOY_NEXTGEN_TLS:-1}" == "0" || "${LOY_RELEASE_PROFILE:-}" == "legacy" ]]; then
+# New installs serve HTTPS; a gateway started with --http (or an upgraded HTTP gateway) serves HTTP.
+# Ask the running server which one it speaks; fall back to the configured default.
+URL="https://127.0.0.1:$PORT"; CURL_TLS=(--cacert "$CERT")
+if [[ "${LOY_NEXTGEN_TLS:-1}" == "0" || "${LOY_RELEASE_PROFILE:-}" == "legacy" ]] \
+   || { ! curl -fs -o /dev/null --max-time 2 "${CURL_TLS[@]}" "$URL/api/status" 2>/dev/null \
+        && curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/api/status" 2>/dev/null; }; then
   URL="http://127.0.0.1:$PORT"; CURL_TLS=()
-else
-  URL="https://127.0.0.1:$PORT"; CURL_TLS=(--cacert "$CERT")
 fi
 
 case "${1:-status}" in
