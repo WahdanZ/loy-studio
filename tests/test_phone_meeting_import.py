@@ -148,3 +148,62 @@ def test_hub_without_audio_intelligence_says_unavailable(tmp_path):
         await desk.stop()
 
     asyncio.run(_run())
+
+
+def test_meeting_sent_over_wss_lands_in_the_mac_store_once(monkeypatch, tmp_path):
+    """Through the real server: pair a phone, grant personal access, send a 90 KB meeting (over the old 64 KB limit) twice."""
+    import aiohttp
+    from aiohttp import web
+
+    import app.server as srv
+    from app.security_core import build_local_client_ssl_context, parse_pairing_qr_uri
+
+    monkeypatch.setattr(srv, "DATA_DIR", tmp_path)
+    for flag in ("TLS", "SECURITY", "AUDIO_INTELLIGENCE"):
+        monkeypatch.setenv(f"LOY_NEXTGEN_{flag}", "1")
+
+    async def _run():
+        app = srv.create_app()
+        desk = app[srv.DESK_KEY]
+        assert desk.audio_engine is not None
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=app[srv.DESK_TLS_CTX_KEY])
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        base = f"https://127.0.0.1:{port}"
+        ssl = build_local_client_ssl_context(app[srv.DESK_TLS_ID_KEY].cert_path)
+        long_meeting = _meeting(transcript=[{"ts": 1_796_229_698_713 + i * 1000, "text": f"Line {i} " + "x" * 80} for i in range(900)])
+        try:
+            async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=ssl)) as sess:
+                async with sess.get(f"{base}/api/desk/admin/pairing-qr") as r:
+                    nonce = parse_pairing_qr_uri((await r.json())["uri"])["nonce"]
+                async with sess.post(f"{base}/api/desk/join", json={"name": "Flip5", "kind": "android",
+                                                                     "pairNonce": nonce, "clientNonce": "cn-flip5-1234567890"}) as r:
+                    jid = (await r.json())["id"]
+                await sess.post(f"{base}/api/desk/admin/join/{jid}", json={"allow": True})
+                async with sess.get(f"{base}/api/desk/join/{jid}") as r:
+                    tok = (await r.json())["token"]
+                did = desk.display_for_token(tok)["id"]
+                async with sess.post(f"{base}/api/desk/admin/displays/{did}/scopes", json={"scopes": [SCOPE_READ_PERSONAL]}) as r:
+                    assert r.status == 200
+                async with sess.ws_connect(f"wss://127.0.0.1:{port}/api/desk/ws") as ws:
+                    await ws.send_json({"type": "hello", "versions": [1], "token": tok})
+                    for _ in range(2):
+                        await ws.send_json({"type": "meeting.import", "v": 1, "meeting": long_meeting})
+                        res = None
+                        for _ in range(30):
+                            m = await ws.receive_json(timeout=5)
+                            if m.get("type") == "meeting.import.result":
+                                res = m
+                                break
+                        assert res == {"type": "meeting.import.result", "v": 1, "id": "mtg_1796229698713",
+                                       "ok": True, "sessionId": "phone-mtg_1796229698713"}
+            sessions = desk.audio_engine.store.list_sessions()
+            assert len(sessions) == 1 and sessions[0]["title"] == "Weekly sync"
+            assert desk.audio_engine.store.get_session("phone-mtg_1796229698713")["segment_count"] == 900
+        finally:
+            await runner.cleanup()
+            await desk.stop()
+
+    asyncio.run(_run())
