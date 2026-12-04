@@ -79,6 +79,46 @@ private class InMemoryPrefs : SharedPreferences {
 class SecureVaultTest {
 
     @Test
+    fun premiumDisplayDefaultsOnlyForFreshNextProfiles() {
+        val next = InMemoryPrefs()
+        val nextVault = SecureVault(InMemoryPrefs(), JvmAesGcmCipher())
+        val firstLaunch = Prefs(next, nextVault, isNextFlavor = true)
+        assertTrue(firstLaunch.settings.value.premiumDisplayUi)
+        assertTrue(next.getBoolean("premiumDisplayUi", false))
+        firstLaunch.hubUrl = "https://hub.example"
+        assertTrue(Prefs(next, nextVault, isNextFlavor = true).settings.value.premiumDisplayUi)
+
+        val prod = InMemoryPrefs()
+        assertFalse(Prefs(prod, SecureVault(InMemoryPrefs(), JvmAesGcmCipher())).settings.value.premiumDisplayUi)
+        assertFalse(prod.contains("premiumDisplayUi"))
+
+        // An older profile can become empty when credential migration removes its only legacy key.
+        val olderNext = InMemoryPrefs()
+        olderNext.edit().putString("hubToken", "legacy-token").apply()
+        val olderVault = SecureVault(InMemoryPrefs(), JvmAesGcmCipher())
+        val upgraded = Prefs(olderNext, olderVault, isNextFlavor = true)
+        assertFalse(upgraded.settings.value.premiumDisplayUi)
+        assertEquals("legacy-token", upgraded.hubToken)
+        assertFalse(olderNext.contains("hubToken"))
+        assertFalse(Prefs(olderNext, olderVault, isNextFlavor = true).settings.value.premiumDisplayUi)
+    }
+
+    @Test
+    fun premiumDisplayKeepsExplicitValuesAndPersistsUserChanges() {
+        for (isNextFlavor in listOf(false, true)) {
+            for (enabled in listOf(false, true)) {
+                val stored = InMemoryPrefs()
+                stored.edit().putBoolean("premiumDisplayUi", enabled).apply()
+                val vault = SecureVault(InMemoryPrefs(), JvmAesGcmCipher())
+                val prefs = Prefs(stored, vault, isNextFlavor = isNextFlavor)
+                assertEquals(enabled, prefs.settings.value.premiumDisplayUi)
+                prefs.update { it.copy(premiumDisplayUi = !enabled) }
+                assertEquals(!enabled, Prefs(stored, vault, isNextFlavor = isNextFlavor).settings.value.premiumDisplayUi)
+            }
+        }
+    }
+
+    @Test
     fun encryptsCredentialsAndPreservesNonSensitivePreferencesDuringMigration() {
         val legacy = InMemoryPrefs()
         val secrets = InMemoryPrefs()

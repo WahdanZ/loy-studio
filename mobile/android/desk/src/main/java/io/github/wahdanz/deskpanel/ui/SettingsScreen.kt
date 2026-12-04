@@ -268,7 +268,7 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                     )
                 }
             }
-            Hint("Opt-in P4 adaptive portrait/landscape StandBy, Timeline, and Stream Deck Touch Bar.")
+            Hint("Adaptive portrait and landscape StandBy, Timeline, and Stream Deck Touch Bar.")
             Text("Display Role", color = Desk.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),

@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val PREMIUM_DISPLAY_UI_KEY = "premiumDisplayUi"
+
 /** Everything the user can change. Kept on the phone (SharedPreferences). */
 data class DeskSettings(
     val city: String = "",
@@ -68,7 +70,7 @@ data class DeskSettings(
     val touchBarLayout: String = "stream_deck",
     /** P4: StandBy Clock style ("minimal", "editorial", "utility"). */
     val clockStyle: String = "minimal",
-    /** P4: Feature flag for Premium Multi-Display Experience (OFF by default). */
+    /** P4: Premium Multi-Display Experience. Fresh LOY Next profiles start with it on. */
     val premiumDisplayUi: Boolean = false,
     /** Screen brightness override (-1 = follow Android system slider, 10..100 = explicit %). */
     val screenBrightnessPct: Int = -1,
@@ -77,6 +79,7 @@ data class DeskSettings(
 class Prefs internal constructor(
     private val sp: SharedPreferences,
     private val vault: SecureVault,
+    isNextFlavor: Boolean = false,
 ) {
     constructor(context: Context) : this(
         context.getSharedPreferences(
@@ -84,11 +87,17 @@ class Prefs internal constructor(
             Context.MODE_PRIVATE,
         ),
         SecureVault.create(context),
+        isNextFlavor = context.packageName.endsWith(".next"),
     )
 
     val vaultHealth: VaultHealth get() = vault.health
 
     init {
+        // Persist the choice before migration can empty an initialized preference store.
+        if (isNextFlavor && !sp.contains(PREMIUM_DISPLAY_UI_KEY)) {
+            sp.edit().putBoolean(PREMIUM_DISPLAY_UI_KEY, sp.all.isEmpty()).apply()
+        }
+
         // Safe, idempotent migration of sensitive credentials from plaintext SharedPreferences
         // into Android Keystore-backed SecureVault. Plaintext is removed ONLY after verified encryption.
         vault.migratePlaintextKey(sp, "hubToken")
@@ -134,7 +143,7 @@ class Prefs internal constructor(
             .putString("orientationMode", next.orientationMode.ifBlank { "auto" })
             .putString("touchBarLayout", next.touchBarLayout.ifBlank { "stream_deck" })
             .putString("clockStyle", next.clockStyle.ifBlank { "minimal" })
-            .putBoolean("premiumDisplayUi", next.premiumDisplayUi)
+            .putBoolean(PREMIUM_DISPLAY_UI_KEY, next.premiumDisplayUi)
             .putInt("screenBrightnessPct", next.screenBrightnessPct)
             .apply()
         val apiKey = next.meetingAiApiKey.trim().take(256)
@@ -177,7 +186,7 @@ class Prefs internal constructor(
             orientationMode = sp.getString("orientationMode", d.orientationMode) ?: d.orientationMode,
             touchBarLayout = sp.getString("touchBarLayout", d.touchBarLayout) ?: d.touchBarLayout,
             clockStyle = sp.getString("clockStyle", d.clockStyle) ?: d.clockStyle,
-            premiumDisplayUi = sp.getBoolean("premiumDisplayUi", d.premiumDisplayUi),
+            premiumDisplayUi = sp.getBoolean(PREMIUM_DISPLAY_UI_KEY, d.premiumDisplayUi),
             screenBrightnessPct = sp.getInt("screenBrightnessPct", d.screenBrightnessPct),
         )
     }
