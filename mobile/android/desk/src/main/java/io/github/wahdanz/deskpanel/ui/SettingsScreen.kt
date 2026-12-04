@@ -45,6 +45,7 @@ import io.github.wahdanz.deskpanel.standby.StandByPage
 import io.github.wahdanz.deskpanel.standby.StandByPages
 import io.github.wahdanz.deskpanel.standby.TouchBarLayoutMode
 import io.github.wahdanz.deskpanel.logic.DashLogic
+import io.github.wahdanz.deskpanel.update.AppUpdater
 import kotlinx.coroutines.launch
 
 class SettingsActions(
@@ -366,8 +367,46 @@ fun SettingsScreen(ctl: DeskController, actions: SettingsActions, onClose: () ->
                     onClick = { ctl.prefs.update { it.copy(nightFrom = from, nightTo = to) } })
             }
         }
+        Section("About") { AboutUpdates() }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** Version, "Check for updates", release notes and the optional daily check (notify only). */
+@Composable
+private fun AboutUpdates() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val updater = remember { AppUpdater.get(ctx) }
+    val st by updater.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var daily by remember { mutableStateOf(updater.dailyCheck) }
+    val busy = st.phase in setOf(AppUpdater.Phase.CHECKING, AppUpdater.Phase.DOWNLOADING, AppUpdater.Phase.VERIFYING, AppUpdater.Phase.INSTALLING)
+
+    Text("LOY ${updater.currentVersion}" + if (updater.isDevBuild) " · development build" else "", color = Desk.text)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DeskButton(if (st.phase == AppUpdater.Phase.CHECKING) "Checking…" else "Check for updates", enabled = !busy,
+            onClick = { scope.launch { updater.check() } })
+        if (st.phase == AppUpdater.Phase.READY || (st.apk != null && st.phase == AppUpdater.Phase.ERROR)) {
+            DeskButton("Install ${st.latest?.version ?: ""}", enabled = !busy && !updater.isDevBuild,
+                onClick = { scope.launch { updater.downloadAndInstall() } })
+        }
+    }
+    when (st.phase) {
+        AppUpdater.Phase.READY -> Text("Version ${st.latest?.version} is available.", color = Desk.now)
+        AppUpdater.Phase.DOWNLOADING -> Text("Downloading… ${st.progress}%", color = Desk.text)
+        AppUpdater.Phase.VERIFYING -> Text("Checking the signature…", color = Desk.text)
+        else -> Unit
+    }
+    st.message?.let { Text(it, color = if (st.phase == AppUpdater.Phase.ERROR) Desk.now else Desk.dim, fontSize = 13.sp) }
+    if (updater.isDevBuild && st.phase == AppUpdater.Phase.READY) {
+        Hint("This phone runs a development build. A release update can't install over it until the release app is installed once by hand.")
+    }
+    st.latest?.notes?.takeIf { it.isNotBlank() && st.phase == AppUpdater.Phase.READY }?.let {
+        Text("What's new", color = Desk.text, fontWeight = FontWeight.Medium)
+        Text(it.take(800), color = Desk.dim, fontSize = 13.sp)
+    }
+    Toggle("Check once a day and notify me", daily) { v -> daily = v; updater.dailyCheck = v }
+    Hint("Updates come from LOY Studio's GitHub releases. They are installed only after the signature checks out, and only when you confirm.")
 }
 
 /**

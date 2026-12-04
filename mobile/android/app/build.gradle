@@ -1,6 +1,15 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+// versionCode follows VERSION (5.0.2 -> 50020), never below 50010 (the first 5.0 builds), so each
+// release installs as an update over the one before.
+def baseVersionCode = { ->
+    def f = file("${rootDir}/../../VERSION")
+    def parts = (f.exists() ? f.text.trim() : "5.0.1").tokenize("-")[0].tokenize(".").collect { it.isInteger() ? it.toInteger() : 0 }
+    while (parts.size() < 3) parts << 0
+    Math.max(50010, parts[0] * 10000 + parts[1] * 1000 + parts[2] * 10)
+}()
+
 android {
     namespace "io.github.wahdanz.loystudio"
     compileSdk rootProject.ext.compileSdkVersion
@@ -8,7 +17,7 @@ android {
         applicationId "io.github.wahdanz.loystudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 50010
+        versionCode baseVersionCode
         versionName file("${rootDir}/../../VERSION").exists() ? file("${rootDir}/../../VERSION").text.trim() : "5.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -91,7 +100,6 @@ android {
     }
 }
 
-def baseVersionCode = 50010
 def abiVersionCodes = ['arm64-v8a': 4]
 android.applicationVariants.all { variant ->
     variant.outputs.each { output ->
