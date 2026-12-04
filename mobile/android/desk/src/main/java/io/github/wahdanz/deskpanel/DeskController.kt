@@ -124,6 +124,15 @@ class DeskController(private val app: Context) {
             override fun onHubAdminError(error: String) {
                 _adminError.tryEmit(error)
             }
+            override fun onHubMeetingImport(result: JSONObject) {
+                val msg = if (result.optBoolean("ok")) "Saved on the Mac" else when (result.optString("error")) {
+                    "meetings_unavailable" -> "The Mac has meeting notes turned off"
+                    "scope_denied" -> "This phone isn't allowed to send meetings to the Mac"
+                    "tls_required" -> "Pair with the Mac again to send meetings"
+                    else -> "The Mac couldn't save this meeting"
+                }
+                _meetingNotes.value = _meetingNotes.value.copy(statusMessage = msg)
+            }
             override fun onHubTranscription(event: JSONObject) {
                 val parsed = TranscriptionEvent.fromProtocolJson(event) ?: return
                 _remoteCaption.value = if (parsed.state == "stopped") null else parsed
@@ -1125,6 +1134,18 @@ class DeskController(private val app: Context) {
         updateMeetingRecord(recordId) { cur ->
             cur.copy(todos = cur.todos.filterNot { it.id == todoId })
         }
+    }
+
+    /** Sends one saved meeting to the Mac. Sending it again replaces the Mac's copy. */
+    fun sendMeetingToMac(recordId: String) {
+        val record = _meetingNotes.value.records.firstOrNull { it.id == recordId } ?: return
+        val msg = when {
+            hubClient.link.value !is HubClient.Link.Connected -> "Not connected to the Mac"
+            !hubClient.canSendMeetings -> "This phone isn't allowed to send meetings to the Mac"
+            hubClient.sendMeetingImport(MeetingNotesStore.toJson(record)) -> "Sending to the Mac…"
+            else -> "Couldn't send. Try again when connected."
+        }
+        _meetingNotes.value = _meetingNotes.value.copy(statusMessage = msg)
     }
 
     fun deleteMeetingRecord(recordId: String) {

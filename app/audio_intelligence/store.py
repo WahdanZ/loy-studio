@@ -359,6 +359,8 @@ class AudioSessionStore:
                 "",
                 str(p.get("executive_summary") or ""),
             ])
+            if p.get("notes"):
+                lines.extend(["", "### Notes", "", str(p["notes"])])
             if p.get("decisions"):
                 lines.extend(["", "### Decisions", ""])
                 for dec in p["decisions"]:

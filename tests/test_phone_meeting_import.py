@@ -1,0 +1,150 @@
+"""Meetings sent from a LOY Desk phone into the Mac's meeting store (`meeting.import`)."""
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Dict, List
+
+import pytest
+
+from app.audio_intelligence.phone_import import meeting_import_record, store_imported_meeting
+from app.audio_intelligence.store import AudioSessionStore
+from app.desk_os import DeskOS
+from app.release_config import Features
+from app.security_core.scopes import PRIVACY_PERSONAL, PRIVACY_ROOM_SAFE, SCOPE_READ_PERSONAL, SCOPE_READ_ROOM_SAFE
+
+
+def _meeting(**over: Any) -> Dict[str, Any]:
+    m = {
+        "id": "mtg_1796229698713",
+        "title": "Weekly sync",
+        "startedAt": 1_796_229_698_713,
+        "endedAt": 1_796_229_698_713 + 120_000,
+        "manualNotes": "Bring the slides",
+        "summary": "We agreed on the plan.",
+        "summarySource": "offline",
+        "transcript": [
+            {"ts": 1_796_229_698_713 + 1_000, "text": "Hello everyone"},
+            {"ts": 1_796_229_698_713 + 30_000, "text": "  "},
+            {"ts": 1_796_229_698_713 + 60_000, "text": "Next item"},
+        ],
+        "todos": [{"id": 1, "text": "Send notes", "done": False}, {"id": 2, "text": "Book room", "done": True}],
+    }
+    m.update(over)
+    return m
+
+
+def test_record_maps_lines_todos_and_skips_blank_lines():
+    rec = meeting_import_record(_meeting())
+    assert rec["session_id"] == "phone-mtg_1796229698713"
+    assert [s["text"] for s in rec["segments"]] == ["Hello everyone", "Next item"]
+    assert [s["seq"] for s in rec["segments"]] == [0, 1]
+    assert rec["segments"][0]["start_ms"] == 1_000
+    assert rec["segments"][0]["end_ms"] == 60_000
+    assert rec["segments"][1]["end_ms"] == 120_000
+    assert [t["completed"] for t in rec["todos"]] == [False, True]
+
+
+@pytest.mark.parametrize(
+    "over, code",
+    [
+        ({"id": ""}, "bad_id"),
+        ({"id": "../etc"}, "bad_id"),
+        ({"startedAt": 0}, "bad_start"),
+        ({"transcript": [{"ts": 1, "text": "x"}] * 20_001}, "too_long"),
+    ],
+)
+def test_record_rejects_bad_input(over, code):
+    with pytest.raises(ValueError, match=code):
+        meeting_import_record(_meeting(**over))
+
+
+def test_store_is_idempotent_and_export_has_summary_notes_and_todos(tmp_path):
+    store = AudioSessionStore(tmp_path / "audio_sessions.db")
+    rec = meeting_import_record(_meeting())
+    store_imported_meeting(store, rec)
+    store_imported_meeting(store, rec)  # a retry replaces, never duplicates
+    sessions = store.list_sessions()
+    assert len(sessions) == 1
+    sess = store.get_session("phone-mtg_1796229698713")
+    assert sess["title"] == "Weekly sync"
+    assert sess["segment_count"] == 2
+    assert sess["raw_audio_retained"] is False
+    _mime, md = store.export_session("phone-mtg_1796229698713", "md")
+    for text in ("Hello everyone", "We agreed on the plan.", "Bring the slides", "Send notes", "[x] Book room"):
+        assert text in md
+
+
+class _FakeWs:
+    def __init__(self) -> None:
+        self.sent: List[Dict[str, Any]] = []
+
+    async def send_json(self, obj: Dict[str, Any]) -> None:
+        self.sent.append(obj)
+
+    async def close(self) -> None:
+        pass
+
+
+def _results(ws: _FakeWs) -> List[Dict[str, Any]]:
+    return [m for m in ws.sent if m.get("type") == "meeting.import.result"]
+
+
+def test_hub_saves_meetings_only_from_personal_devices_over_tls(tmp_path):
+    async def _run():
+        async def _noop_led(*_a, **_kw):
+            return None
+
+        desk = DeskOS(
+            tmp_path / "desk_os.json",
+            "Test Mac",
+            _noop_led,
+            features=Features(security=True, audio_intelligence=True),
+            tls_spki="sha256/TESTPIN",
+        )
+        phone = {"id": "flip5", "name": "Flip5", "kind": "android", "role": "display",
+                 "scopes": [SCOPE_READ_PERSONAL], "privacyClass": PRIVACY_PERSONAL}
+        tv = {"id": "tv", "name": "TV", "kind": "browser", "role": "display",
+              "scopes": [SCOPE_READ_ROOM_SAFE], "privacyClass": PRIVACY_ROOM_SAFE}
+        desk.displays = [phone, tv]
+        ws_phone, ws_tv = _FakeWs(), _FakeWs()
+        await desk.connect(phone, ws_phone, is_tls=True)
+        await desk.connect(tv, ws_tv, is_tls=True)
+
+        msg = {"type": "meeting.import", "meeting": _meeting()}
+        await desk.handle_meeting_import(tv, msg, is_tls=True)
+        assert _results(ws_tv)[-1] == {"type": "meeting.import.result", "v": 1, "id": "mtg_1796229698713",
+                                       "ok": False, "error": "scope_denied"}
+        await desk.handle_meeting_import(phone, msg, is_tls=False)
+        assert _results(ws_phone)[-1]["error"] == "tls_required"
+        assert desk.audio_engine.store.list_sessions() == []
+
+        await desk.handle_meeting_import(phone, msg, is_tls=True)
+        await desk.handle_meeting_import(phone, msg, is_tls=True)
+        ok = _results(ws_phone)[-1]
+        assert ok["ok"] is True and ok["sessionId"] == "phone-mtg_1796229698713"
+        assert len(desk.audio_engine.store.list_sessions()) == 1
+
+        await desk.handle_meeting_import(phone, {"type": "meeting.import", "meeting": {"id": "x"}}, is_tls=True)
+        assert _results(ws_phone)[-1]["error"] == "bad_start"
+        await desk.stop()
+
+    asyncio.run(_run())
+
+
+def test_hub_without_audio_intelligence_says_unavailable(tmp_path):
+    async def _run():
+        async def _noop_led(*_a, **_kw):
+            return None
+
+        desk = DeskOS(tmp_path / "desk_os.json", "Test Mac", _noop_led,
+                      features=Features(security=True, audio_intelligence=False), tls_spki="sha256/TESTPIN")
+        phone = {"id": "p", "name": "P", "kind": "android", "role": "display",
+                 "scopes": [SCOPE_READ_PERSONAL], "privacyClass": PRIVACY_PERSONAL}
+        desk.displays = [phone]
+        ws = _FakeWs()
+        await desk.connect(phone, ws, is_tls=True)
+        await desk.handle_meeting_import(phone, {"type": "meeting.import", "meeting": _meeting()}, is_tls=True)
+        assert _results(ws)[-1]["error"] == "meetings_unavailable"
+        await desk.stop()
+
+    asyncio.run(_run())

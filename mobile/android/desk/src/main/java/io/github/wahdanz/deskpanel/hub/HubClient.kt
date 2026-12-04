@@ -45,6 +45,7 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
         fun onHubAdminError(error: String) {}
         fun onHubTranscription(event: JSONObject) {}
         fun onHubCommandResult(result: JSONObject) {}
+        fun onHubMeetingImport(result: JSONObject) {}
         fun onHubGone()
     }
 
@@ -470,6 +471,7 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
                                 _eventTimeline.value = _eventTimeline.value.markResync()
                             }
                         }
+                        "meeting.import.result" -> listener.onHubMeetingImport(m)
                         "ai.transcription" -> {
                             listener.onHubTranscription(m)
                             val st = m.optString("state", "listening")
@@ -798,6 +800,19 @@ class HubClient(private val prefs: Prefs, private val scope: CoroutineScope, pri
         val st = _link.value as? Link.Connected ?: return false
         if (st.secure && !_capabilities.value.isRemoteAdmin) return false
         return ws?.send(JSONObject().put("type", "admin").put("action", action).apply(extras).toString()) == true
+    }
+
+    /** True when this phone may save meetings on the hub: connected and trusted with personal data. */
+    val canSendMeetings: Boolean
+        get() {
+            val st = _link.value as? Link.Connected ?: return false
+            return !st.secure || _capabilities.value.canReadPersonal
+        }
+
+    /** Send one saved meeting to the hub's meeting store. The hub answers with `meeting.import.result`. */
+    fun sendMeetingImport(meeting: JSONObject): Boolean {
+        if (!canSendMeetings) return false
+        return ws?.send(JSONObject().put("type", "meeting.import").put("v", 1).put("meeting", meeting).toString()) == true
     }
 
     /** Send a local AI transcription event to the hub (only when user enabled sharing). */

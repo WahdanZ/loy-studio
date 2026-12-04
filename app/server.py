@@ -3488,8 +3488,12 @@ async def handle_desk_join_status(req: web.Request) -> web.Response:
     return web.json_response(_desk(req).join_status(req.match_info["id"], requester_ip=req.remote or ""))
 
 
+DESK_WS_MAX_MSG = 2 * 1024 * 1024
+
+
 async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
-    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=64 * 1024)
+    # Room for one meeting transcript sent from a phone (`meeting.import`, about 1 KB a minute).
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=DESK_WS_MAX_MSG)
     await ws.prepare(req)
     desk = _desk(req)
     try:
@@ -3587,6 +3591,8 @@ async def handle_desk_ws(req: web.Request) -> web.WebSocketResponse:
                 await desk.send_context_snapshot(current, msg_type="context.snapshot")
             elif mtype == "dev.workspace.select" and proto_v >= 1:
                 await desk.handle_dev_workspace_select(current, msg, is_tls=is_tls)
+            elif mtype == "meeting.import":
+                await desk.handle_meeting_import(current, msg, is_tls=is_tls)
             elif mtype == "notification.ingest" and proto_v >= 1:
                 await desk.handle_notification_ingest(current, msg, is_tls=is_tls)
             elif mtype == "notification.reconcile" and proto_v >= 1:
