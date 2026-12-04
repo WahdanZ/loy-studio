@@ -7,7 +7,7 @@ Turn your Mac, Android phones, and a 64×64 LED pixel display into a unified, lo
 </p>
 
 <p align="center">
-  <a href="https://github.com/WahdanZ/loy-studio/releases/latest"><strong>Download v5.0.0</strong></a> ·
+  <a href="https://github.com/WahdanZ/loy-studio/releases/latest"><strong>Download v5.1.0</strong></a> ·
   <a href="https://github.com/WahdanZ/loy-studio/releases"><strong>All Releases</strong></a> ·
   <a href="docs/"><strong>Documentation</strong></a>
 </p>
@@ -90,9 +90,9 @@ pip install -r requirements.txt
 
 ## Experimental Features & Known Limitations
 
-- **Pre-release signing:** Release candidate builds are unsigned/ad-hoc signed on macOS and debug-signed on Android. Signed/notarized builds are planned for the stable v5.0.0 release.
+- **Signing:** macOS builds are ad-hoc signed (not notarized). Android releases carry a release-signed APK when the release keys are configured in CI; updates on Mac, Windows and Android are checked against the Ed25519-signed `SHA256SUMS`.
 - **Optional local intelligence:** Local transcription, meeting intelligence, and the contextual desk assistant are opt-in and require local model setup (Sherpa-ONNX / local Ollama).
-- **Planned future surfaces:** Dedicated TV and E-Ink display modes are not included in v5.0.0.
+- **Planned future surfaces:** Dedicated TV and E-Ink display modes are not included in v5.1.0.
 
 ---
 

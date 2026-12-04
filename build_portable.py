@@ -73,7 +73,7 @@ if sys.platform == "darwin":
     import plistlib
     import re
 
-    app_ver = "5.0.0"
+    app_ver = "5.1.0"
     try:
         v_txt = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         if v_txt:
