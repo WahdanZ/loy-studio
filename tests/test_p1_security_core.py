@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from app.release_config import Features
 from app.actions import ActionRegistry, ActionSpec, CommandRouter, IdempotencyLedger
 from app.desk_os import DeskOS, _hash
 from app.security_core import (
@@ -67,6 +68,40 @@ def test_local_tls_identity_generation_and_permissions(tmp_path: Path) -> None:
     # Idempotent reload preserves exact SPKI
     ident2 = ensure_hub_tls_identity(tls_dir)
     assert ident2.spki_sha256 == ident.spki_sha256
+
+
+def test_hub_certificate_renews_near_expiry_and_keeps_the_pinned_key(tmp_path: Path) -> None:
+    import subprocess
+    import time as _time
+
+    from app.security_core.tls import CERT_VALID_DAYS
+
+    tls_dir = tmp_path / "tls"
+    ident = ensure_hub_tls_identity(tls_dir, san_hosts=["192.168.1.42"])
+    key_before = ident.key_path.read_bytes()
+    cert_before = ident.cert_path.read_bytes()
+
+    # A healthy certificate is left alone.
+    assert ensure_hub_tls_identity(tls_dir).cert_path.read_bytes() == cert_before
+
+    # Replace it with one for the same key that expires in 10 days (inside the 30-day window).
+    subprocess.check_call(
+        ["openssl", "req", "-x509", "-key", str(ident.key_path), "-sha256", "-days", "10",
+         "-subj", "/CN=LOY Studio Local Hub", "-addext", "subjectAltName=IP:127.0.0.1",
+         "-out", str(ident.cert_path)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    renewed = ensure_hub_tls_identity(tls_dir, san_hosts=["192.168.1.42"])
+    now = _time.time()
+    assert renewed.not_after_ts is not None
+    days_left = (renewed.not_after_ts - now) / 86400
+    assert CERT_VALID_DAYS - 2 <= days_left <= 397  # fresh validity, never longer than 397 days
+    assert not renewed.needs_renewal()
+    # Same key, same SPKI: paired displays that pin the fingerprint keep working.
+    assert renewed.key_path.read_bytes() == key_before
+    assert renewed.spki_sha256 == ident.spki_sha256
+    assert (stat.S_IMODE(renewed.key_path.stat().st_mode) & 0o777) == 0o600
+    renewed.build_ssl_context()  # the re-issued certificate matches the key
 
 
 def test_pairing_qr_uri_roundtrip_and_expiry() -> None:
@@ -134,7 +169,7 @@ def test_migration_creates_backup_and_assigns_conservative_scopes(tmp_path: Path
     }
     store.write_text(json.dumps(v4_data), "utf-8")
 
-    desk = DeskOS(store, "TestMac", security_enabled=True)
+    desk = DeskOS(store, "TestMac", features=Features(security=True))
     bak = tmp_path / "desk_os.json.v4.bak"
     assert bak.exists()
     assert (stat.S_IMODE(bak.stat().st_mode) & 0o777) == 0o600
@@ -158,7 +193,7 @@ def test_room_safe_privacy_projection_and_scope_enforcement(tmp_path: Path) -> N
             tmp_path / "desk_os.json",
             "TestMac",
             deck_runner=lambda b: (deck_called.append(b["id"]), "ok")[1],
-            security_enabled=True,
+            features=Features(security=True),
         )
         desk.meeting = {"title": "Confidential 1:1 Salary Review", "endsAt": 9_999_999_999_000, "source": "mac"}
         desk.agenda = [{"title": "Private Medical Appt", "startsAt": 1000, "endsAt": 2000}]
@@ -389,7 +424,7 @@ def test_qr_nonce_single_use_and_sas_downgrade_prevention(tmp_path: Path) -> Non
         tmp_path / "desk_os.json",
         "TestMac",
         clock=lambda: now[0],
-        security_enabled=True,
+        features=Features(security=True),
         tls_spki=spki,
     )
 
@@ -432,7 +467,7 @@ def test_qr_nonce_single_use_and_sas_downgrade_prevention(tmp_path: Path) -> Non
 def test_plaintext_downgrade_active_ws_revocation_signal_and_role_sync(tmp_path: Path) -> None:
     async def _run() -> None:
         spki = "sha256/RealHubCertFingerprint1234567890abcdef123456="
-        desk = DeskOS(tmp_path / "desk_os.json", "TestMac", security_enabled=True, tls_spki=spki)
+        desk = DeskOS(tmp_path / "desk_os.json", "TestMac", features=Features(security=True), tls_spki=spki)
         qr_tv = desk.pairing_qr_payload("192.168.1.10", 18420)
         j_tv = desk.request_join("RoomTV", "browser", "192.168.1.30", pair_nonce=str(qr_tv["nonce"]))
         tv = desk.answer_join(j_tv["id"], True)
@@ -498,8 +533,8 @@ def test_command_router_fails_closed_without_context_provider_and_legacy_compat(
         )
         assert res["status"] == "rejected" and res["error"] == "context_unavailable"
 
-        # Legacy mode (security_enabled=False, actions_enabled=False) preserves existing v4.6 behavior
-        legacy = DeskOS(tmp_path / "legacy.json", "Mac", security_enabled=False, actions_enabled=False)
+        # Legacy mode (all features off) preserves existing v4.6 behavior
+        legacy = DeskOS(tmp_path / "legacy.json", "Mac", features=Features())
         j = legacy.request_join("Browser", "browser")
         dev = legacy.answer_join(j["id"], True)
         assert dev is not None
@@ -538,7 +573,7 @@ def test_all_eight_feature_flag_combinations_fail_closed(monkeypatch: pytest.Mon
 def test_concurrent_qr_nonce_consumption_and_approval_atomic(tmp_path: Path) -> None:
     async def _run() -> None:
         spki = "sha256/RealHubCertFingerprint1234567890abcdef123456="
-        desk = DeskOS(tmp_path / "desk_os.json", "Mac", security_enabled=True, tls_spki=spki)
+        desk = DeskOS(tmp_path / "desk_os.json", "Mac", features=Features(security=True), tls_spki=spki)
         qr = desk.pairing_qr_payload("192.168.1.10", 18420)
         nonce = str(qr["nonce"])
 

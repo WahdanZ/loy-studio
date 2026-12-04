@@ -231,7 +231,7 @@ DEVICE_SCHEDULE_DISABLED_MSG = (
     "On-device schedules are turned off: on this display firmware they show the startup logo and "
     "disturb normal switching. Use the Mac schedule instead (it runs while LOY Studio is open)."
 )
-from app.release_config import RELEASE_VERSION, apply_release_profile_to_env
+from app.release_config import RELEASE_VERSION, Features, apply_release_profile_to_env
 
 APP_VERSION = RELEASE_VERSION
 GITHUB_REPO = "WahdanZ/loy-studio"
@@ -5708,37 +5708,10 @@ def create_app() -> web.Application:
     # on_shutdown runs for SIGINT/SIGTERM (web.run_app) and AppRunner.cleanup() (desktop app)
     app.on_shutdown.append(_shutdown_ble_hook)
     app.on_cleanup.append(_stop_bg_tasks)
-    sec_flag = os.environ.get("LOY_NEXTGEN_SECURITY") == "1"
-    act_flag = os.environ.get("LOY_NEXTGEN_ACTIONS") == "1"
-    tls_flag = os.environ.get("LOY_NEXTGEN_TLS") == "1"
-    events_flag = os.environ.get("LOY_NEXTGEN_EVENTS") == "1"
-    ctx_flag = os.environ.get("LOY_NEXTGEN_CONTEXT") == "1"
-    dev_flag = os.environ.get("LOY_NEXTGEN_DEV_TASKS") == "1"
-    notif_flag = os.environ.get("LOY_NEXTGEN_NOTIFICATIONS") == "1"
-
-    # Fail closed: developer tasks require secure transport, auth, and actions when enabled.
-    if dev_flag and not (sec_flag and tls_flag and act_flag):
-        log.error(
-            "Unsafe feature-flag configuration: LOY_NEXTGEN_DEV_TASKS=1 requires "
-            "LOY_NEXTGEN_SECURITY=1, LOY_NEXTGEN_TLS=1, and LOY_NEXTGEN_ACTIONS=1; disabling dev tasks."
-        )
-        dev_flag = False
-    if notif_flag and not events_flag:
-        log.error(
-            "Invalid feature-flag configuration: LOY_NEXTGEN_NOTIFICATIONS=1 requires "
-            "LOY_NEXTGEN_EVENTS=1; disabling notifications engine."
-        )
-        notif_flag = False
-
-    # Fail closed on unsafe flag combinations: typed remote actions REQUIRE both
-    # LOY_NEXTGEN_SECURITY=1 and LOY_NEXTGEN_TLS=1; never allow privileged actions
-    # without authentication, scope enforcement, and TLS guarantees.
-    if act_flag and not (sec_flag and tls_flag):
-        log.error(
-            "Unsafe feature-flag configuration: LOY_NEXTGEN_ACTIONS=1 requires "
-            "LOY_NEXTGEN_SECURITY=1 and LOY_NEXTGEN_TLS=1; disabling actions."
-        )
-        act_flag = False
+    # One feature set, fail-closed dependencies applied in app/release_config.py.
+    features = Features.from_env()
+    act_flag, tls_flag = features.actions, features.tls
+    events_flag, ctx_flag, dev_flag, notif_flag = features.events, features.context, features.dev_tasks, features.notifications
 
     tls_spki: Optional[str] = None
     if tls_flag:
@@ -5750,7 +5723,6 @@ def create_app() -> web.Application:
     app[DESK_PAIR_LIMITER_KEY] = PairingRateLimiter()
     event_store = EventStore(DATA_DIR / "desk_events.db") if events_flag else None
     notif_engine = NotificationEngine(event_store) if (notif_flag and event_store is not None) else None
-    deck_studio_flag = os.environ.get("LOY_NEXTGEN_DECK_STUDIO") == "1" and sec_flag and tls_flag and act_flag and ctx_flag
     ws_registry = WorkspaceRegistry(DATA_DIR / "workspaces.json") if dev_flag else None
     dev_runner = DeveloperTaskRunner(ws_registry) if (dev_flag and ws_registry is not None) else None
     context_engine = ContextEngine() if ctx_flag else None
@@ -5758,19 +5730,13 @@ def create_app() -> web.Application:
                   signals_fn=desk_signals, led_alert=desk_led_alert,
                   led_status_fn=desk_led_status, led_ctrl_fn=desk_led_control,
                   weather_fn=desk_weather,
-                  security_enabled=sec_flag,
-                  actions_enabled=act_flag,
+                  features=features,
                   tls_spki=tls_spki,
-                  events_enabled=events_flag,
                   event_store=event_store,
-                  context_enabled=ctx_flag,
                   context_engine=context_engine,
-                  dev_tasks_enabled=dev_flag,
                   workspace_registry=ws_registry,
                   dev_runner=dev_runner,
-                  notifications_enabled=notif_flag,
-                  notification_engine=notif_engine,
-                  deck_studio_enabled=deck_studio_flag)
+                  notification_engine=notif_engine)
     if context_engine is not None and dev_flag:
         for prov in context_engine.resolver.providers:
             if isinstance(prov, IntegrationActionProvider):
@@ -6406,13 +6372,40 @@ def resolve_port(host: str, requested_port: int, *, strict: bool = False, max_tr
     raise RuntimeError(f"No free port found in range {requested_port}..{requested_port + max_tries}")
 
 
+def headless_serves_http(*, http: bool, https: bool, lan: bool, data_dir: Path) -> bool:
+    """
+    Should the headless server use plain HTTP? HTTPS is the default. --http / --https decide
+    explicitly. Without either, an existing --lan gateway that has never served HTTPS (it has
+    saved state but no hub certificate yet) stays on HTTP, so Home Assistant and Shortcuts
+    automations that call http:// keep working after an upgrade.
+    """
+    if https:
+        return False
+    if http:
+        return True
+    if not lan or (data_dir / "tls" / "hub.crt").exists():
+        return False
+    return any((data_dir / name).exists() for name in (
+        ".display_state.json", ".last_device.json", ".lan_auth.json", "smart_config.json", "work_schedule.json",
+    ))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="LOY Studio 2.0 — Local Mac BLE Gateway & Web Studio")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     parser.add_argument("--lan", action="store_true", help="Enable local Wi-Fi access (binds 0.0.0.0 with pairing token)")
     parser.add_argument("--port", type=int, default=18420, help="Bind port (default 18420)")
     parser.add_argument("--strict-port", action="store_true", help="Exit with error instead of picking the next free port")
+    scheme_opts = parser.add_mutually_exclusive_group()
+    scheme_opts.add_argument("--http", action="store_true",
+                             help="Serve plain HTTP (gateway for Home Assistant / Shortcuts). Turns off the features that need TLS.")
+    scheme_opts.add_argument("--https", action="store_true", help="Serve HTTPS (the default for new installs)")
     args = parser.parse_args()
+    if headless_serves_http(http=args.http, https=args.https, lan=args.lan, data_dir=DATA_DIR):
+        # An explicit LOY_NEXTGEN_*=0 wins over the release profile; features that need TLS turn off with it.
+        os.environ["LOY_NEXTGEN_TLS"] = "0"
+        if not args.http:
+            print("Existing LAN gateway: staying on HTTP. Start with --https to switch (see automation/local-automation.md).")
     host = "0.0.0.0" if args.lan else args.host
     state.lan_enabled = args.lan or (host == "0.0.0.0")
     port = resolve_port(host, args.port, strict=args.strict_port)

@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from app.release_config import Features
 from app.audio_intelligence import AudioPrivacyPrefs, AudioSessionStore, LocalAudioIntelligenceEngine
 from app.desk_os import DeskOS
 from app.security_core.scopes import (
@@ -112,7 +113,7 @@ def test_private_captions_never_sent_to_shared_displays_and_revoked_immediately(
             tmp_path / "desk_os.json",
             "Test Mac",
             _noop_led,
-            security_enabled=True,
+            features=Features(security=True),
             tls_spki="sha256/TESTPIN",
         )
         shared_tv = {

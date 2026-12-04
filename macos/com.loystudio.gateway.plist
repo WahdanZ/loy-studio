@@ -9,6 +9,7 @@
     <string>__PROJECT_ROOT__/.venv/bin/python</string>
     <string>__PROJECT_ROOT__/app/server.py</string>
     <string>--lan</string>
+    <string>--http</string>
     <string>--port</string>
     <string>18420</string>
   </array>

@@ -31,11 +31,13 @@ except ImportError:
 def _local_endpoint() -> tuple[str, object | None]:
     """Return (base_url, verified_ssl_context_or_None) for the local hub."""
     port = os.environ.get("LOY_PORT", "18420")
-    if os.environ.get("LOY_NEXTGEN_TLS", "").strip().lower() in ("1", "true", "yes", "on"):
+    # The server uses HTTPS unless TLS was turned off (app/release_config.py); data lives in app/ in dev.
+    data_dir = Path(os.environ.get("LOY_DATA_DIR", str(_REPO_ROOT / "app")))
+    cert_path = data_dir / "tls" / "hub.crt"
+    tls_off = os.environ.get("LOY_NEXTGEN_TLS") == "0" or os.environ.get("LOY_RELEASE_PROFILE") == "legacy"
+    if not tls_off and cert_path.is_file():
         from app.security_core.tls import build_local_client_ssl_context
 
-        data_dir = Path(os.environ.get("LOY_DATA_DIR", str(_REPO_ROOT / "data")))
-        cert_path = data_dir / "tls" / "hub.crt"
         return f"https://127.0.0.1:{port}", build_local_client_ssl_context(cert_path)
     return f"http://127.0.0.1:{port}", None
 

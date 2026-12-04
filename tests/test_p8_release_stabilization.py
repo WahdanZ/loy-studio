@@ -37,7 +37,7 @@ def test_rb07_android_backup_exclusions_cover_stable_and_nextgen_vaults():
     assert required.issubset(excluded_fbc), f"Missing exclusions in full_backup_content.xml: {required - excluded_fbc}"
 
 
-def test_release_config_defaults_legacy_and_never_auto_enables_experimental():
+def test_release_config_standard_default_and_never_auto_enables_experimental():
     from app import server as srv
     from app.release_config import apply_release_profile_to_env
 
@@ -45,9 +45,11 @@ def test_release_config_defaults_legacy_and_never_auto_enables_experimental():
     assert RELEASE_VERSION == version_txt
     assert srv.APP_VERSION == RELEASE_VERSION
 
-    # Default 'legacy' profile keeps ALL flags OFF
+    # The explicit 'legacy' profile keeps ALL flags OFF
     legacy = resolve_release_flags("legacy", env={})
     assert all(v == "0" for v in legacy.values())
+    # 'nextgen_rc' is an old name for the default 'standard' profile
+    assert resolve_release_flags("nextgen_rc", env={}) == resolve_release_flags(env={})
 
     # 'nextgen_rc' enables standard release flags only; optional intelligence OFF unless requested; experimental ALWAYS OFF
     rc = resolve_release_flags("nextgen_rc", enable_local_intelligence=False, env={})
@@ -246,3 +248,37 @@ def test_migration_cli(tmp_path, capsys):
     (src / "smart_config.json").write_text("{}", encoding="utf-8")
     assert main(["--from", str(src), "--to", str(dst)]) == 0
     assert json.loads(capsys.readouterr().out)["copied_files"] == ["smart_config.json"]
+
+
+def test_desktop_and_headless_start_with_the_same_features():
+    """B6: no profile set -> the standard feature set, the same for desktop_app.py and app/server.py."""
+    from app.release_config import Features, apply_release_profile_to_env
+
+    env: dict = {}
+    resolved = apply_release_profile_to_env(env)
+    assert env["LOY_RELEASE_PROFILE"] == "standard"
+    assert all(resolved[f] == "1" for f in STANDARD_RELEASE_FLAGS)
+    assert all(resolved[f] == "0" for f in OPTIONAL_INTELLIGENCE_FLAGS + EXPERIMENTAL_FLAGS)
+    feats = Features.from_env(env)
+    assert feats.security and feats.tls and feats.actions and feats.dev_tasks and feats.deck_studio and feats.pixel_display
+    assert not (feats.audio_intelligence or feats.assistant or feats.native_touchbar or feats.device_schedule)
+
+    # Old env flags keep working: an explicit 0 turns one feature off, 1 opts in, unknown profiles fall back.
+    env = {"LOY_NEXTGEN_PIXEL_DISPLAY": "0", "LOY_EXPERIMENTAL_NATIVE_TOUCHBAR": "1", "LOY_RELEASE_PROFILE": "bogus"}
+    apply_release_profile_to_env(env)
+    feats = Features.from_env(env)
+    assert not feats.pixel_display and feats.native_touchbar and env["LOY_RELEASE_PROFILE"] == "standard"
+
+    for path in ("desktop_app.py", "app/server.py"):
+        assert "nextgen_rc" not in (REPO_ROOT / path).read_text(encoding="utf-8"), path
+
+
+def test_features_fail_closed_in_one_place():
+    from app.release_config import Features
+
+    assert Features(actions=True, dev_tasks=True, deck_studio=True).normalized() == Features()
+    assert Features.from_env({}, notifications=True).notifications is False  # needs events
+    assert Features.from_env({}, security=True, audio_intelligence=True, meeting_intelligence=True).meeting_intelligence
+    on = Features.from_env({}, security=True, tls=True, actions=True, context=True, deck_studio=True, assistant=True)
+    assert on.deck_studio and on.assistant
+    assert not Features.from_env({}, security=True, tls=True, deck_studio=True).deck_studio  # needs actions + context

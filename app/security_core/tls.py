@@ -147,18 +147,25 @@ def _extract_not_after_ts(cert_path: Path) -> Optional[int]:
     return None
 
 
-def _generate_self_signed_ecdsa(cert_path: Path, key_path: Path, san_hosts: Iterable[str]) -> None:
+def _generate_self_signed_ecdsa(
+    cert_path: Path, key_path: Path, san_hosts: Iterable[str], *, reuse_key: bool = False
+) -> None:
+    """Write a new self-signed certificate. With reuse_key, re-issue it for the existing key:
+    the SPKI fingerprint that paired displays pin stays the same, only the validity moves."""
     openssl = _openssl_bin()
     cert_path.parent.mkdir(parents=True, exist_ok=True)
     san_value = ",".join(_sanitize_san_entries(san_hosts))
     tmp_key = key_path.with_suffix(".key.tmp")
     tmp_crt = cert_path.with_suffix(".crt.tmp")
+    key_args = (
+        ["-key", str(key_path)] if reuse_key
+        else ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-keyout", str(tmp_key)]
+    )
     try:
         subprocess.check_call(
             [
                 openssl, "req", "-x509",
-                "-newkey", "ec",
-                "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                *key_args,
                 "-nodes",
                 "-sha256",
                 "-days", str(CERT_VALID_DAYS),
@@ -167,16 +174,16 @@ def _generate_self_signed_ecdsa(cert_path: Path, key_path: Path, san_hosts: Iter
                 "-addext", "basicConstraints=critical,CA:FALSE",
                 "-addext", "keyUsage=critical,digitalSignature,keyEncipherment",
                 "-addext", "extendedKeyUsage=serverAuth",
-                "-keyout", str(tmp_key),
                 "-out", str(tmp_crt),
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=15,
         )
-        os.chmod(tmp_key, 0o600)
         os.chmod(tmp_crt, 0o644)
-        tmp_key.replace(key_path)
+        if not reuse_key:
+            os.chmod(tmp_key, 0o600)
+            tmp_key.replace(key_path)
         tmp_crt.replace(cert_path)
     finally:
         for p in (tmp_key, tmp_crt):
@@ -196,16 +203,20 @@ def ensure_hub_tls_identity(
     tls_dir = Path(tls_dir)
     cert_path = tls_dir / "hub.crt"
     key_path = tls_dir / "hub.key"
+    hosts = list(san_hosts or [])
+    hostname = socket.gethostname()
+    if hostname:
+        hosts.append(hostname)
+        if not hostname.endswith(".local"):
+            hosts.append(f"{hostname}.local")
     if not cert_path.exists() or not key_path.exists():
-        hosts = list(san_hosts or [])
-        hostname = socket.gethostname()
-        if hostname:
-            hosts.append(hostname)
-            if not hostname.endswith(".local"):
-                hosts.append(f"{hostname}.local")
         _generate_self_signed_ecdsa(cert_path, key_path, hosts)
     else:
         os.chmod(key_path, 0o600)
+        not_after = _extract_not_after_ts(cert_path)
+        if not_after is None or (not_after - time.time()) <= RENEWAL_WINDOW_DAYS * 86400:
+            # Expired, expiring within the renewal window, or unreadable: re-issue for the same key.
+            _generate_self_signed_ecdsa(cert_path, key_path, hosts, reuse_key=True)
 
     spki = extract_spki_sha256(cert_path)
     not_after = _extract_not_after_ts(cert_path)

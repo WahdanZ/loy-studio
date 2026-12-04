@@ -6,6 +6,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from app.release_config import Features
 from app.audio_intelligence.meeting import (
     LocalMeetingIntelligencePipeline,
     chunk_segments,
@@ -180,7 +181,7 @@ def test_meeting_summary_privacy_blocks_shared_displays_and_revokes_immediately(
             tmp_path / "desk_os.json",
             "Test Mac",
             _noop_led,
-            security_enabled=True,
+            features=Features(security=True),
             tls_spki="sha256/TESTPIN",
         )
         from app.audio_intelligence import LocalAudioIntelligenceEngine

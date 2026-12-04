@@ -1,6 +1,6 @@
 # Local Automation & Integrations (Privacy-First, Opt-In)
 
-LOY Studio 2.0 binds to `127.0.0.1:18420` by default (localhost-only). When started with `--lan`, all non-localhost API/WebSocket calls require the local pairing token (`X-LOY-Token: <token>` from `app/.pairing_token`). Never expose port `18420` to the public internet.
+LOY Studio binds to `127.0.0.1:18420` by default (localhost-only). New headless installs serve **HTTPS**; the examples below use `http://`, which is what the `--lan` gateway LaunchAgent (`--http`) serves. See [HTTP or HTTPS](#5-http-or-https-upgrade-note). When started with `--lan`, all non-localhost API/WebSocket calls require the local pairing token (`X-LOY-Token: <token>` from `app/.pairing_token`). Never expose port `18420` to the public internet.
 
 ## 1. Local REST API (curl / Shell Scripts)
 
@@ -62,6 +62,21 @@ rest_command:
 ## 4. Optional Launch at Login (macOS LaunchAgent)
 
 ```bash
-cp macos/com.loystudio.gateway.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.loystudio.gateway.plist
+./macos/loy_ctl.sh install-login
 ```
+
+The LaunchAgent starts the gateway with `--lan --http`, so the `http://` examples above work as they are.
+
+## 5. HTTP or HTTPS (upgrade note)
+
+- `app/server.py` with no scheme flag serves **HTTPS** with the hub's own certificate (`<data dir>/tls/hub.crt`). This is the default for new installs, and the Desk displays, Deck Studio and developer actions need it.
+- `--http` serves plain HTTP. Features that need TLS (Desk display pairing, actions, Deck Studio, developer tasks) are off.
+- **Upgrading an existing `--lan` gateway:** a gateway that already has saved settings but no hub certificate stays on HTTP after the upgrade, so Home Assistant and Shortcuts automations keep working. It prints a note at startup.
+
+To switch an existing gateway to HTTPS:
+
+1. Start it once with `--https` (or remove `--http` from `~/Library/LaunchAgents/com.loystudio.gateway.plist` and reload it with `launchctl unload` / `launchctl load`). The hub creates `tls/hub.crt`.
+2. Change every automation URL from `http://` to `https://`.
+3. Trust the hub certificate in each client: `curl --cacert app/tls/hub.crt ...`; in Home Assistant add `hub.crt` to the host's trusted certificates (`verify_ssl: false` also works but no longer checks the hub's identity); on macOS Shortcuts add `hub.crt` to the login keychain and trust it.
+
+Once `tls/hub.crt` exists, the server stays on HTTPS unless you start it with `--http`.

@@ -431,8 +431,7 @@ def _self_test() -> int:
     Never touches BLE, the network, or the GUI."""
     from app.release_config import apply_release_profile_to_env
 
-    os.environ.setdefault("LOY_RELEASE_PROFILE", "nextgen_rc")
-    profile_info = apply_release_profile_to_env()
+    apply_release_profile_to_env()
     from app import server as srv
 
     problems = []
@@ -481,8 +480,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     from app.release_config import apply_release_profile_to_env
-    os.environ.setdefault("LOY_RELEASE_PROFILE", "nextgen_rc")
-    apply_release_profile_to_env()
+    apply_release_profile_to_env()  # same features as the headless server (app/release_config.py)
     ready_evt = threading.Event()
     stop_evt = threading.Event()
     tls_info: dict = {}

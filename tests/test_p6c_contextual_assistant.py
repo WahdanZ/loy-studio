@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict
 
+from app.release_config import Features
 from app.actions.registry import ActionRegistry, CommandRouter, IdempotencyLedger
 from app.assistant import ContextualAssistantEngine, ContextualSuggestionEngine
 from app.desk_os import DeskOS
@@ -25,8 +26,7 @@ def _make_desk(tmp_path) -> DeskOS:
         tmp_path / "desk_os.json",
         "Test Mac",
         _noop_led,
-        security_enabled=True,
-        actions_enabled=True,
+        features=Features(security=True, actions=True),
         tls_spki="sha256/TESTPIN",
     )
     reg = ActionRegistry()

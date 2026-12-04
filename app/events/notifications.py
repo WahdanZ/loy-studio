@@ -2,7 +2,7 @@
 P3A Unified Notification Ingestion, Privacy Redaction & Routing Engine (ADR-004).
 
 Reuses the PR 2A `EventStore` (`notification_states` + `events` tables) — no second database.
-Feature-flagged behind `LOY_NEXTGEN_NOTIFICATIONS=0` (OFF by default).
+On in the standard release profile (`LOY_NEXTGEN_NOTIFICATIONS`; see app/release_config.py).
 
 Privacy invariants:
 - Default notification sharing is OFF; per-app opt-in allowlist is empty by default.
